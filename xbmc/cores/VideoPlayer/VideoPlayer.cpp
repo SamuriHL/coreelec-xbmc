@@ -5427,23 +5427,27 @@ const char* TxStereoName(RenderStereoMode m)
       return "UNDEFINED";
   }
 }
-
-// RenderSystem.cpp:68-79, and HARDWAREBASED on a 3D display (WinSystemAmlogicGLESContext)
-bool TxSupportsStereo(RenderStereoMode m, bool support3d)
-{
-  return m == RenderStereoMode::OFF || m == RenderStereoMode::SPLIT_HORIZONTAL ||
-         m == RenderStereoMode::SPLIT_VERTICAL || m == RenderStereoMode::MONO ||
-         (support3d && m == RenderStereoMode::HARDWAREBASED);
-}
 } // namespace
+
+bool CVideoPlayer::TxSupportsStereo(RenderStereoMode m, const STxSupport& s)
+{
+  const bool block = s.stream == "block_lr" || s.stream == "block_rl";
+  if (s.support3d && m == RenderStereoMode::HARDWAREBASED &&
+      (s.stream.empty() || s.stream == "mono" || block))
+    return true;
+  if (m == RenderStereoMode::SPLIT_VERTICAL && block)
+    return false;
+  return m == RenderStereoMode::OFF || m == RenderStereoMode::SPLIT_HORIZONTAL ||
+         m == RenderStereoMode::SPLIT_VERTICAL || m == RenderStereoMode::MONO;
+}
 
 RenderStereoMode CVideoPlayer::TxStereoApply(RenderStereoMode m,
                                              RenderStereoMode gui,
                                              RenderStereoMode playing,
-                                             bool support3d)
+                                             const STxSupport& support)
 {
   const RenderStereoMode apply = m == RenderStereoMode::AUTO ? playing : m;
-  if (apply != gui && apply >= RenderStereoMode::OFF && TxSupportsStereo(apply, support3d))
+  if (apply != gui && apply >= RenderStereoMode::OFF && TxSupportsStereo(apply, support))
     return apply;
   return gui;
 }
@@ -5466,9 +5470,9 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const std::string& stream,
   const auto state = DISPLAYSTATE::Get();
   bool present = false;
   const bool support3d = state && state->support3d;
+  const STxSupport support{support3d, stream};
   RenderStereoMode playing = StereoVideoModeToGuiMode(
-      stream, [support3d](RenderStereoMode m) { return TxSupportsStereo(m, support3d); },
-      &present);
+      stream, [&support](RenderStereoMode m) { return TxSupportsStereo(m, support); }, &present);
   if (playing == RenderStereoMode::UNDEFINED)
     playing = RenderStereoMode::OFF;
   // a 2D stream on a GUI in 2D: nothing SMg could change
@@ -5501,13 +5505,13 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const std::string& stream,
   {
     t.rule = quit ? "2D stream, quit 3D" : "2D stream, 3D kept";
     if (quit)
-      t.target = TxStereoApply(RenderStereoMode::OFF, t.gui, playing, support3d);
+      t.target = TxStereoApply(RenderStereoMode::OFF, t.gui, playing, support);
     return t;
   }
   if (latest.userStereo != RenderStereoMode::UNDEFINED)
   {
     t.rule = "user mode";
-    t.target = TxStereoApply(latest.userStereo, t.gui, playing, support3d);
+    t.target = TxStereoApply(latest.userStereo, t.gui, playing, support);
     return t;
   }
   if (t.gui != RenderStereoMode::OFF &&
@@ -5522,15 +5526,15 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const std::string& stream,
       t.kind = STxStereo::Kind::ASK;
       t.rule = "ask";
       m_txAskPlaying = playing;
-      m_txAskSupport3d = support3d;
+      m_txAskSupport = support;
       break;
     case STEREOSCOPIC_PLAYBACK_MODE_PREFERRED:
       t.rule = "preferred";
-      t.target = TxStereoApply(preferred, t.gui, playing, support3d);
+      t.target = TxStereoApply(preferred, t.gui, playing, support);
       break;
     case STEREOSCOPIC_PLAYBACK_MODE_MONO:
       t.rule = "mono";
-      t.target = TxStereoApply(RenderStereoMode::MONO, t.gui, playing, support3d);
+      t.target = TxStereoApply(RenderStereoMode::MONO, t.gui, playing, support);
       break;
     default:
       t.rule = "ignore";
@@ -5588,7 +5592,7 @@ void CVideoPlayer::TxAskPass()
   }
   if (latest.userStereo != RenderStereoMode::UNDEFINED)
   {
-    m_txAskTarget = TxStereoApply(latest.userStereo, gui, m_txAskPlaying, m_txAskSupport3d);
+    m_txAskTarget = TxStereoApply(latest.userStereo, gui, m_txAskPlaying, m_txAskSupport);
     CLog::Log(LOGINFO, "TXSTART set={} T={} 3D question answered: user {}, target {}",
               m_txEngagedGen, m_txJob->T, TxStereoName(latest.userStereo),
               TxStereoName(*m_txAskTarget));

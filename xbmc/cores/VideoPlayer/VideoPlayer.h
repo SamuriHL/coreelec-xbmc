@@ -1212,12 +1212,20 @@ protected:
     const char* rule = "";
     bool stereoscopic = false;
   };
+  //! SupportsStereo's inputs as P reads them at DECIDE
+  struct STxSupport
+  {
+    bool support3d = false;
+    std::string stream; //!< the video's stereo mode
+  };
+  //! WinSystemAmlogicGLESContext::SupportsStereo, over RenderSystem.cpp:68-79
+  static bool TxSupportsStereo(RenderStereoMode m, const STxSupport& s);
   STxStereo TxStereoTarget(const std::string& stream, const DISPLAYSTATE::DecideInputs& latest);
   //! SetStereoMode's rule for m on the GUI mode gui
   static RenderStereoMode TxStereoApply(RenderStereoMode m,
                                         RenderStereoMode gui,
                                         RenderStereoMode playing,
-                                        bool support3d);
+                                        const STxSupport& support);
   //! the ASK step's pass: the dialog's pause and unpause, then DECIDE on the answer
   void TxAskPass();
   //! 5.E2-11 D4: the job's askOpen from TxAskPass's dialog predicate
@@ -1226,7 +1234,7 @@ protected:
   std::optional<RenderStereoMode> m_txAskTarget;
   std::string m_txAskStream;
   RenderStereoMode m_txAskPlaying = RenderStereoMode::OFF;
-  bool m_txAskSupport3d = false;
+  STxSupport m_txAskSupport;
   //! r1 M-5: a pending pause since this set's OPEN counts as the dialog open
   bool m_txAskPauseSeen = false;
   bool m_txAskOpen = false;
