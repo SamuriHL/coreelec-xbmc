@@ -5947,7 +5947,18 @@ CRenderManager::SStartFacts CVideoPlayer::TxDecideFromHints()
       stereoMode = hint.stereo_mode;
       break;
   }
-  if (stereoMode != "mono")
+  // as AMLCodec's open: amcodec decodes a block_* stream that is not H.264 MVC in 2D, and its
+  // picture says "mono". The decoder was created on this thread at the stream's open
+  const bool amlMvc =
+      hint.codec == AV_CODEC_ID_H264 &&
+      (hint.codec_tag == MKTAG('A', 'M', 'V', 'C') ||
+       hint.codec_tag == MKTAG('M', 'V', 'C', '1')) &&
+      !((hint.width > 1920 || hint.height > 1088) &&
+        aml_support_h264_4k2k() == AML_HAS_H264_4K2K);
+  if ((hint.stereo_mode == "block_lr" || hint.stereo_mode == "block_rl") && !amlMvc &&
+      StringUtils::StartsWith(m_processInfo->GetVideoDecoderName(), "am-"))
+    f.stereoMode = "mono";
+  else if (stereoMode != "mono")
     f.stereoMode = stereoMode;
   // the type after the open's VS10 rewrite. An HDR10/HDR10+ hint left native is DVCA's
   // candidate: its first keyframe re-fakes DV when VS10 or HDR2DV maps it (DVCA:1146-1147)

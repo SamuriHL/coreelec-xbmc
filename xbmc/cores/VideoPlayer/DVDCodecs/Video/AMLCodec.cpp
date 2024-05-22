@@ -2356,6 +2356,11 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   {
     am_private->video_format = VFORMAT_H264MVC;
   }
+
+  if (am_private->video_format != VFORMAT_H264MVC &&
+      (m_hints.stereo_mode == "block_lr" || m_hints.stereo_mode == "block_rl"))
+    m_hints.stereo_mode = "mono";
+
   switch (am_private->video_format)
   {
     default:
