@@ -81,7 +81,7 @@ void CDVDStreamInfo::Clear()
 
   orientation = 0;
   bitdepth = 0;
-  m_3dSubtitlePlane = 0;
+  m_3dSubtitlePlane = -1;
 }
 
 bool CDVDStreamInfo::Equal(const CDVDStreamInfo& right, int compare)

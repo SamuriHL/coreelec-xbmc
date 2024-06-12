@@ -30,7 +30,7 @@ extern "C"
       isELPackage = false;
       demuxerId = -1;
       iGroupId = -1;
-      subtitlePlane = 0;
+      subtitlePlane = -1;
 
       pSideData = nullptr;
       iSideDataElems = 0;
@@ -43,7 +43,7 @@ extern "C"
       timelineRestartSeq = 0;
       demuxDts = DVD_NOPTS_VALUE;
 
-      subtitlePlane = 0;
+      subtitlePlane = -1;
 
       cryptoInfo = nullptr;
     }
