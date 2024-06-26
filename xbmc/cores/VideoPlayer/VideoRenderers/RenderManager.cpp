@@ -4328,7 +4328,8 @@ void CRenderManager::UpdateResolution()
           CServiceBroker::GetGUI()->GetStereoscopicsManager().GetStereoModeByUser();
         STEREOSCOPIC_PLAYBACK_MODE playbackMode =
           static_cast<STEREOSCOPIC_PLAYBACK_MODE>(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE));
-        if (stereoMode.empty() || playbackMode != STEREOSCOPIC_PLAYBACK_MODE_ASK ||
+        if (stereoMode.empty() || stereoMode == "mono" ||
+            playbackMode != STEREOSCOPIC_PLAYBACK_MODE_ASK ||
             user_stereo_mode != RenderStereoMode::UNDEFINED)
         {
           // Whether we may CHOOSE a different display mode. Separate from whether
@@ -4494,7 +4495,7 @@ void CRenderManager::UpdateResolution()
 #if defined(HAS_LIBAMCODEC)
         // 5.E2-5 (shadow): no decision: the set waits for the user's 3D choice
         if (modeFirstGen && DISPLAYSTATE::DecideShadowOn() && !stereoMode.empty() &&
-            playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
+            stereoMode != "mono" && playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
             user_stereo_mode == RenderStereoMode::UNDEFINED)
         {
           DecideSide mainSide;
@@ -4677,7 +4678,8 @@ void CRenderManager::DecideShadowPlayer(unsigned int gen,
   }
   const auto& mirror = OUTPUT::CSettingsMirror::Get();
   const int playbackMode = mirror.GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE);
-  p.ask = !stereoMode.empty() && playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
+  p.ask = !stereoMode.empty() && stereoMode != "mono" &&
+          playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
           latest.userStereo == RenderStereoMode::UNDEFINED;
   const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now() - latest.at)
