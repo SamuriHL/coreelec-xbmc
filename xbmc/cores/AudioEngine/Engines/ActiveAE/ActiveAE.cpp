@@ -34,6 +34,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <sstream>
 #include <time.h>
@@ -79,6 +80,19 @@ bool Blank(const std::string& text)
   return text.find_first_not_of(" \t\r\n") == std::string::npos;
 }
 #endif
+
+//! \brief Retry interval for a sink that will not open, doubling to a ceiling.
+//! A device that returns announces itself, so only a fault that clears by itself needs the
+//! interval to stay short.
+std::chrono::milliseconds ErrorRetryDelay(unsigned int consecutiveFailures)
+{
+  constexpr std::chrono::milliseconds FIRST{500};
+  constexpr std::chrono::milliseconds CEILING{30000};
+
+  const unsigned int doublings = std::min(consecutiveFailures ? consecutiveFailures - 1 : 0u, 8u);
+  const std::chrono::milliseconds delay{FIRST.count() * (1LL << doublings)};
+  return std::min(delay, CEILING);
+}
 
 bool IsDefaultDevice(const AESinkDevice& device)
 {
@@ -639,7 +653,25 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
       break;
 
     case AE_TOP_ERROR:
-      if (port == NULL) // timeout
+      if (port == &m_controlPort)
+      {
+        switch (signal)
+        {
+          case CActiveAEControlProtocol::DEVICECHANGE:
+          case CActiveAEControlProtocol::DEFAULTDEVICECHANGE:
+          case CActiveAEControlProtocol::DEVICECOUNTCHANGE:
+            if (m_extTimeout != 0ms)
+            {
+              m_sink.EnumerateSinkList(true, "");
+              m_extErrorRetries = 0;
+              m_extTimeout = 0ms;
+            }
+            return;
+          default:
+            break;
+        }
+      }
+      else if (port == NULL) // timeout
       {
         switch (signal)
         {
@@ -653,13 +685,14 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           Configure();
           if (!m_extError)
           {
+            m_extErrorRetries = 0;
             m_state = AE_TOP_CONFIGURED_PLAY;
             m_extTimeout = 0ms;
           }
           else
           {
             m_state = AE_TOP_ERROR;
-            m_extTimeout = 500ms;
+            m_extTimeout = ErrorRetryDelay(++m_extErrorRetries);
           }
           return;
         default:
@@ -842,6 +875,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           m_sink.EnumerateSinkList(true, "");
           LoadSettings();
           ValidateOutputDevices(false);
+          m_extErrorRetries = 0;
           m_extError = false;
           // another device between streams: the held format was the old one's
           if (m_streams.empty())
@@ -4255,6 +4289,7 @@ void CActiveAE::HandleDeviceCountChange(const std::string& driver, bool defaultD
   UnconfigureSink();
   LoadSettings();
   ValidateOutputDevices(false);
+  m_extErrorRetries = 0;
   m_extError = false;
   Configure();
   if (!m_extError)
