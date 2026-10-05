@@ -46,6 +46,9 @@ struct Disc
   //! reads menu m2ts so it runs once per disc (invalid result cached too)
   std::optional<XFILE::CHDMVMenuNavigator::MenuStatedEpisodes> menuStatedEpisodes;
 
+  //! Identifies the content held, so a disc replaced at the same path is noticed (see CheckDisc)
+  std::string fingerprint;
+
   //! When this disc was last used, to decide which to drop when the cache is full. Mutable as
   //! recency is not part of what the cache holds, so reading a disc's information updates it too.
   mutable uint64_t lastUsed{0};
@@ -148,6 +151,13 @@ public:
   //! Drop every disc's menu-stated episodes: they were simulated with player
   //! capability registers that have since changed
   void ClearMenuStatedEpisodes();
+
+  /*!
+   \brief Drop everything held for a disc if it is not the disc it was read from.
+   \param fingerprint identifies the disc's content, eg. the modification time and size of its
+   index or image
+   */
+  void CheckDisc(const std::string& path, const std::string& fingerprint);
 
 private:
   /*!
