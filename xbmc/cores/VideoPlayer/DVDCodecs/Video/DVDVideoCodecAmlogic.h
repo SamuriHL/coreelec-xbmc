@@ -14,6 +14,7 @@
 #include "threads/CriticalSection.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/BitstreamConverter.h"
+#include "utils/MVCFrameNumRewriter.h"
 #include "utils/MVCOffsetMetadata.h"
 
 #include <memory>
@@ -170,6 +171,9 @@ protected:
   CBitstreamConverter *m_bitstream;
   std::unique_ptr<CMVCOffsetMetadata> m_mvcOffsets;
   int m_subtitlePlane{CMVCOffsetMetadata::NO_PLANE};
+  // MVC: avoid frame_num wrap-arounds in the MVC firmware
+  std::unique_ptr<CMVCFrameNumRewriter> m_frameNumRewriter;
+  std::vector<uint8_t> m_frameNumBuffer;
 private:
   std::shared_ptr<CAMLVideoBufferPool> m_videoBufferPool;
   static std::atomic<bool> m_InstanceGuard;
