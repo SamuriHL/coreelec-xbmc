@@ -85,6 +85,9 @@ extern "C"
     bool isELPackage;
     /// @brief The 3D MVC subtitle plane
     int subtitlePlane;
+
+    //! @brief Empty packet replacing input the demuxer read and dropped.
+    bool m_inputDropped{false};
   };
 
 #ifdef __cplusplus

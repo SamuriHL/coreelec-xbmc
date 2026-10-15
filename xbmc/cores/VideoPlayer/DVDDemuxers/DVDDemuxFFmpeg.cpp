@@ -1285,6 +1285,8 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
   // would consider this the end of stream and stop.
   bool bReturnEmpty = false;
   bool corruptDropped = false;
+  // only a timed out read returns an empty packet without dropping input
+  bool timedOut = false;
 
   if (m_brokenFileDetected)
     return nullptr;
@@ -1386,6 +1388,7 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
       {
         // timeout, probably no real error, return empty packet
         bReturnEmpty = true;
+        timedOut = true;
       }
       else if (m_pkt.result == AVERROR_EOF)
       {
@@ -1535,7 +1538,10 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
     }
   } // end of lock scope
   if (bReturnEmpty && !pPacket)
+  {
     pPacket = CDVDDemuxUtils::AllocateDemuxPacket(0);
+    pPacket->m_inputDropped = !timedOut;
+  }
 
   if (!pPacket)
     return nullptr;
@@ -1589,6 +1595,7 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
     {
       CDVDDemuxUtils::FreeDemuxPacket(pPacket);
       pPacket = CDVDDemuxUtils::AllocateDemuxPacket(0);
+      pPacket->m_inputDropped = true;
       return pPacket;
     }
 
