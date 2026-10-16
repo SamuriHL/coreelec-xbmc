@@ -146,7 +146,10 @@ DemuxPacket* CDemuxStreamSSIF::GetMVCPacket()
 #if defined(DEBUG_VERBOSE)
   CLog::Log(LOGDEBUG, ">>> MVC waiting. MVC({}) H264({})", m_MVCqueue.size(), m_H264queue.size());
 #endif
-  return CDVDDemuxUtils::AllocateDemuxPacket(0);
+  // the input was taken into a queue: progress, not a demuxer with nothing
+  DemuxPacket* pPacket = CDVDDemuxUtils::AllocateDemuxPacket(0);
+  pPacket->m_inputDropped = true;
+  return pPacket;
 }
 
 void CDemuxStreamSSIF::AddMVCExtPacket(DemuxPacket* &mvcExtPkt)
