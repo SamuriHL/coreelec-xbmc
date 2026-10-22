@@ -308,4 +308,5 @@ private:
   CDirtyRegionList m_dirtyregions;
   bool m_markedDirty{false};
   CDirtyRegionTracker m_tracker;
+  bool m_presentedFrame{false};
 };
