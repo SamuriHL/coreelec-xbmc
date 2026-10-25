@@ -685,6 +685,11 @@ public:
   //! the display latency tweak in ms
   double GetLatencyTweak() const;
 
+  /*!
+   * \brief How far ahead of the clock the picture on screen is, in DVD clock units.
+   */
+  double GetDisplayLatency() const { return m_displayLatency; }
+
   void SetVideoSettings(const CVideoSettings& settings);
   //! 5.V3-1 (log only, P): how fileGen was opened, for its landing population
   void NoteFileOrigin(unsigned int fileGen, bool nextFile, bool fullscreen);
@@ -1107,7 +1112,7 @@ protected:
   std::atomic<double> m_latencyTweakMs{0.0};
   std::atomic<bool> m_tweakToAudio{false};
   /// Display latency updated in PrepareNextRender in DVD clock units, includes m_latencyTweak
-  double m_displayLatency = 0.0;
+  std::atomic<double> m_displayLatency = 0.0;
   std::atomic_int m_videoDelay = {};
 
   int m_QueueSize = 2;
