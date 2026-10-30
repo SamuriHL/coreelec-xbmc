@@ -67,6 +67,13 @@
 using namespace KODI;
 using namespace std::chrono_literals;
 
+namespace
+{
+/*! libbluray skips an aligned unit (6144 bytes) it cannot read and reports each one. This many in
+    a row, about 6 MB, is a disc that has gone rather than a damaged patch to play past */
+constexpr unsigned int MAX_CONSECUTIVE_READ_ERRORS{1000};
+} // namespace
+
 static int read_blocks(void* handle, void* buf, int lba, int num_blocks)
 {
   CDVDInputStreamBluray* blurayStream = reinterpret_cast<CDVDInputStreamBluray*>(handle);
@@ -1118,8 +1125,16 @@ void CDVDInputStreamBluray::ProcessEvent() {
     break;
 
   case BD_EVENT_READ_ERROR:
-    CLog::Log(LOGERROR, "CDVDInputStreamBluray - BD_EVENT_READ_ERROR");
+  {
+    const unsigned int readErrors = ++m_readErrors;
+    CLog::Log(LOGERROR, "CDVDInputStreamBluray - BD_EVENT_READ_ERROR ({} in a row)", readErrors);
+    if (readErrors == MAX_CONSECUTIVE_READ_ERRORS)
+      CLog::Log(LOGERROR,
+                "CDVDInputStreamBluray - Giving up after {} read errors in a row, the disc may "
+                "have been removed. Playback can't be continued.",
+                readErrors);
     break;
+  }
 
   case BD_EVENT_ENCRYPTED:
     CLog::Log(LOGERROR, "CDVDInputStreamBluray - BD_EVENT_ENCRYPTED");
@@ -1922,7 +1937,7 @@ void CDVDInputStreamBluray::LeaveBdjEnd()
 // playlist raises is held as on any read. 0 is EOF to the demuxer.
 int CDVDInputStreamBluray::ReadAtBdjEnd(uint8_t* buf, int buf_size)
 {
-  if (m_hold == HOLD_ERROR || m_hold == HOLD_EXIT)
+  if (m_hold == HOLD_ERROR || m_hold == HOLD_EXIT || HasGivenUpReading())
   {
     LeaveBdjEnd();
     return -1;
@@ -1937,6 +1952,8 @@ int CDVDInputStreamBluray::ReadAtBdjEnd(uint8_t* buf, int buf_size)
     LeaveBdjEnd();
     return result;
   }
+  if (result > 0)
+    m_readErrors = 0;
   StampBdjPending();
   // a hold leaves the end (HoldForEvent)
   if (HoldForEvent())
@@ -2019,8 +2036,7 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
       if (m_hold == HOLD_HELD)
          return 0;
 
-      if(  m_hold == HOLD_ERROR
-        || m_hold == HOLD_EXIT)
+      if (m_hold == HOLD_ERROR || m_hold == HOLD_EXIT || HasGivenUpReading())
         return -1;
 
       const uint64_t readStart = bd_tell(m_bd);
@@ -2033,6 +2049,10 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
         m_hold = HOLD_ERROR;
         return result;
       }
+
+      // Before the holding events, as a read crossing a clip boundary returns data with one
+      if (result > 0)
+        m_readErrors = 0;
 
       StampBdjPending();
 
@@ -2091,10 +2111,14 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
   }
   else
   {
+    if (HasGivenUpReading())
+      return -1;
     const uint64_t readStart = bd_tell(m_bd);
     BeginDataRead(readStart);
     result = bd_read(m_bd, buf, buf_size);
     EndDataRead(readStart, result);
+    if (result > 0)
+      m_readErrors = 0;
     while (bd_get_event(m_bd, &m_event))
     {
       // Direct playlist playback never holds; a seamless playitem seam still
@@ -2103,8 +2127,15 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
         m_seamlessHold = false;
       ProcessEvent();
     }
+    if (HasGivenUpReading())
+      return -1;
   }
   return result;
+}
+
+bool CDVDInputStreamBluray::HasGivenUpReading() const
+{
+  return m_readErrors >= MAX_CONSECUTIVE_READ_ERRORS;
 }
 
 int CDVDInputStreamBluray::ReadBlocks(uint8_t* buf, int lba, int num_blocks)
@@ -3203,7 +3234,7 @@ bool CDVDInputStreamBluray::GetDiscVideoFrameRate(int pid,
 
 CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
 {
-  if(!m_navmode || m_hold == HOLD_EXIT || m_hold == HOLD_ERROR)
+  if (!m_navmode || m_hold == HOLD_EXIT || m_hold == HOLD_ERROR || HasGivenUpReading())
     return NEXTSTREAM_NONE;
 
   // at a BD-J playlist's end with nothing held yet: the stream stays, the
@@ -3227,6 +3258,10 @@ CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
   /* process all queued up events */
   while(bd_get_event(m_bd, &m_event))
     ProcessEvent();
+
+  // The last read error can be queued with the events of a clip boundary
+  if (HasGivenUpReading())
+    return NEXTSTREAM_NONE;
 
   if(m_hold == HOLD_STILL)
     return NEXTSTREAM_RETRY;
