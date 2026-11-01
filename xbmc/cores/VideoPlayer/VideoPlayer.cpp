@@ -1489,7 +1489,8 @@ bool CVideoPlayer::OpenInputStream()
     m_renderManager.SetDelay(
         m_audioOffsetToAudio
             ? 0
-            : static_cast<int>(m_processInfo->GetVideoSettings().m_AudioDelay * 1000.0f));
+            : static_cast<int>(
+                  std::lround(m_processInfo->GetVideoSettings().m_AudioDelay * 1000.0f)));
     // the display latency tweak too: the picture would move by whole frames (P4-24)
     m_renderManager.SetLatencyTweakToAudio(m_audioOffsetToAudio);
   }
@@ -12940,7 +12941,7 @@ void CVideoPlayer::SetAVDelay(float fValue)
     m_requestedAudioOffset = static_cast<double>(fValue) * DVD_TIME_BASE;
   }
   else
-    m_renderManager.SetDelay(static_cast<int>(fValue * 1000.0f));
+    m_renderManager.SetDelay(static_cast<int>(std::lround(fValue * 1000.0f)));
 }
 
 float CVideoPlayer::GetAVDelay()
@@ -16178,7 +16179,7 @@ void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
   m_processInfo->SetVideoSettings(settings);
   m_renderManager.SetVideoSettings(settings);
   if (!m_audioOffsetToAudio)
-    m_renderManager.SetDelay(static_cast<int>(settings.m_AudioDelay * 1000.0f));
+    m_renderManager.SetDelay(static_cast<int>(std::lround(settings.m_AudioDelay * 1000.0f)));
   else if (static_cast<double>(settings.m_AudioDelay) * DVD_TIME_BASE != m_requestedAudioOffset)
   {
     m_audioOffsetChangedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
