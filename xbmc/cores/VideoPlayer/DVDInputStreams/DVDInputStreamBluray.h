@@ -114,7 +114,6 @@ public:
   int ReadBlocksDirect(uint8_t* buf, int lba, int num_blocks);
   int64_t ReadRaw(int64_t offset, uint8_t* buffer, size_t size);
   int64_t Seek(int64_t offset, int whence) override;
-  void Abort() override;
   bool IsEOF() override;
   int64_t GetLength() override;
   int GetBlockSize() override { return 6144; }
@@ -825,9 +824,6 @@ protected:
     HOLD_ERROR,
   } m_hold = HOLD_NONE;
   bool m_holdIsBoundary = false; //!< HOLD_HELD is at a stream change, not a still
-  //! Set by Abort() from the thread closing the player. Kept apart from m_hold, which playback
-  //! events overwrite
-  std::atomic<bool> m_aborted{false};
   //! Units libbluray has failed to read since it last returned data (also counted from main,
   //! through UserInput)
   std::atomic<unsigned int> m_readErrors{0};
