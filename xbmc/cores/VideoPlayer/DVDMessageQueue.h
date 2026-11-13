@@ -109,6 +109,7 @@ public:
   int GetDataSize() const { return m_iDataSize; }
   double GetTimeSize() const;
   unsigned GetPacketCount(CDVDMsg::Message type);
+  bool IsEmpty() const;
   bool ReceivedAbortRequest() { return m_bAbortRequest; }
   void WaitUntilEmpty(const std::function<bool()>& consumerHeld = {});
   //! 5.E2-7 (R5): as WaitUntilEmpty, with a tri-state held predicate (P's drain hook)

@@ -8609,7 +8609,12 @@ void CVideoPlayer::Process()
 
     // 5.E2-9c D1: a held start keeps reading for a starving video decoder
     TxReadOnPass();
-    // if the queues are full, no need to read more
+    const auto queuesFull = [this]
+    {
+      return (!m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0) ||
+             (!m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0);
+    };
+    // if the queues are full, read only the subtitle file
     const bool audioFull = !m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0;
     const bool videoFull = !m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0;
     m_txReadOnBypassed = audioFull && !videoFull && TxReadOnBypass();
@@ -8630,6 +8635,39 @@ void CVideoPlayer::Process()
         m_demuxerSpeed = DVD_PLAYSPEED_PAUSE;
       }
       emptySince.reset();
+
+      while (m_pSubtitleDemuxer && !m_bAbortRequest && m_VideoPlayerSubtitle->AcceptsData() &&
+             m_messenger.IsEmpty() && queuesFull())
+      {
+        DemuxPacket* packet = m_pSubtitleDemuxer->Read();
+        if (!packet)
+          break;
+
+        // as ReadPacket corrects a subtitle file's packet
+        packet->demuxDts = packet->dts;
+        UpdateCorrection(packet, VideoOffsetPts());
+        packet->m_seamOffsetCorrection += m_seamOffsetPts;
+        CDemuxStream* stream = nullptr;
+        if (packet->iStreamId >= 0)
+        {
+          stream = m_pSubtitleDemuxer->GetStream(packet->demuxerId, packet->iStreamId);
+          if (!stream)
+            CLog::Log(LOGERROR, "{} - Error demux packet doesn't belong to a valid stream",
+                      __FUNCTION__);
+        }
+        if (!stream)
+        {
+          CDVDDemuxUtils::FreeDemuxPacket(packet);
+          break;
+        }
+        if (stream->source == STREAM_SOURCE_NONE)
+        {
+          m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_DEMUX_SUB);
+          m_SelectionStreams.Update(nullptr, m_pSubtitleDemuxer.get());
+          UpdateContent();
+        }
+        ProcessPacket(stream, packet);
+      }
       CThread::Sleep(10ms);
       continue;
     }
