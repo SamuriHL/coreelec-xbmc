@@ -9016,6 +9016,7 @@ void CVideoPlayer::Process()
       }
     }
 
+    double menuCorrection = 0.0;
     if (IsInMenuInternal())
     {
       if (std::shared_ptr<CDVDInputStream::IMenus> menu = std::dynamic_pointer_cast<CDVDInputStream::IMenus>(m_pInputStream))
@@ -9024,7 +9025,10 @@ void CVideoPlayer::Process()
         if (pPacket->dts != DVD_NOPTS_VALUE && pPacket->dts > correction)
           pPacket->dts -= correction;
         if (pPacket->pts != DVD_NOPTS_VALUE && pPacket->pts > correction)
+        {
           pPacket->pts -= correction;
+          menuCorrection = correction;
+        }
       }
       if (m_dvd.syncClock)
       {
@@ -9034,7 +9038,7 @@ void CVideoPlayer::Process()
     }
 
     // process the packet
-    ProcessPacket(pStream, pPacket);
+    ProcessPacket(pStream, pPacket, menuCorrection);
   }
 }
 
@@ -9051,7 +9055,7 @@ bool CVideoPlayer::CheckIsCurrent(const CCurrentStream& current,
     return false;
 }
 
-void CVideoPlayer::ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket)
+void CVideoPlayer::ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket, double menuCorrection)
 {
   // data again: the end (design 15.54) is not reached yet
   m_bdjAllDelivered = false;
@@ -9079,7 +9083,7 @@ void CVideoPlayer::ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket)
   {
     if (!m_pendingElPackets.empty())
       SendPendingElPackets(pPacket);
-    ProcessVideoData(pStream, pPacket);
+    ProcessVideoData(pStream, pPacket, menuCorrection);
   }
   else if (CheckIsCurrent(m_CurrentSubtitle, pStream, pPacket))
     ProcessSubData(pStream, pPacket);
@@ -9237,7 +9241,9 @@ void CVideoPlayer::ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket)
     m_CurrentAudio.packets++;
 }
 
-void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
+void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream,
+                                    DemuxPacket* pPacket,
+                                    double menuCorrection)
 {
   PRESENTATION::StallDiag().demuxBlDts.store(pPacket->dts, std::memory_order_relaxed);
   PRESENTATION::StallDiag().demuxBlPts.store(pPacket->pts, std::memory_order_relaxed);
@@ -9288,6 +9294,11 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
     m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
 #endif
   NoteReplayMark(m_replay.video, pPacket);
+  // a DVD VOBU is played with the offset of the first video packet after its NAV packet
+  if (pPacket->pts != DVD_NOPTS_VALUE && m_pInputStream &&
+      m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
+    std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)
+        ->SetNavPacketOffset(pPacket->m_ptsOffsetCorrection + menuCorrection);
   m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
 
   if (!drop)
@@ -15877,6 +15888,12 @@ void CVideoPlayer::UpdatePlayState(double timeout)
 
     CDVDInputStream::ITimes::Times times;
     const bool haveTimes = pTimes && pTimes->GetTimes(times);
+
+    // a DVD VOBU stops being the position once the picture on screen has passed it, which the
+    // clock tells once it runs on these streams
+    if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
+      std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)
+          ->ReleaseNavPackets(ClockOnStreams() ? m_clock.GetClock() : DVD_NOPTS_VALUE);
 
     // Raw (pre-EDL) upper bound of the stream, needed below to tell whether the last
     // chapter is fully contained within a trailing EDL cut.

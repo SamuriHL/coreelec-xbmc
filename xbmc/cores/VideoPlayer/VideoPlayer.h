@@ -492,9 +492,9 @@ protected:
                               const char* name);
 
   bool CheckIsCurrent(const CCurrentStream& current, CDemuxStream* stream, DemuxPacket* pkg);
-  void ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket);
+  void ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket, double menuCorrection = 0.0);
   void ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket);
-  void ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket);
+  void ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket, double menuCorrection);
   //! EL packets that arrive before their clip's video stream is open (13.u3)
   void SendPendingElPackets(const DemuxPacket* firstBl);
   void ClearPendingElPackets();
