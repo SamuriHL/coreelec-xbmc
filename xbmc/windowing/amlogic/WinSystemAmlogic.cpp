@@ -3106,3 +3106,16 @@ float CWinSystemAmlogic::GetFrameLatencyAdjustment()
     return 0.0f;
   return static_cast<float>(sinceNs) / 1000000.0f;
 }
+
+DEBUG_INFO_RENDER CWinSystemAmlogic::GetDebugInfo()
+{
+  // Render thread while the video debug overlay is on: cached strings only.
+  const AMLPlayerInfoLines lines = aml_player_info_get();
+  DEBUG_INFO_RENDER info;
+  if (!lines.output.empty())
+    info.renderFlags =
+        StringUtils::Format("Output: {}x{} @ {:.3f} Hz | {}", m_nWidth, m_nHeight,
+                            m_fRefreshRate, lines.output);
+  info.videoOutput = lines.outputDv;
+  return info;
+}

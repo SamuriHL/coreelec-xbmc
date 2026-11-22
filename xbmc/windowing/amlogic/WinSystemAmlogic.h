@@ -125,6 +125,8 @@ public:
   float GetGuiSdrPeakLuminance() const override;
   HDR_STATUS GetOSHDRStatus() override;
   float GetFrameLatencyAdjustment() override;
+  // Player Information view: output lines (cached, see aml_player_info_get).
+  DEBUG_INFO_RENDER GetDebugInfo() override;
 
   virtual void Register(IDispResource *resource);
   virtual void Unregister(IDispResource *resource);
