@@ -264,6 +264,11 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
         m_bitparser->Open();
       }
 
+      // MVC: the subtitle depth comes from the stream's offset metadata
+      if (m_hints.codec_tag == MKTAG('A', 'M', 'V', 'C') ||
+          m_hints.codec_tag == MKTAG('M', 'V', 'C', '1'))
+        m_mvcOffsets = std::make_unique<CMVCOffsetMetadata>();
+
       // if we have SD PAL content assume it is widescreen
       // correct aspect ratio will be detected later anyway
       if (m_hints.width == 720 && m_hints.height == 576 && m_hints.aspect == 0.0)
@@ -1129,6 +1134,13 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
       else
         m_has_keyframe = true;
     }
+
+    if (m_mvcOffsets)
+    {
+      m_mvcOffsets->Parse(pData, iSize);
+      m_subtitlePlane = packet.subtitlePlane;
+    }
+
     FrameRateTracking( pData, iSize, packet.dts, packet.pts);
 
     if (!m_opened)
@@ -1274,6 +1286,9 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
     PRESENTATION::StallDiag().decoderInPts.store(mergedPts, std::memory_order_relaxed);
   if (data_added && packet.pData)
   {
+    if (m_mvcOffsets)
+      m_mvcOffsets->Commit(m_hints.ptsinvalid ? DVD_NOPTS_VALUE : mergedPts);
+
     m_pendingMeta.Inherit(*m_lastMeta);
     // consecutive frames with equal values share one copy
     if (!(m_pendingMeta == *m_lastMeta))
@@ -1356,6 +1371,8 @@ void CDVDVideoCodecAmlogic::Reset(void)
 
   m_mpeg2_sequence_pts = 0;
   m_has_keyframe = false;
+  if (m_mvcOffsets)
+    m_mvcOffsets->Reset();
   m_metadataSequencer.Reset();
   m_pendingMeta = m_streamMeta;
   m_seedPending = true;
@@ -1546,6 +1563,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
       pVideoPicture->videoBuffer->Release();
     pVideoPicture->videoBuffer = nullptr;
     pVideoPicture->SetParams(m_videobuffer);
+    pVideoPicture->m_3dSubtitleDepth =
+        m_mvcOffsets ? m_mvcOffsets->GetDepth(static_cast<double>(m_Codec->GetOMXPts()),
+                                              m_subtitlePlane)
+                     : 0;
 
     NumberPicture();
 

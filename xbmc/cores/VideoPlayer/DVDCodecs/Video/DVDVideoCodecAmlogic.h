@@ -14,7 +14,9 @@
 #include "threads/CriticalSection.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/BitstreamConverter.h"
+#include "utils/MVCOffsetMetadata.h"
 
+#include <memory>
 #include <set>
 #include <atomic>
 #include <chrono>
@@ -166,6 +168,8 @@ protected:
 
   CBitstreamParser *m_bitparser;
   CBitstreamConverter *m_bitstream;
+  std::unique_ptr<CMVCOffsetMetadata> m_mvcOffsets;
+  int m_subtitlePlane{CMVCOffsetMetadata::NO_PLANE};
 private:
   std::shared_ptr<CAMLVideoBufferPool> m_videoBufferPool;
   static std::atomic<bool> m_InstanceGuard;
