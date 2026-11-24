@@ -468,7 +468,7 @@ void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette)
   }
 }
 
-int GetStereoscopicDepth(bool isPgs, int subtitleDepth)
+int GetStereoscopicDepth(int subtitleDepth)
 {
   MAINCOUPLING("GC GetStereoMode");
   auto stereo_mode = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
@@ -483,11 +483,11 @@ int GetStereoscopicDepth(bool isPgs, int subtitleDepth)
   // get configured depth
   int depth = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_SUBTITLES_STEREOSCOPICDEPTH);
 
-  // in case of MVC playback and PGS subtitles, use the subtitle depth info additionally to the configured one
-  if(stereo_mode == RenderStereoMode::HARDWAREBASED && isPgs)
-  {
+  // the depth the stream gives the subtitle, in addition to the configured one
+  if (stereo_mode == RenderStereoMode::HARDWAREBASED ||
+      stereo_mode == RenderStereoMode::SPLIT_VERTICAL ||
+      stereo_mode == RenderStereoMode::SPLIT_HORIZONTAL)
     depth += subtitleDepth;
-  }
 
   // correct depth according to the current left/right eye view
   MAINCOUPLING("GC GetStereoView");

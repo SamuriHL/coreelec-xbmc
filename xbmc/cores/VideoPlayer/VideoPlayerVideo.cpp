@@ -1841,6 +1841,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource,
     m_pOverlayContainer->CleanUp(matchPts - m_iSubtitleDelay);
 
   VecOverlays overlays;
+  std::vector<int> depths;
 
   {
     std::unique_lock lock(*m_pOverlayContainer);
@@ -1898,25 +1899,26 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource,
 
       if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
       {
-
-        pOverlay->m_3dSubtitleDepth = pSource->m_3dSubtitleDepth;
-
         if(pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
           overlays.insert(overlays.end(),
                           static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.begin(),
                           static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.end());
         else
           overlays.push_back(pOverlay);
+
+        // a disc menu (not flushable) stays at the screen plane
+        depths.resize(overlays.size(),
+                      pOverlay->IsOverlayContainerFlushable() ? pSource->m_3dSubtitleDepth : 0);
       }
     }
 
-    for(it = overlays.begin(); it != overlays.end(); ++it)
+    for (size_t i = 0; i < overlays.size(); i++)
     {
-      double pts2 = (*it)->bForced ? pts : pts - m_iSubtitleDelay;
+      double pts2 = overlays[i]->bForced ? pts : pts - m_iSubtitleDelay;
       if (frame)
-        frame->push_back({*it, pts2});
+        frame->push_back({overlays[i], pts2, depths[i]});
       else
-        m_renderManager.AddOverlay(*it, pts2);
+        m_renderManager.AddOverlay(overlays[i], pts2, depths[i]);
     }
   }
 }

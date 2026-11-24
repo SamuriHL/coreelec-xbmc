@@ -60,6 +60,7 @@ namespace OVERLAY {
   {
     std::shared_ptr<CDVDOverlay> overlay;
     double pts;
+    int depth{0}; //!< the picture's subtitle depth (MVC offset metadata)
   };
   using FrameOverlays = std::vector<SFrameOverlay>;
 
@@ -138,9 +139,6 @@ namespace OVERLAY {
     bool m_isColoredPGS{false};
     bool m_pgsPaletteConvertedToSrgb{false};
 
-    int m_3dSubtitleDepth{0};
-    bool m_pgsSubtitle{false};
-
   protected:
     /*!
      * \brief Given the resolution ratio determines if it is a 4/3 resolution
@@ -159,7 +157,7 @@ namespace OVERLAY {
     // Implementation of Observer
     void Notify(const Observable& obs, const ObservableMessage msg) override;
 
-    void AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts, int index);
+    void AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts, int index, int depth = 0);
     virtual void Render(int idx, float depth = 0.0f);
 
     // render overlays already in HDR (not sRGB)
@@ -265,6 +263,7 @@ namespace OVERLAY {
     {
       SElement() : overlay_dvd(NULL) { pts = 0.0; }
       double pts;
+      int depth{0};
       std::shared_ptr<CDVDOverlay> overlay_dvd;
       // libass output cached by PrepareOverlays, converted under the handler's lock; read by
       // ConvertLibass during render. Null: nothing on screen
@@ -273,7 +272,7 @@ namespace OVERLAY {
       float renderedFrameHeight{0.0f};
     };
 
-    void Render(COverlay* o);
+    void Render(COverlay* o, int subtitleDepth = 0);
     std::shared_ptr<COverlay> Convert(SElement& e);
     // Build a COverlay (cached or freshly created) from the libass output
     // already produced by PrepareOverlays. Does not call ass_render_frame.

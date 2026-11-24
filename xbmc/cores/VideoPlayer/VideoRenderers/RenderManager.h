@@ -464,7 +464,7 @@ public:
   //! 5.V2-7 (MC-41): with the presenter, a picture carries its overlays to AddVideoPicture
   //! instead of AddOverlay, and the buffer calls leave the overlay lock alone
   bool OverlaysTravel() const;
-  void AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts);
+  void AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts, int depth = 0);
   void ShowVideo(bool enable);
   void SetDisplayLost(bool lost) { m_displayLost = lost; }
   //! real_player E1: output-mode decisions made so far (UpdateResolution passes)
