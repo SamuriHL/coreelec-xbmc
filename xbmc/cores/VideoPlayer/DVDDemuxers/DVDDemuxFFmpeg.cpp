@@ -2820,7 +2820,8 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
             DISPLAYSTATE::Support3d(
                 static_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem())
                     ->GetAmlDisplay()
-                    ->aml_display_support_3d()))
+                    ->aml_display_support_3d()) &&
+            aml_support_h264mvc())
         {
           if (CDVDCodecUtils::IsH264AnnexB(m_pFormatContext->iformat->name, pStream))
           {
