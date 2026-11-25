@@ -561,6 +561,8 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
 #endif
         CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, true);
       }
+      else if (appPlayer)
+        Notify();
     }
 
     if (notify)
@@ -677,7 +679,6 @@ void CStereoscopicsManager::OnStreamChange()
         else if (iItem == idx_select)    mode = GetStereoModeByUserChoice();
 
         SetStereoModeByUser(mode);
-        Notify();
       }
 
       CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_UNPAUSE);
@@ -685,11 +686,9 @@ void CStereoscopicsManager::OnStreamChange()
     break;
   case STEREOSCOPIC_PLAYBACK_MODE_PREFERRED: // Stereoscopic
     SetStereoMode(preferred);
-    Notify();
     break;
   case 2: // Mono
     SetStereoMode(RenderStereoMode::MONO);
-    Notify();
     break;
   default:
     break;
