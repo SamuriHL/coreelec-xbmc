@@ -5523,8 +5523,11 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const CRenderManager::SStar
   }
   const int playback = mirror.GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE);
   const bool quit = mirror.GetBool(CSettings::SETTING_VIDEOPLAYER_QUITSTEREOMODEONSTOP);
-  const auto preferred = static_cast<RenderStereoMode>(
+  // a preferred mode the stream cannot take is AUTO
+  auto preferred = static_cast<RenderStereoMode>(
       mirror.GetInt(CSettings::SETTING_VIDEOSCREEN_PREFEREDSTEREOSCOPICMODE));
+  if (preferred != RenderStereoMode::AUTO && !TxSupportsStereo(preferred, support))
+    preferred = RenderStereoMode::AUTO;
   if (playback == STEREOSCOPIC_PLAYBACK_MODE_IGNORE && t.gui == RenderStereoMode::OFF)
   {
     t.rule = "ignore";
