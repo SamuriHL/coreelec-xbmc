@@ -5542,14 +5542,18 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const CRenderManager::SStar
       t.target = TxStereoApply(RenderStereoMode::OFF, t.gui, playing, support);
     return t;
   }
+  // a GUI mode the stream cannot take is left first
+  RenderStereoMode gui = t.gui;
+  if (playback != STEREOSCOPIC_PLAYBACK_MODE_IGNORE && !TxSupportsStereo(gui, support))
+    gui = t.target = RenderStereoMode::OFF;
   if (latest.userStereo != RenderStereoMode::UNDEFINED)
   {
     t.rule = "user mode";
-    t.target = TxStereoApply(latest.userStereo, t.gui, playing, support);
+    t.target = TxStereoApply(latest.userStereo, gui, playing, support);
     return t;
   }
-  if (t.gui != RenderStereoMode::OFF &&
-      (!quit || t.gui == preferred || (preferred == RenderStereoMode::AUTO && t.gui == playing)))
+  if (gui != RenderStereoMode::OFF &&
+      (!quit || gui == preferred || (preferred == RenderStereoMode::AUTO && gui == playing)))
   {
     t.rule = !quit ? "3D kept" : "already preferred";
     return t;
@@ -5564,11 +5568,11 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const CRenderManager::SStar
       break;
     case STEREOSCOPIC_PLAYBACK_MODE_PREFERRED:
       t.rule = "preferred";
-      t.target = TxStereoApply(preferred, t.gui, playing, support);
+      t.target = TxStereoApply(preferred, gui, playing, support);
       break;
     case STEREOSCOPIC_PLAYBACK_MODE_MONO:
       t.rule = "mono";
-      t.target = TxStereoApply(RenderStereoMode::MONO, t.gui, playing, support);
+      t.target = TxStereoApply(RenderStereoMode::MONO, gui, playing, support);
       break;
     default:
       t.rule = "ignore";
