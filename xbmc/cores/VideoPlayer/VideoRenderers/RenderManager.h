@@ -558,6 +558,9 @@ public:
                              bool log = true);
   //! 5.E2-10 9d: the configured picture's stereo mode, as ResolveStart reads it
   std::string TxPictureStereoMode();
+  //! the configured picture's fps, size and stereo mode, as ResolveStart reads them;
+  //! fpsInvalid: VPV published the stream's rate as 0
+  SStartFacts TxPictureFacts();
   //! E2-8b D4 step 4: the frac arm consumed for the start (today's `consumed` line), kept with
   //! its original time for a reraise or a failed hand-back; r.frac becomes the arm taken
   //! (5.E2-9c D3, r4 H1, r5 M3: on a hint DECIDE OR'd with the hint's, and that one recorded)

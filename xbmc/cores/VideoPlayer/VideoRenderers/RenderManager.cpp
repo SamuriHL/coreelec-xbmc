@@ -18,6 +18,7 @@
 #include "RenderFlags.h"
 #include "ServiceBroker.h"
 #include "application/Application.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
@@ -4841,6 +4842,19 @@ std::string CRenderManager::TxPictureStereoMode()
   MAINCOUPLING_ACCESSOR("RM m_statelock");
   std::unique_lock lock(m_statelock);
   return m_picture.stereoMode;
+}
+
+CRenderManager::SStartFacts CRenderManager::TxPictureFacts()
+{
+  SStartFacts f;
+  f.fpsInvalid = CServiceBroker::GetDataCacheCore().GetVideoFps() <= 0.0f;
+  MAINCOUPLING_ACCESSOR("RM m_statelock");
+  std::unique_lock lock(m_statelock);
+  f.fps = m_fps;
+  f.width = static_cast<int>(m_picture.iWidth);
+  f.height = static_cast<int>(m_picture.iHeight);
+  f.stereoMode = m_picture.stereoMode;
+  return f;
 }
 
 bool CRenderManager::TxRenderTimedOut(std::chrono::steady_clock::time_point from,

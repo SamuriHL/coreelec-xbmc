@@ -1217,10 +1217,13 @@ protected:
   {
     bool support3d = false;
     std::string stream; //!< the video's stereo mode
+    bool fp1080 = false; //!< a full SBS/TAB 1080 eye has a listed 1080p frame packed mode
   };
   //! WinSystemAmlogicGLESContext::SupportsStereo, over RenderSystem.cpp:68-79
   static bool TxSupportsStereo(RenderStereoMode m, const STxSupport& s);
-  STxStereo TxStereoTarget(const std::string& stream, const DISPLAYSTATE::DecideInputs& latest);
+  //! facts: the stream DECIDE reads (the hint's, or the configured picture's)
+  STxStereo TxStereoTarget(const CRenderManager::SStartFacts& facts,
+                           const DISPLAYSTATE::DecideInputs& latest);
   //! SetStereoMode's rule for m on the GUI mode gui
   static RenderStereoMode TxStereoApply(RenderStereoMode m,
                                         RenderStereoMode gui,

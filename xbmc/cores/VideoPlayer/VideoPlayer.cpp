@@ -5433,7 +5433,7 @@ bool CVideoPlayer::TxSupportsStereo(RenderStereoMode m, const STxSupport& s)
 {
   const bool block = s.stream == "block_lr" || s.stream == "block_rl";
   if (s.support3d && m == RenderStereoMode::HARDWAREBASED &&
-      (s.stream.empty() || s.stream == "mono" || block))
+      (s.stream.empty() || s.stream == "mono" || block || s.fp1080))
     return true;
   if (m == RenderStereoMode::SPLIT_VERTICAL && block)
     return false;
@@ -5452,10 +5452,43 @@ RenderStereoMode CVideoPlayer::TxStereoApply(RenderStereoMode m,
   return gui;
 }
 
+namespace
+{
+// SupportsStereo's frame packing for a full SBS/TAB 1080 eye: fps and size from
+// DECIDE's facts, the whitelist and the modes from the published inputs, the refresh setting
+// from the mirror
+bool TxFramePacked1080(const CRenderManager::SStartFacts& facts, const ResolutionInputs& in)
+{
+  // SupportsStereo reads an fps-invalid stream's rate as 0
+  if (facts.fpsInvalid ||
+      aml_full_stereo_eye_height(facts.stereoMode, facts.width, facts.height) != 1080 ||
+      !aml_support_h264mvc() ||
+      OUTPUT::CSettingsMirror::Get().GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) ==
+          ADJUST_REFRESHRATE_OFF)
+    return false;
+  const int desktopWidth = in.Info(in.desktopResolution).iScreenWidth;
+  for (size_t i = RES_DESKTOP; i < in.resolutionInfoSize; ++i)
+  {
+    const RESOLUTION res = static_cast<RESOLUTION>(i);
+    const RESOLUTION_INFO& info = in.Info(res);
+    const bool listed =
+        in.whitelist.empty()
+            ? info.iScreenWidth >= desktopWidth
+            : std::find(in.whitelist.begin(), in.whitelist.end(), res) != in.whitelist.end();
+    if (listed && (info.dwFlags & D3DPRESENTFLAG_MODE3DFP) &&
+        (info.dwFlags & D3DPRESENTFLAG_PROGRESSIVE) && info.iScreenHeight == 1080 &&
+        MathUtils::FloatEquals(info.fRefreshRate, facts.fps, 0.01f))
+      return true;
+  }
+  return false;
+}
+} // namespace
+
 // r1 H-1: OnStreamChange's rules in its order, from inputs P can read (never a guess)
-CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const std::string& stream,
+CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const CRenderManager::SStartFacts& facts,
                                                      const DISPLAYSTATE::DecideInputs& latest)
 {
+  const std::string& stream = facts.stereoMode;
   STxStereo t;
   t.stereoscopic = !stream.empty() && stream != "mono";
   const auto& mirror = OUTPUT::CSettingsMirror::Get();
@@ -5470,7 +5503,8 @@ CVideoPlayer::STxStereo CVideoPlayer::TxStereoTarget(const std::string& stream,
   const auto state = DISPLAYSTATE::Get();
   bool present = false;
   const bool support3d = state && state->support3d;
-  const STxSupport support{support3d, stream};
+  const STxSupport support{support3d, stream,
+                           support3d && TxFramePacked1080(facts, latest.res)};
   RenderStereoMode playing = StereoVideoModeToGuiMode(
       stream, [&support](RenderStereoMode m) { return TxSupportsStereo(m, support); }, &present);
   if (playing == RenderStereoMode::UNDEFINED)
@@ -5705,12 +5739,14 @@ void CVideoPlayer::TxDecide()
   if (!aml_transaction_skip("ask"))
   {
     stereo.emplace();
-    stereo->stream = hint ? facts.stereoMode : m_renderManager.TxPictureStereoMode();
+    const CRenderManager::SStartFacts stereoFacts =
+        hint ? facts : m_renderManager.TxPictureFacts();
+    stereo->stream = stereoFacts.stereoMode;
     if (m_txAskTarget)
       stereo->target = *m_txAskTarget;
     else
     {
-      const STxStereo t = TxStereoTarget(stereo->stream, latest);
+      const STxStereo t = TxStereoTarget(stereoFacts, latest);
       if (t.kind == STxStereo::Kind::UNAVAILABLE)
       {
         CLog::Log(LOGINFO, "TXSTART set={} T={} 3D inputs unavailable ({})", m_txEngagedGen,
