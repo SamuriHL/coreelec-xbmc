@@ -4199,8 +4199,11 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
   // Clear only when the FBO holds stale content; idle frames are already clean.
   if (!m_guiFboClean)
   {
+    // a split GUI leaves the scissor on one eye; the FBO spans both
+    glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
     m_guiFboClean = true;
   }
 
@@ -4268,7 +4271,8 @@ void CWinSystemAmlogicGLESContext::EndGuiComposite()
 }
 
 // CompositeGui is the last GL operation in the frame (called just before the
-// swap). GL state is not restored afterward; the next frame sets its own.
+// swap). GL state other than the viewport and scissor box is not restored; the
+// next frame sets its own.
 void CWinSystemAmlogicGLESContext::CompositeGui()
 {
   if (!m_guiFbo.IsValid() || !m_guiFbo.IsBound() || !m_compositeShader)
@@ -4315,6 +4319,11 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
 
   GLfloat proj[16] = {2.0f / w, 0, 0, 0, 0, -2.0f / h, 0, 0, 0, 0, -1, 0, -1.0f, 1.0f, 0, 1};
 
+  // a split GUI leaves the viewport on one eye; the FBO spans both
+  CRect viewPort;
+  GetViewPort(viewPort);
+  SetViewPort(CRect(0.0f, 0.0f, w, h));
+
   m_compositeShader->SetProjection(proj);
   m_compositeShader->SetHdrTexture(m_hdrFboHasContent ? m_hdrFbo.Texture() : 0);
   m_compositeShader->Enable();
@@ -4337,6 +4346,7 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
   glDisableVertexAttribArray(texLoc);
 
   m_compositeShader->Disable();
+  SetViewPort(viewPort);
 }
 
 EGLDisplay CWinSystemAmlogicGLESContext::GetEGLDisplay() const
