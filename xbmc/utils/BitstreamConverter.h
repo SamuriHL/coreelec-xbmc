@@ -229,6 +229,7 @@ public:
   void SetSmartBypassThresholdPct(int pct) { m_smart_threshold_pct = pct; }
   // CMV40_AUTO trigger. Set BEFORE SetAppendCMv40, like the bypass inputs.
   void SetCMv40AutoTrigger(enum DOVICMv40AutoTrigger value) { m_cmv40_auto_trigger = value; }
+  void SetKeepHevcLayers(bool value) { m_keepHevcLayers = value; }
   bool GetDoviIsFEL() const { return m_doviIsFEL; }
   //! @brief Whether the access unit just converted contained an IRAP (IDR/CRA/BLA).
   //! A seamless Blu-ray branch is authored to start on one, and that IRAP is what
@@ -369,4 +370,5 @@ protected:
   // SEI mid-stream (e.g. AMZN encodes omit it for end credits).
   Hdr10PlusMetadata m_lastHdr10PlusMeta{};
   bool m_lastHdr10PlusMetaValid{false};
+  bool m_keepHevcLayers{false};
 };
