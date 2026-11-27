@@ -33,6 +33,7 @@ set(SOURCES ActorProtocol.cpp
             HDR10Plus.cpp
             HDR10PlusConvert.cpp
             HDRUtils.cpp
+            HevcMultiviewRewriter.cpp
             HevcSei.cpp
             HTMLUtil.cpp
             HttpHeader.cpp
@@ -127,6 +128,7 @@ set(HEADERS ActorProtocol.h
             HDR10PlusConvert.h
             HDRCapabilities.h
             HDRUtils.h
+            HevcMultiviewRewriter.h
             HevcSei.h
             HTMLUtil.h
             HttpHeader.h
