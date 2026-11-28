@@ -1956,7 +1956,9 @@ bool CActiveAESink::LandScheduled(CSampleBuffer* samples, unsigned int& skipFram
     if (late < samples->pkt->nb_samples)
       skipFrames = static_cast<unsigned int>(late);
   }
-  if (padNs < -static_cast<int64_t>(frameMs * 0.5e6) && !skipFrames)
+  // a passthrough frame cannot be cut: a late one goes and the next lands on its own time
+  const int64_t lateLimitNs = raw ? 0 : static_cast<int64_t>(frameMs * 0.5e6);
+  if (padNs < -lateLimitNs && !skipFrames)
   {
     CLog::Log(LOGDEBUG,
               "CActiveAESink: scheduled start {}: frame {:.1f} ms late, dropped (delay {:.1f} ms)",
