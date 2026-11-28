@@ -2843,7 +2843,22 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   // the segment a held BD-J start was waiting for: its first picture now
   // comes with this segment's own start
   ArmBdjStartForSegment();
-  const EBdTransition transition = ClassifyBdTransition(glided);
+  EBdTransition transition = ClassifyBdTransition(glided);
+  // gate hook transaction_keepalive <reuse|novideo> (E210-4, plan E2-0 R2/R3): the first HDMV
+  // segment transition after the file's first set is a KEEPALIVE, once
+  if (transition != EBdTransition::DISCARD_KEEPALIVE && m_pInputBluray && m_txGateSetSeen &&
+      !m_pInputBluray->HasBDJTitles())
+  {
+    const std::string& word = aml_transaction_hooks().keepAlive;
+    if ((word == "reuse" || word == "novideo") && !std::exchange(m_txKeepaliveHookDone, true))
+    {
+      CLog::Log(LOGWARNING, "TXTEST keepalive {}: this transition taken as DISCARD_KEEPALIVE",
+                word);
+      transition = EBdTransition::DISCARD_KEEPALIVE;
+      m_txKeepaliveForceMatch = word == "reuse";
+      m_txKeepaliveNoVideo = word == "novideo";
+    }
+  }
 
   // Not on the seamless path: the pipeline survives the boundary, so a refill
   // in progress (a network stall at the seam) must be allowed to finish rather
@@ -3237,8 +3252,10 @@ void CVideoPlayer::ArmStartGate(const char* where)
   // 5.E2-12b D1 (R1, errata E1; r1 H-1, H-2): a no-video set of an open or carried committed start
   // keeps the start and CN's gate: no later-set exit, no gate end; row 3b's step opens it
   // gate hook transaction_novideo (E2-12b rows 3, 4): the first later Blu-ray set has no video
-  if (m_pInputBluray && hasVideo && m_txGateSetSeen && aml_transaction_hooks().noVideo &&
-      !std::exchange(m_txNoVideoHookDone, true))
+  // transaction_keepalive novideo: the set after the forced KEEPALIVE, the same way
+  if (m_pInputBluray && hasVideo && m_txGateSetSeen &&
+      ((aml_transaction_hooks().noVideo && !std::exchange(m_txNoVideoHookDone, true)) ||
+       std::exchange(m_txKeepaliveNoVideo, false)))
   {
     hasVideo = false;
     m_txNoVideoForced = true;
@@ -3674,6 +3691,16 @@ void CVideoPlayer::TxStartPoint(const char* point, bool guarded)
     m_txLeadEndNs = 0;
   CLog::Log(LOGINFO, "TRANSACTION START T={} set={} ({})", m_txWordT.load(), m_txEngagedGen,
             point);
+  // gate hook transaction_aedevchange (plan round 18, E210-4): a device change right after START
+  if (aml_transaction_hooks().aeDevChange)
+  {
+    if (IAE* ae = CServiceBroker::GetActiveAE())
+    {
+      CLog::Log(LOGWARNING, "TXTEST aedevchange: ActiveAE device change after START T={}",
+                m_txWordT.load());
+      ae->DeviceChange();
+    }
+  }
   // 5.E2-8b D7: main let back in, TxOpenJob released; withholding ends at START (E28B-1)
   if (m_txJob)
   {
@@ -13346,6 +13373,14 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     if (!stillsSelectsDecMode)
       cmp.stills = m_CurrentVideo.hint.stills;
     reuse = m_CurrentVideo.hint.Equal(cmp, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID);
+    // transaction_keepalive reuse: the compare after the forced KEEPALIVE matches
+    if (std::exchange(m_txKeepaliveForceMatch, false) && !reuse)
+    {
+      CLog::Log(LOGWARNING, "TXTEST keepalive reuse: compare forced to MATCH ({})",
+                m_CurrentVideo.hint.Differences(
+                    cmp, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID));
+      reuse = true;
+    }
     CLog::Log(LOGINFO, "CVideoPlayer::OpenVideoStream - BD stream reuse {}{}",
               reuse ? "MATCH, reattaching running decoder" : "no format match, normal reopen: ",
               reuse ? "" : m_CurrentVideo.hint.Differences(

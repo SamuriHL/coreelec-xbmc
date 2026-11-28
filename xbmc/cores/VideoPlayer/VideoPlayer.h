@@ -1204,6 +1204,10 @@ protected:
   //! video (its video stream not opened), once
   bool m_txNoVideoForced = false;
   bool m_txNoVideoHookDone = false;
+  //! gate hook transaction_keepalive (E210-4): taken once; the reuse compare forced, the set no video
+  bool m_txKeepaliveHookDone = false;
+  bool m_txKeepaliveForceMatch = false;
+  bool m_txKeepaliveNoVideo = false;
   //! an engaged start of this file is open, or carried committed, and CN's gate is shut
   bool TxNoVideoInStart() const;
   void TxNoVideoStepPass();
