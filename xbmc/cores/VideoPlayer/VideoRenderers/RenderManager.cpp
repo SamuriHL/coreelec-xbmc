@@ -505,6 +505,7 @@ void CRenderManager::CClockSync::Reset()
   m_seedPrevValid = false;
   m_errCount = 0;
   m_syncOffset = 0;
+  m_fold = 0;
   m_enabled = false;
 }
 
@@ -1040,14 +1041,8 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
         m_pRenderer->SetFps(fps);
         if (!hintSame)
           RaiseTriggerLocked("fps");
-        // Clear stale vsync/late-frame state from the old framerate; CheckEnableClockSync() will recalibrate on the next FrameMove on the main thread.
-        {
-          // PrepareNextRender publishes under m_presentlock
-          MAINCOUPLING_ACCESSOR("RM m_presentlock");
-          std::unique_lock presentLock(m_presentlock);
-          m_clockSync.Reset();
-          m_dvdClock.ResetVsyncAdjust();
-        }
+        // the measured vsync phase stays: it is reset only when its fold changes
+        // (PrepareNextRender); CheckEnableClockSync() judges sync for the new rate
         m_lateframes = -1;
       }
       // 5.V3-7 (Q3): a same-parameter next file keeps the renderer; its view mode is recorded
@@ -6012,6 +6007,19 @@ void CRenderManager::PrepareNextRender(int64_t vblankNs,
   const double pictureDuration = m_pictureDuration.load();
   if (pictureDuration > 0.0 && aml_presentation_validated())
     phaseFold = std::min(frametime, pictureDuration);
+  // a phase measured on another fold is not this one's (judged on the pictures' own duration,
+  // which a framerate change clears until the next picture)
+  if (pictureDuration > 0.0)
+  {
+    if (m_clockSync.m_fold > 0.0 && std::abs(phaseFold - m_clockSync.m_fold) > 1.0)
+    {
+      CLog::Log(LOGINFO, "RenderManager: phase fold {:.3f} -> {:.3f} ms, the phase is measured again",
+                m_clockSync.m_fold / 1000.0, phaseFold / 1000.0);
+      m_clockSync.Reset();
+      m_dvdClock.ResetVsyncAdjust();
+    }
+    m_clockSync.m_fold = phaseFold;
+  }
 
   m_displayLatency =
       DVD_MSEC_TO_TIME(TimingLatencyMs(timing) - m_videoDelay - frameLatencyAdjustment);

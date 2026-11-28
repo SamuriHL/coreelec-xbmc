@@ -1247,6 +1247,7 @@ protected:
     bool m_landingDeparted = false;
     int m_errCount = 0;
     double m_syncOffset = 0.0;
+    double m_fold = 0.0; // the phase fold the samples were taken on
     bool m_enabled = false;
   };
   CClockSync m_clockSync;
