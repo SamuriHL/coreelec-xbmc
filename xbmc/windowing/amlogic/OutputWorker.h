@@ -431,6 +431,8 @@ private:
   // test: special://profile/outputworker_stall holds "<job name> <ms>"; W sleeps before that job
   std::string m_stallJob;
   int m_stallMs = 0;
+  int m_stallNth = 0; //!< 0: every matching job
+  int m_stallSeen = 0;
 };
 
 //! records a write of link or DV state; target is a sysfs path or "drm:<property>"

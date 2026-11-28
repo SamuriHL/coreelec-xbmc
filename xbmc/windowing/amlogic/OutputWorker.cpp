@@ -1470,6 +1470,7 @@ void COutputWorker::Start()
   }
   m_stop = false;
   OutputDriveSkip("");
+  m_stallSeen = 0;
   {
     XFILE::CFile file;
     std::vector<uint8_t> buf;
@@ -1478,13 +1479,28 @@ void COutputWorker::Start()
     {
       std::string line(buf.begin(), buf.end());
       line = line.substr(0, line.find('\n'));
-      const auto space = line.rfind(' ');
+      // "<job> <ms>" stalls every such job, "<job> <ms> <n>" only the n-th (P5-62)
+      const auto digits = [](const std::string& s)
+      { return !s.empty() && s.find_first_not_of("0123456789") == std::string::npos; };
+      auto space = line.rfind(' ');
       if (space != std::string::npos)
       {
+        const auto prev = line.rfind(' ', space - 1);
+        if (prev != std::string::npos && digits(line.substr(prev + 1, space - prev - 1)) &&
+            digits(line.substr(space + 1)))
+        {
+          m_stallNth = std::atoi(line.c_str() + space + 1);
+          line.resize(space);
+          space = prev;
+        }
         m_stallJob = line.substr(0, space);
         m_stallMs = std::atoi(line.c_str() + space + 1);
-        CLog::Log(LOGWARNING, "OUTPUT: test stall of {} ms before every \"{}\" job", m_stallMs,
-                  m_stallJob);
+        if (m_stallNth > 0)
+          CLog::Log(LOGWARNING, "OUTPUT: test stall of {} ms before \"{}\" job {} only", m_stallMs,
+                    m_stallJob, m_stallNth);
+        else
+          CLog::Log(LOGWARNING, "OUTPUT: test stall of {} ms before every \"{}\" job", m_stallMs,
+                    m_stallJob);
       }
     }
   }
@@ -1844,8 +1860,14 @@ void COutputWorker::Process()
                   ShadowVerdict(job, word, phase));
       }
     }
-    if (m_stallMs > 0 && m_stallJob == job.name)
+    if (m_stallMs > 0 && m_stallJob == job.name &&
+        (m_stallNth <= 0 || ++m_stallSeen == m_stallNth))
+    {
+      if (m_stallNth > 0)
+        CLog::Log(LOGWARNING, "OUTPUT: test stall of \"{}\" job {} for {} ms", m_stallJob,
+                  m_stallNth, m_stallMs);
       std::this_thread::sleep_for(std::chrono::milliseconds(m_stallMs));
+    }
     std::exception_ptr error;
     try
     {
