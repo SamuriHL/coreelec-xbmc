@@ -3886,7 +3886,8 @@ void CVideoPlayer::TxMidInbox(const DISPLAYSTATE::STxInboxEntry& e)
                 e.mid == Mid::DEFERRED ? "DEFERRED" : "HELD");
       break;
     case Mid::DROPPED:
-      // r2 N2: no redecide; the drop's own re-raise (gap / held clear, replay) is a notice
+      // r2 N2: no redecide; the drop's own re-raise (gap / held clear, replay) is a notice, which
+      // may have come before this verdict: its redecide stands
       CLog::Log(LOGINFO, "MIDPLAY verdict reqId={} seq={} DROPPED", e.reqId, e.jobSeq);
       TxMidVs10GiveBack(j);
       j.settled = true;
@@ -3895,8 +3896,6 @@ void CVideoPlayer::TxMidInbox(const DISPLAYSTATE::STxInboxEntry& e)
       // 5.G-5: a dropped setting's body never ran: today's job runs it (never lost)
       if (j.setting)
         TxMidSettingToday(j.job->settingName ? j.job->settingName : "?", "job dropped");
-      else if (j.path)
-        m_midTx.redecide = false;
       break;
     case Mid::OUTPUT_DONE:
       // §4.3 f: the re-decide point of a commit (and of a no-change)
