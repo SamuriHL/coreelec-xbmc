@@ -14,6 +14,7 @@
 #include "ThreadRole.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "filesystem/File.h"
 #include "settings/DisplaySettings.h"
 #include "utils/AMLUtils.h"
 #include "utils/StringUtils.h"
@@ -28,11 +29,15 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <exception>
 #include <mutex>
 #include <string>
 #include <utility>
+#include <unistd.h>
+#include <thread>
+#include <fcntl.h>
 
 namespace DISPLAYSTATE
 {
@@ -241,6 +246,7 @@ void FillCaps(DisplayState& s, const CAMLDisplay& display, std::optional<bool> h
   s.hdrHlg = aml_display_support_hdr_hlg();
   s.hdr10Plus = aml_display_support_hdr10plus();
   s.capsEpoch = ++s_capsEpoch;
+  s.liveSig = display.LiveSigAtRefresh();
   s.sinkSig = 0x80000000u | (aml_support_dolby_vision() ? 1u : 0u) |
               (s.hdrCaps.SupportsHDR10() ? 2u : 0u) | (s.hdrCaps.SupportsHDR10Plus() ? 4u : 0u) |
               (s.hdrCaps.SupportsHLG() ? 8u : 0u) |
@@ -268,6 +274,8 @@ void FillCaps(DisplayState& s, const CAMLDisplay& display, std::optional<bool> h
 }
 
 std::mutex s_storeMutex; //!< publishers only (readers never take it)
+std::mutex s_liveMutex; //!< P5-48: LiveDisplayCheck's wait and its wakes
+std::condition_variable s_liveCv;
 
 void Store(DisplayState& s, const char* kind)
 {
@@ -285,6 +293,10 @@ void Store(DisplayState& s, const char* kind)
   s_rtOwned = std::move(next);
   s_rtState.store(s_rtOwned.get());
   s_publishedEpoch.store(s.epoch);
+  {
+    std::lock_guard liveLock(s_liveMutex);
+  }
+  s_liveCv.notify_all();
   std::erase_if(s_rtRetired,
                 [](const std::shared_ptr<const DisplayState>& retired)
                 {
@@ -447,6 +459,98 @@ bool PickBool(const char* field, bool today, bool DisplayState::*member)
   return (*state).*member;
 }
 } // namespace
+
+uint64_t ReadLiveSig()
+{
+  if (aml_hdmitx_hpd_state() != 1)
+    return 0;
+  const int fd = open("/sys/class/amhdmitx/amhdmitx0/rawedid", O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return 0;
+  char buf[4096];
+  size_t n = 0;
+  for (ssize_t r; n < sizeof(buf) && (r = read(fd, buf + n, sizeof(buf) - n)) > 0;)
+    n += static_cast<size_t>(r);
+  close(fd);
+  // the kernel clears its EDID buffer while it re-reads the EDID
+  static constexpr char header[] = "00ffffffffffff00";
+  if (n < sizeof(header) - 1 || std::memcmp(buf, header, sizeof(header) - 1) != 0)
+    return 0;
+  uint64_t h = 1469598103934665603ull;
+  for (size_t i = 0; i < n; ++i)
+  {
+    h ^= static_cast<unsigned char>(buf[i]);
+    h *= 1099511628211ull;
+  }
+  return h;
+}
+
+void LiveDisplayCheck(const std::function<bool()>& abort)
+{
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto sinceUs = [&t0]
+  {
+    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
+                                                                 t0)
+        .count();
+  };
+  uint64_t live = ReadLiveSig();
+  if (!live && aml_hdmitx_hpd_state() == 1)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    live = ReadLiveSig();
+  }
+  const auto state = Get();
+  if (!live || !state || !state->liveSig)
+  {
+    CLog::Log(LOGINFO, "DISPLAYSTATE live check: not compared (live {:016x}, published {:016x})",
+              live, state ? state->liveSig : 0);
+    return;
+  }
+  // test hook displaystate_livetest: the published state is taken as stale, so the open waits
+  // for the next publish or the bound
+  static const bool testStale = XFILE::CFile::Exists("special://profile/displaystate_livetest");
+  if (state->liveSig == live && !testStale)
+  {
+    CLog::Log(LOGDEBUG, "DISPLAYSTATE live check: the published display ({} us)", sinceUs());
+    return;
+  }
+  const uint64_t epoch0 = state->epoch;
+  CLog::Log(LOGINFO,
+            "DISPLAYSTATE live check: the display differs from the published state (live {:016x}, "
+            "published {:016x}{}): waiting for its publish",
+            live, state->liveSig, testStale ? ", test hook" : "");
+  std::unique_lock lock(s_liveMutex);
+  bool aborted = false;
+  const bool landed = s_liveCv.wait_until(lock, t0 + std::chrono::seconds(1),
+                                          [&]
+                                          {
+                                            if (abort())
+                                              return aborted = true;
+                                            const auto s = Get();
+                                            return s && s->liveSig == live &&
+                                                   (!testStale || s->epoch != epoch0);
+                                          });
+  if (aborted)
+    CLog::Log(LOGINFO, "DISPLAYSTATE live check: the open was aborted after {} ms",
+              sinceUs() / 1000);
+  else if (landed)
+    CLog::Log(LOGINFO, "DISPLAYSTATE live check: the display's publish landed after {} ms",
+              sinceUs() / 1000);
+  else
+    CLog::Log(LOGWARNING,
+              "DISPLAYSTATE live check: the display differs from the published state after 1 s "
+              "(live {:016x}): the open goes on",
+              live);
+}
+
+void WakeLiveWait()
+{
+  {
+    std::lock_guard lock(s_liveMutex);
+  }
+  s_liveCv.notify_all();
+}
 
 std::shared_ptr<const DisplayState> Get()
 {

@@ -82,6 +82,8 @@ struct DisplayState
   //! 5.E2-11 D2.5: the sink's signature with these caps (DV format, its TV-led and player-led
   //! dv_cap bits, HDR10/HDR10+/HLG, the device's DV), stamped on a Start job at DECIDE with capsEpoch from the same snapshot
   uint32_t sinkSig = 0;
+  //! P5-48: the display's live signature (rawedid) read before these caps; 0 unknown
+  uint64_t liveSig = 0;
   // 5.B3-3 (design §3): the GUI plane as BuildFlipRequest programs it, read at each publish
   // under the DRM lock, only under hotplugworker (0 otherwise); log-only ("DISPLAYSTATE ui-ids")
   // until B3-4's readers take them
@@ -125,6 +127,14 @@ struct DisplayState
 
 //! null before the seed and under displaystate_off
 std::shared_ptr<const DisplayState> Get();
+//! P5-48: FNV-1a of the kernel's live EDID (amhdmitx rawedid), sysfs only; 0 with HPD low or
+//! an EDID read not complete
+uint64_t ReadLiveSig();
+//! P5-48: at a file open (P), waits up to 1 s for a publish whose liveSig is the live one when
+//! the display differs from the published state; returns at once when it is the same or unknown
+void LiveDisplayCheck(const std::function<bool()>& abort);
+//! P5-48: wakes LiveDisplayCheck (a close's abort)
+void WakeLiveWait();
 //! GT-5 (RC23): the real-time readers' Get, lock-free (hazard pointer, one slot per reader):
 //! std::atomic<std::shared_ptr>'s load takes a spin lock in the object (libstdc++'s lock bit),
 //! and a reader holding it while descheduled kept C in DISPLAYSTATE::Get for 63.5 ms

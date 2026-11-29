@@ -1272,6 +1272,7 @@ bool CVideoPlayer::CloseFile(bool reopen)
   m_bAbortRequest = true;
   m_bCloseRequest = true;
   m_discMenuOnly = false;
+  DISPLAYSTATE::WakeLiveWait();
 
   // tell demuxer to abort
   if(m_pDemuxer)
@@ -1353,6 +1354,9 @@ void CVideoPlayer::OnStartup()
 
 bool CVideoPlayer::OpenInputStream()
 {
+  // P5-48: every caps read of this open comes after it
+  if (aml_displaystate_on())
+    DISPLAYSTATE::LiveDisplayCheck([this] { return m_bAbortRequest; });
   m_pInputBluray.reset();
   if (m_pInputStream.use_count() > 1)
     throw std::runtime_error("m_pInputStream reference count is greater than 1");

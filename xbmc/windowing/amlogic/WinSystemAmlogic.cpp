@@ -1784,9 +1784,12 @@ std::optional<int> CWinSystemAmlogic::StartJobDvLed() const
 bool CWinSystemAmlogic::StartJobCapsChanged(const DISPLAYSTATE::SStartJob& start)
 {
   const auto state = DISPLAYSTATE::Get();
-  if (!state || start.capsEpoch >= state->capsEpoch)
+  if (!state)
     return false;
-  if (aml_transaction_hooks().capsChange && !std::exchange(m_wCapsChangeTaken, true))
+  // P5-48: checked on every start, as a display can change before the caps epoch does
+  const bool epochMoved = start.capsEpoch < state->capsEpoch;
+  if (epochMoved && aml_transaction_hooks().capsChange &&
+      !std::exchange(m_wCapsChangeTaken, true))
   {
     CLog::Log(LOGWARNING, "TXTEST capschange T={}", start.T);
     return true;
@@ -1804,8 +1807,11 @@ bool CWinSystemAmlogic::StartJobCapsChanged(const DISPLAYSTATE::SStartJob& start
                                      return same(res) ||
                                             same(CDisplaySettings::AddedResolutionInfo(res));
                                    });
-  if (onTable)
+  if (onTable && epochMoved)
     CLog::Log(LOGINFO, "TXSTART job T={} caps checked since DECIDE: unchanged", start.T);
+  else if (!onTable)
+    CLog::Log(LOGINFO, "TXSTART job T={} row {} not on W's table ({}): re-decide", start.T,
+              start.res.strId, epochMoved ? "caps changed since DECIDE" : "same caps epoch");
   return !onTable;
 }
 

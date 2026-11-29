@@ -1773,6 +1773,8 @@ CAMLDisplay::CAMLDisplay()
 
 void CAMLDisplay::aml_refresh_display_caps()
 {
+  // P5-48: read first, so a change landing during the refresh leaves a signature that differs
+  m_liveSigAtRefresh = DISPLAYSTATE::ReadLiveSig();
   // built locally so a stream opening during the update cannot see empty caps
   // refresh HDR capabilities
   CHDRCapabilities caps;

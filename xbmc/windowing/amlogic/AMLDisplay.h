@@ -287,6 +287,8 @@ public:
   CAMLDisplay();
 
   void aml_refresh_display_caps();
+  //! P5-48: the live signature read at the start of the last caps refresh
+  uint64_t LiveSigAtRefresh() const { return m_liveSigAtRefresh.load(); }
   int aml_get_Device_handle() const { return m_amlDRMUtils->aml_get_drmDevice_handle(); }
   uint32_t aml_get_Device_crtc_id() const { return m_amlDRMUtils->aml_get_drmDevice_crtc_id(); }
   uint32_t aml_get_Device_crtc_id_live() const
@@ -465,6 +467,7 @@ private:
   //! readers' copies (V, P, C, main). A leaf lock, held only across a field copy
   mutable std::mutex m_capsMutex;
   CHDRCapabilities m_hdr_caps;
+  std::atomic<uint64_t> m_liveSigAtRefresh{0};
   bool m_is_widescreen = false;
   bool m_support_3d = false;
 };
