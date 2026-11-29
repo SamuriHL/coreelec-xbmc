@@ -52,6 +52,7 @@ enum class EDrainHeld
   NOT_HELD,
   HELD,
   END,
+  ABORT, //!< the player stops: END, and the close does not play the tail out
 };
 
 class CDVDMessageQueue
@@ -111,7 +112,8 @@ public:
   bool ReceivedAbortRequest() { return m_bAbortRequest; }
   void WaitUntilEmpty(const std::function<bool()>& consumerHeld = {});
   //! 5.E2-7 (R5): as WaitUntilEmpty, with a tri-state held predicate (P's drain hook)
-  void WaitUntilEmptyHeld(const std::function<EDrainHeld()>& held);
+  //! \return true when the hook answered ABORT
+  bool WaitUntilEmptyHeld(const std::function<EDrainHeld()>& held);
 
   // non messagequeue related functions
   // Full when EITHER dimension is exhausted. The data (MB) cap alone lets

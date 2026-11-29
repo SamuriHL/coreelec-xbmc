@@ -224,8 +224,12 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
   if (bWait && !m_startGated)
   {
     // a display mode change pauses the clock mid-drain; that is not a stall
+    // a stop inside the wait: the tail is flushed, not played out
     if (m_drainHeldHook)
-      m_messageQueue.WaitUntilEmptyHeld(m_drainHeldHook);
+    {
+      if (m_messageQueue.WaitUntilEmptyHeld(m_drainHeldHook))
+        bWait = m_closeDraining = false;
+    }
     else
       m_messageQueue.WaitUntilEmpty([this] { return m_pClock->IsPaused(); });
   }

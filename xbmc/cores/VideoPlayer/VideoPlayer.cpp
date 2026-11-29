@@ -16255,6 +16255,9 @@ void CVideoPlayer::TxSetDrainHook(StreamType type, const char* site)
     const int resumeDelayMs = aml_transaction_hooks().resumeDelayMs;
     hook = [this, where, resumeDelayMs]
     {
+      // a stop must not wait for a RESUME that needs main, which is in CloseFile
+      if (m_bAbortRequest)
+        return EDrainHeld::ABORT;
       if (resumeDelayMs > 0 && m_displayLost && m_txFreezeReal.load())
       {
         const int64_t at = m_txFreezeAtNs.load();

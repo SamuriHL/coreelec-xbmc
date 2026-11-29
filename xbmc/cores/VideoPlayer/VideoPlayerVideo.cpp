@@ -326,7 +326,7 @@ void CVideoPlayerVideo::CloseStream(bool bWaitForBuffers)
         break;
       // 5.E2-7 (R5): P's hook (a RESUME poll, or OnExit's end of a held wait)
       const EDrainHeld hooked = m_drainHeldHook ? m_drainHeldHook() : EDrainHeld::NOT_HELD;
-      if (hooked == EDrainHeld::END)
+      if (hooked == EDrainHeld::END || hooked == EDrainHeld::ABORT)
         break;
       if (m_drainHeldHook ? hooked == EDrainHeld::HELD && !heldBudget.IsTimePast()
                           : m_pClock->IsPaused() && !heldBudget.IsTimePast())
