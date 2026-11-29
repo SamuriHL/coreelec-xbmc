@@ -3208,6 +3208,7 @@ STransactionHooks ReadTransactionHooks()
   hooks.decideHoldMs = TransactionHookMs("transaction_decidehold");
   hooks.queueHoldMs = TransactionHookMs("transaction_queuehold");
   hooks.postHoldMs = TransactionHookMs("transaction_posthold");
+  hooks.startingHoldMs = TransactionHookMs("transaction_startinghold");
   {
     std::vector<std::string> words =
         StringUtils::Split(TransactionHookWord("transaction_startcasdelay"), ' ');

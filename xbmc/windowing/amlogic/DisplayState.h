@@ -496,6 +496,7 @@ struct SStartJob
   void TxAdopted(StartAdoptForm form);
   //! 5.E2-11 D3.2: RESTORED{T, e}, once per Restore settled inside STARTING
   void RestoreSettled(uint32_t e);
+  bool SettleReplied() const { return m_settleReplied.load(); }
 
 private:
   std::mutex m_sinkMutex;

@@ -3625,6 +3625,22 @@ const char* CVideoPlayer::TxEngageRefusal(const char* where)
 
 bool CVideoPlayer::TxDecided(bool modeDecided)
 {
+  // gate hook transaction_startinghold <ms> (E211-8): STARTING held after SettleDone, once a set
+  if (!m_txWordStarting && m_txJob && aml_transaction_hooks().startingHoldMs > 0 &&
+      m_txStartingHoldGen != m_startGateGen)
+  {
+    const auto now = std::chrono::steady_clock::now();
+    if (m_txStartingHoldUntil == std::chrono::steady_clock::time_point{})
+    {
+      m_txStartingHoldUntil = now + std::chrono::milliseconds(aml_transaction_hooks().startingHoldMs);
+      CLog::Log(LOGWARNING, "TXTEST startinghold {} ms set={}",
+                aml_transaction_hooks().startingHoldMs, m_startGateGen);
+    }
+    if (now < m_txStartingHoldUntil)
+      return false;
+    m_txStartingHoldGen = m_startGateGen;
+    m_txStartingHoldUntil = {};
+  }
   if (!m_txWordStarting)
   {
     if (!OUTPUT::COutputWorker::Get().WordStarting(m_txWordT.load(), m_txJob != nullptr,

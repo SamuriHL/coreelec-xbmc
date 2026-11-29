@@ -1543,6 +1543,9 @@ protected:
   uint32_t m_txStartE = 0; //!< the e START's CAS expects (STARTING's, or a Restore's settle)
   int64_t m_txRestoredE = -1; //!< D3.2: the last RESTORED's e (-1: none)
   uint64_t m_txReShowSeen = 0; //!< D3.3: the job's restoreCommit value acted on
+  //! gate hook transaction_startinghold (E211-8)
+  unsigned int m_txStartingHoldGen = 0;
+  std::chrono::steady_clock::time_point m_txStartingHoldUntil{};
   bool m_txPreRollReShown = false;
   std::chrono::steady_clock::time_point m_txRestoreMissingSince{}; //!< D3.4's bound
   bool m_txGuardBusyLogged = false;

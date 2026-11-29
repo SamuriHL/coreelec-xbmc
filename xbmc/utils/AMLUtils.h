@@ -577,6 +577,7 @@ struct STransactionHooks
   int decideHoldMs = 0; //!< transaction_decidehold <ms>: P's DECIDE waits (a P-loop wait)
   int queueHoldMs = 0; //!< transaction_queuehold <ms>: the Start job re-posts itself, W free
   int postHoldMs = 0; //!< transaction_posthold <ms>: P holds the decided job's post (WAIT_GUI)
+  int startingHoldMs = 0; //!< transaction_startinghold <ms>: P holds STARTING after SettleDone (E211-8)
   //! transaction_startcasdelay before|after <ms>: P sleeps before the START guard, or inside it
   //! after the CAS
   std::string startCasDelayAt;
