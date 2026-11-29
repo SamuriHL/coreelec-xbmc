@@ -341,6 +341,9 @@ protected:
   //! re-commits when W's table has it (row 1 otherwise)
   void PostHotplugRetry(const DISPLAYSTATE::ModeFacts& committed);
   std::atomic_bool m_wHotplug{false};
+  //! P5-64 (main writes, W reads): a reply left GC on the old numbering (its mode not re-mapped):
+  //! GC's row may be another row's facts, so W takes no video-mode record from it
+  std::atomic_bool m_gcRowStale{false};
   std::atomic<uint64_t> m_receiptSeq{0};
   std::atomic<uint64_t> m_poppedReceipt{0};
   std::atomic<uint64_t> m_appliedReceipt{0};

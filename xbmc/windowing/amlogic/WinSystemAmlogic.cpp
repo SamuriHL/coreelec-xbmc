@@ -1375,7 +1375,7 @@ void CWinSystemAmlogic::HotplugJob(SHotplugReply& reply,
     if (!m_wJobGuiFresh)
       return;
     // never the facts of no row (GC at RES_INVALID, or its row past main's table, before D5's hold)
-    if (gui.videoPlaying && !m_wVideoMode && !gui.videoResolution.strId.empty())
+    if (gui.videoPlaying && !m_wVideoMode && !gui.videoResolution.strId.empty() && !m_gcRowStale)
       m_wVideoMode = gui.videoResolution;
   };
   // 5.B3-10d: a job that does not act would re-record the mode main has just left (a film's

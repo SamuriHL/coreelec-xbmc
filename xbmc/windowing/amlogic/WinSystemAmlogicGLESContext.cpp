@@ -1705,6 +1705,9 @@ void CWinSystemAmlogicGLESContext::RunModeSetJob(SDriveJob& job)
 bool CWinSystemAmlogicGLESContext::ApplyDriveReply(SDriveJob& job)
 {
   NoteAppliedReply(job);
+  // P5-64: a set of main's own maps GC again
+  if (job.kind == OUTPUT::DriveReply::DONE || job.kind == OUTPUT::DriveReply::DONE_NO_CHANGE)
+    m_gcRowStale = false;
   m_driveApplied = std::max(m_driveApplied, job.id);
   // W's backups into main's members (main writes its own, r1 M9)
   m_hdrType = job.result.hdrType;
@@ -2736,6 +2739,8 @@ void CWinSystemAmlogicGLESContext::ApplyHotplugReply(SHotplugReply& reply)
             break;
           }
         }
+        // P5-64: AHEAD leaves GC unmapped too
+        m_gcRowStale = !gcMapped || form == RestoreForm::AHEAD;
         if (reply.videoMode && gcMapped)
           m_videoModeApplied = reply.replyId;
         else if (reply.videoMode)
@@ -2749,7 +2754,7 @@ void CWinSystemAmlogicGLESContext::ApplyHotplugReply(SHotplugReply& reply)
                     RestoreFormName(form), job->uiEpoch);
       }
       else if (reply.hasTable)
-        RemapGcRow(reply, before);
+        m_gcRowStale = !RemapGcRow(reply, before);
       NoteDriveShadowBackups();
     }
     if (reply.upTo > m_appliedReceipt)
