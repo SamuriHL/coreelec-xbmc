@@ -2762,6 +2762,7 @@ void CWinSystemAmlogic::RefreshResolutions()
     }
   }
 
+  bool desktopMatched = false;
   for (auto& res : resolutions)
   {
     CLog::Log(LOGINFO, "Found resolution {:d} x {:d} with {:d} x {:d}{} @ {:f} Hz",
@@ -2786,6 +2787,28 @@ void CWinSystemAmlogic::RefreshResolutions()
     {
       // update desktop resolution
       CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = res;
+      desktopMatched = true;
+    }
+  }
+  // a live mode at a rate the table lacks (a 50 Hz boot at frac_rate_policy 1 reads 49.95):
+  // RES_DESKTOP takes that mode's row at the nearest rate, else it stays a placeholder with no
+  // mode and no window can be created
+  if (!desktopMatched && !resDesktop.strId.empty() &&
+      !StringUtils::EqualsNoCase(resDesktop.strId, "dummy_l"))
+  {
+    const RESOLUTION_INFO* nearest = nullptr;
+    for (const auto& res : resolutions)
+      if (StringUtils::EqualsNoCase(res.strId, resDesktop.strId) &&
+          (res.dwFlags & D3DPRESENTFLAG_MODEMASK) == (resDesktop.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
+          (!nearest || std::fabs(res.fRefreshRate - resDesktop.fRefreshRate) <
+                           std::fabs(nearest->fRefreshRate - resDesktop.fRefreshRate)))
+        nearest = &res;
+    if (nearest)
+    {
+      CLog::Log(LOGWARNING, "{}: live mode {} @ {:.3f} not in the table: RES_DESKTOP takes {} @ {:.3f}",
+                __FUNCTION__, resDesktop.strId, resDesktop.fRefreshRate, nearest->strId,
+                nearest->fRefreshRate);
+      CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = *nearest;
     }
   }
   if (m_wHotplug)
