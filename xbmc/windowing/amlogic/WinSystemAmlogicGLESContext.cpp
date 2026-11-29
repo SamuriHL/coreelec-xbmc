@@ -3191,6 +3191,8 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
         ApplyDriveReply(*job);
       OUTPUT::NoteDriveReply(job->kind);
     }
+    // legacy sets the film's HDR type before its set, whatever the set's result (E28B-9)
+    gfx.SetHDRType(job->hdrType);
     ReportDriveSet(*job, false, -1, -1, false);
     NoteDriveShadowBackups();
     answer(Answer::FAILED_SET, Form::FAILED);
