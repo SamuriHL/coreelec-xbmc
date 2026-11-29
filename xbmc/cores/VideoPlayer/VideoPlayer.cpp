@@ -6027,8 +6027,8 @@ void CVideoPlayer::TxHintClear()
   m_txSettleLostSeen = m_txSettleAudioLogged = false;
 }
 
-// 5.E2-9c D5 (r3 M3): a hint-decided start with no picture by settle done starts on audio from
-// +5 s, and ends to legacy at +12 s with no START
+// 5.E2-9c D5 (r3 M3): a hint-decided start with no picture by settle done + 12 s starts on
+// audio; any other start not made by then ends to legacy
 bool CVideoPlayer::TxSettleTimerPass()
 {
   if (!TxOpen() || !m_txJob || !m_txHintJob ||
@@ -6046,7 +6046,12 @@ bool CVideoPlayer::TxSettleTimerPass()
               m_txEngagedGen);
     return false;
   }
-  if (now - m_txSettleSince >= 12s)
+  // E29A-5: no sound before the first picture until +12 s, so a contradicting picture gets its
+  // mode before any sound
+  if (now - m_txSettleSince < 12s)
+    return false;
+  if (m_CurrentVideo.id < 0 || m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_WAITSYNC ||
+      m_CurrentAudio.syncState != IDVDStreamPlayer::SYNC_WAITSYNC)
   {
     CLog::Log(LOGERROR, "TXSTART set={} T={} no start in 12 s after settle: exit", m_txEngagedGen,
               m_txJob->T);
@@ -6055,12 +6060,8 @@ bool CVideoPlayer::TxSettleTimerPass()
                            CRenderManager::TxNeed::JOB_OK);
     return false;
   }
-  if (now - m_txSettleSince < 5s || m_CurrentVideo.id < 0 ||
-      m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_WAITSYNC ||
-      m_CurrentAudio.syncState != IDVDStreamPlayer::SYNC_WAITSYNC)
-    return false;
   if (!std::exchange(m_txSettleAudioLogged, true))
-    CLog::Log(LOGINFO, "TXSTART set={} no picture by settle done + 5 s: START on audio",
+    CLog::Log(LOGINFO, "TXSTART set={} no picture by settle done + 12 s: START on audio",
               m_txEngagedGen);
   return true;
 }
@@ -7132,8 +7133,11 @@ void CVideoPlayer::TxReprime(const char* caller)
     // 5.E2-9c D1 (r4 M2): before the post the PRIME bound restarts from the seek
     m_txHintDecide = false;
   }
-  // 5.E2-9c D5 (r5 L9): once SettleDone armed it
-  if (m_txSettleSince != std::chrono::steady_clock::time_point{})
+  // 5.E2-9c D5 (r5 L9): once SettleDone armed it; only a seek restarts the 12 s, so a decoder
+  // that never outputs cannot extend it through its own flushes
+  const std::string_view why(caller ? caller : "");
+  if (m_txSettleSince != std::chrono::steady_clock::time_point{} &&
+      (why == "user seek" || why == "chapter seek"))
     m_txSettleSince = std::chrono::steady_clock::now();
   // transaction_seekdelay (D3, r2 N-L1): after the re-arm, so CN's cap does not expire inside it
   if (std::string_view(caller) == "user seek")
