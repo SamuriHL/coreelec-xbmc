@@ -1695,6 +1695,15 @@ std::optional<std::chrono::steady_clock::time_point> COutputWorker::ReleaseDueLo
   return earliest;
 }
 
+std::chrono::milliseconds COutputWorker::JobRunningFor() const
+{
+  const int64_t since = m_jobSinceNs.load();
+  if (!since)
+    return std::chrono::milliseconds(0);
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch() - std::chrono::nanoseconds(since));
+}
+
 void COutputWorker::Process()
 {
   pthread_setname_np(pthread_self(), "OutputWorker");
@@ -1861,6 +1870,9 @@ void COutputWorker::Process()
                   ShadowVerdict(job, word, phase));
       }
     }
+    m_jobSinceNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       std::chrono::steady_clock::now().time_since_epoch())
+                       .count();
     if (m_stallMs > 0 && m_stallJob == job.name &&
         (m_stallNth <= 0 || ++m_stallSeen == m_stallNth))
     {
@@ -1880,6 +1892,7 @@ void COutputWorker::Process()
       if (!job.result)
         CLog::Log(LOGERROR, "OUTPUT: posted {} job {} threw", job.name, job.id);
     }
+    m_jobSinceNs = 0;
     // 5.E2-12a D0.4 (r2 M-2): a replayed or re-queued VS10 press has run: P raises its trigger
     if (job.replayed && job.origin && std::string_view(job.origin) == "vs10")
     {

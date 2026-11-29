@@ -1502,6 +1502,7 @@ protected:
   //! D1.9: the time the word's span was open since the post (any span, a freeze inside it too)
   std::chrono::steady_clock::duration m_txSpanPaused{};
   std::chrono::steady_clock::time_point m_txSpanPausedFrom{};
+  bool m_txSpanHung = false; //!< E211-7: W hung inside a start's span
   std::chrono::steady_clock::duration TxSpanPausedNow() const;
   void TxSpanPass();
   //! D1.3: P's edge dropped; disc time back unless a freeze owns it

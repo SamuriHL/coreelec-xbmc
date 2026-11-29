@@ -84,6 +84,8 @@ public:
                  std::function<void()> fn);
   //! jobs W has started (5.B2-5a: a shadow's reads raced one)
   uint64_t JobsStarted() const { return m_jobsStarted.load(); }
+  //! E211-7: how long W has been inside its current job (0 when idle)
+  std::chrono::milliseconds JobRunningFor() const;
 
   // 5.E2-3: the display word of design §4.7 as a shadow (docs/phase5_e2_plan.md E2-3). One packed
   // 64-bit word {state 4, sub 1, T 24, F 10, e 24, spanOpen 1}, CASed at today's transitions and
@@ -390,6 +392,7 @@ private:
   bool m_stopping = false;
   uint64_t m_nextId = 1;
   std::atomic<uint64_t> m_jobsStarted{0};
+  std::atomic<int64_t> m_jobSinceNs{0}; //!< steady clock ns at the current job's start, 0 idle
   // 5.E2-3: the display word (shadow) and its counters
   std::atomic<uint64_t> m_word{0};
   std::atomic<uint32_t> m_wordT{0};

@@ -5842,6 +5842,7 @@ void CVideoPlayer::TxTryPost()
   m_txLostPaused = {};
   m_txSpanPaused = {};
   m_txSpanPausedFrom = {};
+  m_txSpanHung = false;
   // 5.E2-9c D3: RM owes the hint job's first picture its compare; counted when posted (r5 L4)
   if (std::exchange(m_txHintDecide, false))
   {
@@ -6060,6 +6061,11 @@ bool CVideoPlayer::TxSettleTimerPass()
     CLog::Log(LOGERROR, "TXSTART set={} T={} no start in 12 s after settle: exit", m_txEngagedGen,
               m_txJob->T);
     ++m_txSettleExits;
+    if (m_txSpanHung)
+    {
+      TxErrorExit("W hung inside the span");
+      return false;
+    }
     EndTransactionToLegacy("no start in 12 s after settle", CRenderManager::TxHow::RERAISE,
                            CRenderManager::TxNeed::JOB_OK);
     return false;
@@ -6482,6 +6488,14 @@ void CVideoPlayer::TxOutputBoundExit()
 
 void CVideoPlayer::TxNoAnswerExit(const char* site)
 {
+  // E211-7: legacy would freeze on the span only the hung W can close
+  if (m_txSpanHung)
+  {
+    CLog::Log(LOGERROR, "TXSTART T={} start reply missing: W hung inside the span ({})",
+              m_txJob->T, site);
+    TxErrorExit("W hung inside the span");
+    return;
+  }
   // r3 N3-M1, r4 N4-H1: to legacy only for a job still queued through a real disconnect (a
   // mode set's own lost walk marks the display lost too); else W hangs: the error exit
   auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
@@ -6527,6 +6541,11 @@ void CVideoPlayer::TxBackstopExit(const char* site)
       CLog::Log(LOGINFO, "TXSTART T={} backstop ({}): main's answer was queued, taken", T, site);
       return;
     }
+  }
+  if (m_txSpanHung)
+  {
+    TxErrorExit("W hung inside the span");
+    return;
   }
   const bool answer = !m_txAdopt;
   CLog::Log(LOGERROR, "TXSTART T={} start reply missing ({}) ({})", m_txJob->T,
@@ -6645,7 +6664,18 @@ void CVideoPlayer::TxSpanPass()
   // D1.9: from the post on, the word's span alone (a real freeze inside it counts too)
   const bool lossInStart = aml_transaction_loss_in_start();
   const bool posted = TxOpen() && m_txJob && m_txStep == TxStep::POSTED && lossInStart;
-  if (posted && word.spanOpen)
+  // E211-7: a span with W inside one job for 20 s is W hung, not the display: the start's bounds
+  // count again (a span with W idle, the display away, holds as long as it lasts)
+  const bool hung = TxOpen() && m_txJob && lossInStart && word.spanOpen &&
+                    OUTPUT::COutputWorker::Get().JobRunningFor() >= 20s;
+  if (hung && !m_txSpanHung)
+    CLog::Log(LOGERROR,
+              "TXLOSS span open with W inside one job for {} ms: W hung, the start's bounds count "
+              "again",
+              OUTPUT::COutputWorker::Get().JobRunningFor().count());
+  m_txSpanHung = hung;
+  const bool spanOpen = word.spanOpen && !m_txSpanHung;
+  if (posted && spanOpen)
   {
     if (m_txSpanPausedFrom == std::chrono::steady_clock::time_point{})
       m_txSpanPausedFrom = now;
@@ -6656,7 +6686,7 @@ void CVideoPlayer::TxSpanPass()
     m_txSpanPausedFrom = {};
   }
   m_txInSpan = TxOpen() && m_txJob && !m_displayLost && lossInStart &&
-               word.t == ownT && word.spanOpen &&
+               word.t == ownT && spanOpen &&
                (word.state == WordState::NONE || word.state == WordState::STARTING);
   // D3.3: a Restore committed in this start: the next picture becomes the pre-roll still, once
   // per value (frozen passes too)
