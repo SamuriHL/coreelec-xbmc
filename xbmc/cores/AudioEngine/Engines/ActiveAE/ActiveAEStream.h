@@ -16,6 +16,7 @@
 #include "threads/Event.h"
 
 #include <atomic>
+#include <chrono>
 #include <deque>
 
 namespace ActiveAE
@@ -289,6 +290,10 @@ protected:
   // if it diverged (m_resumeSyncChecks bounds the re-land budget).
   double m_resumeSyncTarget;        // accumulator currency (0.45-scaled for TrueHD)
   bool m_resumeSyncTargetValid;     // set at the epoch's first landing, cleared by flush
+  double m_resumeSyncTargetRefused = 0.0; // P5-97: the last update past the limit (log only)
+  //! P5-97: a park jump the stream had not settled into (the target before it, and when)
+  double m_resumeSyncTargetPrev = 0.0;
+  std::chrono::steady_clock::time_point m_resumeSyncTargetJumpAt{};
   bool m_useResumeSyncTarget;       // armed at pause, cleared once the landing is
                                     // confirmed by a settled INSYNC measurement
   int m_resumeSyncChecks;           // re-land budget for the post-settle confirmation

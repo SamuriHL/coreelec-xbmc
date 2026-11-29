@@ -879,6 +879,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         case CActiveAEControlProtocol::PAUSESTREAM:
           CActiveAEStream *stream;
           stream = *(CActiveAEStream**)msg->data;
+          TakeBackParkJump(stream, "pause");
           // Arm the resume landing target. The resume start-sync lands AT the
           // remembered epoch alignment (see SyncStream) instead of taking a
           // fresh draw around zero: a RAW stream has no post-INSYNC actuator,
@@ -902,6 +903,18 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           if (!stream->m_paused && HoldOutput() && stream->m_pClock &&
               stream->m_pClock->GetHoldFrom() > 0.0 && HoldStream(stream))
           {
+            // P5-97: a held pause re-cues the audio from the picture it resumes on, so its resume
+            // lands in sync; a park kept through a display's hold carried the error of a dark
+            // window the player had not known about for the rest of the stream
+            if (stream->m_useResumeSyncTarget && stream->m_resumeSyncTarget != 0.0)
+            {
+              CLog::Log(LOGDEBUG,
+                        "CActiveAE - held pause: resume will land at 0 (the park {:f} ms is not "
+                        "kept)",
+                        stream->m_resumeSyncTarget);
+              stream->m_resumeSyncTarget = 0.0;
+              stream->m_resumeSyncTargetJumpAt = {};
+            }
             stream->m_paused = true;
             return;
           }
@@ -1157,6 +1170,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
                 stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC &&
                 stream->m_resumeSyncTargetValid)
             {
+              TakeBackParkJump(stream, "sink reopen");
               stream->m_useResumeSyncTarget = true;
               stream->m_resumeSyncChecks = 2;
               CLog::Log(LOGDEBUG,
@@ -1919,6 +1933,8 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   stream->m_useResumeSyncTarget = false;
   stream->m_resumeSyncTargetValid = false;
   stream->m_resumeSyncTarget = 0.0;
+  stream->m_resumeSyncTargetRefused = 0.0;
+  stream->m_resumeSyncTargetJumpAt = {};
   stream->m_resumeSyncChecks = 0;
   stream->m_captureAfterSinkReopen = false;
   stream->ResetFreeBuffers();
@@ -3189,6 +3205,8 @@ namespace
 // RAW start-sync landing band, in the measurement's unit: the pause burst's
 // whole-ms truncation leaves under one real ms (errorScale <= 1 of this).
 constexpr double RAW_LANDING_BAND = 1.0;
+// P5-97: a park move this large (real ms) is a jump
+constexpr double PARK_JUMP_MS = 10.0;
 } // namespace
 
 namespace
@@ -3262,6 +3280,25 @@ bool CActiveAE::SplitRawPad(CActiveAEStream* stream, CSampleBuffer* buffer)
   m_stats.AddSamples(1, m_streams, burstMs, 0.0);
   m_sinkBuffers->m_inputSamples.push_back(pause);
   return true;
+}
+
+// P5-97: a park jump less than a second before a pause or a sink reopen came from the window
+// that led to it (a clock running on a dark link the player did not know about yet), not from
+// an alignment the viewer watched: the resume lands at the park before the jump
+void CActiveAE::TakeBackParkJump(CActiveAEStream* stream, const char* why)
+{
+  if (stream->m_resumeSyncTargetJumpAt == std::chrono::steady_clock::time_point{})
+    return;
+  const auto since = std::chrono::steady_clock::now() - stream->m_resumeSyncTargetJumpAt;
+  stream->m_resumeSyncTargetJumpAt = {};
+  if (since >= std::chrono::seconds(1))
+    return;
+  CLog::Log(LOGDEBUG,
+            "CActiveAE - {}: the park's jump to {:f} ms {} ms before it is taken back to {:f} ms",
+            why, stream->m_resumeSyncTarget,
+            std::chrono::duration_cast<std::chrono::milliseconds>(since).count(),
+            stream->m_resumeSyncTargetPrev);
+  stream->m_resumeSyncTarget = stream->m_resumeSyncTargetPrev;
 }
 
 CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
@@ -3591,12 +3628,44 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       const double limit = std::max(0.0, (gate - 3.0) * errorScale - band);
       const double target = std::clamp(error, -limit, limit);
       const bool first = !stream->m_resumeSyncTargetValid;
-      const bool moved = first || std::abs(target - stream->m_resumeSyncTarget) > 2.0;
-      stream->m_resumeSyncTarget = target;
-      stream->m_resumeSyncTargetValid = true;
-      if (moved)
-        CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - {} sync park {:f} ms (limit {:f})",
-                  first ? "epoch" : "updated", error, limit);
+      // P5-97: past the limit is no alignment the viewer watched (a clock that ran on a dark
+      // link while the player did not know yet); a resume landing there keeps it for the rest
+      // of the stream, under the correction gate
+      if (!first && std::abs(error) > limit)
+      {
+        if (std::abs(error - stream->m_resumeSyncTargetRefused) > 2.0)
+          CLog::Log(LOGDEBUG,
+                    "ActiveAE::SyncStream - sync park update {:f} ms past the limit {:f}: kept "
+                    "{:f} ms",
+                    error, limit, stream->m_resumeSyncTarget);
+        stream->m_resumeSyncTargetRefused = error;
+      }
+      else if (first && std::abs(error) > limit)
+      {
+        // P5-97: no first park from a fault measurement; a resume before a settled one lands
+        // toward zero
+        CLog::Log(LOGDEBUG,
+                  "ActiveAE::SyncStream - epoch sync park {:f} ms past the limit {:f}: not taken",
+                  error, limit);
+      }
+      else
+      {
+        const bool moved = first || std::abs(target - stream->m_resumeSyncTarget) > 2.0;
+        // P5-97: a jump with no settled window after it is taken back by a pause or a sink
+        // reopen that follows within a second (a clock running on a dark link)
+        if (!first && std::abs(target - stream->m_resumeSyncTarget) > PARK_JUMP_MS * errorScale)
+        {
+          stream->m_resumeSyncTargetPrev = stream->m_resumeSyncTarget;
+          stream->m_resumeSyncTargetJumpAt = std::chrono::steady_clock::now();
+        }
+        else if (std::abs(target - stream->m_resumeSyncTarget) <= 2.0)
+          stream->m_resumeSyncTargetJumpAt = {};
+        stream->m_resumeSyncTarget = target;
+        stream->m_resumeSyncTargetValid = true;
+        if (moved)
+          CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - {} sync park {:f} ms (limit {:f})",
+                    first ? "epoch" : "updated", error, limit);
+      }
     }
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE &&

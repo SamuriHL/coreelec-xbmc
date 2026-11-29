@@ -374,6 +374,7 @@ protected:
   bool RunStages();
   bool HasWork();
   CSampleBuffer* SyncStream(CActiveAEStream *stream);
+  void TakeBackParkJump(CActiveAEStream* stream, const char* why);
   bool SplitRawPad(CActiveAEStream* stream, CSampleBuffer* buffer);
 
   void ResampleSounds();
