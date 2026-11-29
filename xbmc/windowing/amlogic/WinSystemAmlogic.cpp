@@ -8,6 +8,8 @@
 
 #include "WinSystemAmlogic.h"
 
+#include <thread>
+
 #include <string.h>
 #include <float.h>
 #include <algorithm>
@@ -1125,6 +1127,27 @@ void CWinSystemAmlogic::ReceiveHotplug(bool fromFd)
     HpdRead read;
     if (aml_hpd_read(read, !OUTPUT::TestHotplugNoHpdCb()) && read.state == 1)
       m_setAfterDueMs = SteadyMs() + afterMs;
+  }
+  // hotplugworker_receiptlate (test only): a plug-in's job reads before its receipt is taken
+  if (const int lateMs = OUTPUT::TestHotplugReceiptLateMs(); fromFd && lateMs >= 0)
+  {
+    HpdRead read;
+    if (aml_hpd_read(read, !OUTPUT::TestHotplugNoHpdCb()) && read.state == 1 &&
+        !m_jobQueued.exchange(true))
+    {
+      CLog::Log(LOGWARNING, "HOTPLUG test: plug-in job posted, its receipt in {} ms", lateMs);
+      if (!OUTPUT::COutputWorker::Get().PostIfRunning(OUTPUT::Lane::RESTORE, "hotplug",
+                                                      [this] { RunHotplugJob(false); }))
+        m_jobQueued = false;
+      std::thread(
+          [this, lateMs]
+          {
+            std::this_thread::sleep_for(std::chrono::milliseconds(lateMs));
+            ReceiveHotplug(false);
+          })
+          .detach();
+      return;
+    }
   }
   // O1: the receipt before the flag, so a queued job's read covers it
   m_receiptSeq.fetch_add(1);

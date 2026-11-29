@@ -670,5 +670,8 @@ const char* TestHotplugApplyThrowAt();
 //! hotplugworker_setafter "<ms>": a plug-in's receipt also posts, <ms> later, a settings
 //! resolution change from main (-1: off)
 int TestHotplugSetAfterMs();
+//! hotplugworker_receiptlate <ms> (test only, P5-63 nocb): a plug-in's job is posted before its
+//! receipt, which comes <ms> later with a job of its own
+int TestHotplugReceiptLateMs();
 
 } // namespace OUTPUT

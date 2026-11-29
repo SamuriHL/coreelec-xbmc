@@ -2878,6 +2878,18 @@ bool TestHotplugApplyThrow()
   return true;
 }
 
+int TestHotplugReceiptLateMs()
+{
+  static const int ms = []
+  {
+    const int value = HotplugTestValue("hotplugworker_receiptlate", -1);
+    if (value >= 0)
+      CLog::Log(LOGWARNING, "HOTPLUGWORKER: test plug-in receipt taken {} ms after its job", value);
+    return value;
+  }();
+  return ms;
+}
+
 int TestHotplugSetAfterMs()
 {
   static const int ms = []
