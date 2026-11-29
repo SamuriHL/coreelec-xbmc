@@ -28,6 +28,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <utility>
+#include <cstdio>
 #include <vector>
 
 namespace OUTPUT
@@ -1979,6 +1980,39 @@ void TestMainStallOnce(const char* where)
   std::this_thread::sleep_for(std::chrono::milliseconds(stall.second));
 }
 
+bool TestFailUnboundActive()
+{
+  static const bool on = ReadTestSwitch("outputdrive_failunbound").has_value();
+  return on;
+}
+
+bool TestFailUnbound()
+{
+  // "<n> [<count>]": mode sets n .. n + count - 1 fail (never 1: the boot window's set)
+  static const std::pair<int, int> span = []
+  {
+    const auto line = ReadTestSwitch("outputdrive_failunbound");
+    if (!line)
+      return std::make_pair(0, 0);
+    int n = 0;
+    int count = 1;
+    std::sscanf(line->c_str(), "%d %d", &n, &count);
+    n = std::max(2, n);
+    count = std::max(1, count);
+    CLog::Log(LOGWARNING, "OUTPUTDRIVE: test mode sets {}..{} fail as on an unbound connector", n,
+              n + count - 1);
+    return std::make_pair(n, count);
+  }();
+  static std::atomic_int seen{0};
+  if (span.first <= 0)
+    return false;
+  const int k = ++seen;
+  if (k < span.first || k >= span.first + span.second)
+    return false;
+  CLog::Log(LOGWARNING, "OUTPUTDRIVE: test mode set {} failed as on an unbound connector", k);
+  return true;
+}
+
 bool TestCommitFail()
 {
   static std::atomic_int remaining{[]
@@ -2142,6 +2176,7 @@ std::atomic_bool s_modeSetsOnW{false};
 // main only
 DriveReply s_lastReply{DriveReply::NONE};
 uint64_t s_replySeq{0};
+bool s_lastReplyUnbound{false};
 int s_originRm{0};
 int s_originStartHeld{0};
 int s_driveResolution{-1};
@@ -2233,10 +2268,16 @@ const char* DriveReplyName(DriveReply reply)
   }
 }
 
-void NoteDriveReply(DriveReply reply)
+void NoteDriveReply(DriveReply reply, bool failedUnbound)
 {
   s_lastReply = reply;
+  s_lastReplyUnbound = failedUnbound && reply == DriveReply::FAILED;
   ++s_replySeq;
+}
+
+bool LastDriveReplyUnbound()
+{
+  return s_lastReplyUnbound;
 }
 
 uint64_t NextDriveId()

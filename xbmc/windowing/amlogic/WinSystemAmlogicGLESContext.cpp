@@ -129,6 +129,7 @@ struct SDriveJob
 
   // the reply
   OUTPUT::DriveReply kind{OUTPUT::DriveReply::FAILED};
+  bool failedUnbound{false}; //!< E211-9: failed on a connected, unbound connector not confirmed dark
   bool armDelay{false}; //!< today's set reaches WSA's delay arming (r2 N4)
   bool settleArmed{false}; //!< 5.B2-6: W armed SETTLE for this set (main does not reset)
   bool tornDown{false}; //!< planes off and the reclaim ran (or, unparked, is main's to run)
@@ -1022,7 +1023,7 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
       return false;
     const auto handlerStart = std::chrono::steady_clock::now();
     const bool created = ApplyDriveReply(*adopt);
-    OUTPUT::NoteDriveReply(adopt->kind);
+    OUTPUT::NoteDriveReply(adopt->kind, adopt->failedUnbound);
     ReportDriveSet(*adopt, created, -1,
                    std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now() - handlerStart)
@@ -1226,12 +1227,12 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
     OUTPUT::NoteDriveReply(OUTPUT::DriveReply::GAVE_UP);
   }
   else if (SupersededOnW(*job))
-    OUTPUT::NoteDriveReply(job->kind);
+    OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
   else
   {
     const auto handlerStart = std::chrono::steady_clock::now();
     created = ApplyDriveReply(*job);
-    OUTPUT::NoteDriveReply(job->kind);
+    OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
     ReportDriveSet(*job, created, waitMs,
                    std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now() - handlerStart)
@@ -1371,6 +1372,12 @@ void CWinSystemAmlogicGLESContext::RunModeSetJob(SDriveJob& job)
 
   RESOLUTION_INFO current_resolution;
   current_resolution.iWidth = current_resolution.iHeight = 0;
+  if (OUTPUT::TestFailUnbound())
+  {
+    job.kind = OUTPUT::DriveReply::FAILED;
+    job.failedUnbound = true;
+    return;
+  }
   bool dark = false;
   bool unbound = false;
   if (!CurrentResolution(*display, current_resolution, job.nativeGUI, dark,
@@ -1379,6 +1386,7 @@ void CWinSystemAmlogicGLESContext::RunModeSetJob(SDriveJob& job)
     CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext::{}: failed to receive current resolution",
               __FUNCTION__);
     job.kind = OUTPUT::DriveReply::FAILED;
+    job.failedUnbound = display->aml_dark_refused_unbound();
     return;
   }
 
@@ -3126,7 +3134,7 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
   if (start.midplay && job->kind == OUTPUT::DriveReply::DONE_NO_CHANGE)
   {
     NoteAppliedReply(*job);
-    OUTPUT::NoteDriveReply(job->kind);
+    OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
     answer(Answer::NO_CHANGE, Form::NO_CHANGE);
     return;
   }
@@ -3157,7 +3165,7 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
         DISPLAYSTATE::CGcSetScope gcSetScope;
         m_guiDiscarded = 0;
         created = ApplyDriveReply(*job);
-        OUTPUT::NoteDriveReply(job->kind);
+        OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
         if (created)
           CRenderSystemGLES::ResetRenderSystem(job->res.iWidth, job->res.iHeight);
       }
@@ -3194,7 +3202,7 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
       m_guiDiscarded = 0;
       if (!SupersededOnW(*job))
         ApplyDriveReply(*job);
-      OUTPUT::NoteDriveReply(job->kind);
+      OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
     }
     // legacy sets the film's HDR type before its set, whatever the set's result (E28B-9)
     gfx.SetHDRType(job->hdrType);
@@ -3252,7 +3260,7 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
       if (!SupersededOnW(*job))
       {
         const bool created = ApplyDriveReply(*job);
-        OUTPUT::NoteDriveReply(job->kind);
+        OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
         ReportDriveSet(*job, created, -1, -1, false);
         NoteDriveShadowBackups();
         if (created)

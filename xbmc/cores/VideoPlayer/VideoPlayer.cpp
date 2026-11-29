@@ -6932,6 +6932,14 @@ void CVideoPlayer::CheckStartGate()
   // published at the loss)
   if (m_displayLost || m_txInSpan)
     return;
+  // E211-9: CN's bounds start from the reset that raised the owed decision
+  if (m_renderManager.TakeOwedRearm())
+  {
+    m_startGateSince = std::chrono::steady_clock::now();
+    m_startGateStarveSince = {};
+    CLog::Log(LOGINFO, "VideoPlayer: CN's bounds re-armed at the owed decision's reset (set {})",
+              m_startGateGen);
+  }
   if (m_txGateLostSeen)
   {
     m_txGateLostSeen = false;
@@ -15750,6 +15758,8 @@ void CVideoPlayer::OnResetDisplay()
 {
   if (!m_displayLost)
     return;
+  // E211-9: a decision a failed set on an unbound connector left owed is raised again
+  m_renderManager.RaiseOwedAtReset();
   // 5.E2-7 (D2d): a real freeze's reset is the word's CAS and P's wake; P runs RESUME
   if (m_txFreezeReal.load())
   {

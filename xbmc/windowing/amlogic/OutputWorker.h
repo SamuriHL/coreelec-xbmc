@@ -457,6 +457,11 @@ void TestMainStallOnce(const char* where);
 //! outputdrive_commitfail "[n]": the n-th mode set after the boot set (default 1) fails once,
 //! after its commit
 bool TestCommitFail();
+//! outputdrive_failunbound <n> [<count>] (test only, E211-9): mode sets n.. fail as the unbound
+//! refusal does
+//! (FAILED, marked unbound), the link untouched; while the switch exists W's re-read is skipped
+bool TestFailUnbound();
+bool TestFailUnboundActive();
 //! outputdrive_demuxblock "<ms>": a mode set's lost walk makes P's next demux read sleep <ms>
 void ArmDemuxBlock();
 void TestDemuxBlock();
@@ -515,7 +520,9 @@ enum class DriveReply
 };
 const char* DriveReplyName(DriveReply reply);
 //! main: the reply of its last request, numbered (the give-up counts as FAILED)
-void NoteDriveReply(DriveReply reply);
+void NoteDriveReply(DriveReply reply, bool failedUnbound = false);
+//! E211-9: the last noted reply failed on an unbound connector (main only; reset at each reply)
+bool LastDriveReplyUnbound();
 //! 5.B3-7a (O2's one id space, unswitched): the next mode-set request id, from 1; main's
 //! requests take it (today's only poster, so today's sequence)
 uint64_t NextDriveId();

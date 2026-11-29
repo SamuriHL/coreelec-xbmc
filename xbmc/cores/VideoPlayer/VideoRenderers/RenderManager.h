@@ -449,6 +449,10 @@ public:
   //! E2-8b D8: P, a KEEPALIVE later set's arm (it never configures): the owed mark raised.
   //! True when one was owed
   bool TxRaiseOwed(const char* why);
+  //! E211-9: the display is back: an owed decision is raised again (any thread); true if raised
+  bool RaiseOwedAtReset();
+  //! E211-9, P: CN's bounds re-armed once after RaiseOwedAtReset
+  bool TakeOwedRearm() { return m_rmOwedRearm.exchange(false); }
   //! E2-8b D3: P each CheckStartGate pass: the notices since the last take, oldest first
   std::vector<STxNotice> TakeTxNotices();
   //! E2-8b test (transaction_noticeat): P raises a notice, RM's facts (trigger) or others
@@ -936,6 +940,13 @@ protected:
   //! written under m_statelock: 5.B2-5b (r2 N5), an origin=rm set failed and its trigger was
   //! raised once more
   std::atomic_bool m_rmRetry{false};
+  //! E211-9: a failed set on an unbound connector left the decision owed to the span's reset
+  std::atomic_bool m_rmOwedAtReset{false};
+  std::atomic_bool m_rmOwedResetPending{false};
+  int m_rmOwedCycles = 0;
+  std::atomic<uint64_t> m_rmOwedToken{0}; //!< W's job runs only while it is still this value
+  std::atomic_bool m_rmOwedRearm{false};
+  bool PostOwedUnboundLocked();
   std::atomic_bool m_startHeld{false};
   //! start order design §4: written under m_statelock (the gate and its set by the player,
   //! the configure's tag by V or main, the decision by main)

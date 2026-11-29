@@ -2020,6 +2020,11 @@ void CRenderManager::BeginFile()
       m_resolutionInFlight = false;
       CLog::Log(LOGINFO, "OUTPUTDRIVE rm retry abandoned (new file)");
     }
+    // E211-9: an owed decision is the ended file's
+    m_rmOwedAtReset = false;
+    m_rmOwedResetPending = false;
+    m_rmOwedCycles = 0;
+    m_rmOwedToken = 0;
 #endif
   }
   // the kernel's DV wait (amdv_wait_delay vsyncs before the mode set) is
@@ -2284,6 +2289,11 @@ void CRenderManager::UnInit()
       m_resolutionInFlight = false;
       CLog::Log(LOGINFO, "OUTPUTDRIVE rm retry abandoned (uninit)");
     }
+    // E211-9: an owed decision is the ended file's
+    m_rmOwedAtReset = false;
+    m_rmOwedResetPending = false;
+    m_rmOwedCycles = 0;
+    m_rmOwedToken = 0;
 #endif
 
     if (v22)
@@ -3672,6 +3682,30 @@ void CRenderManager::RestoreTxArmLocked(const char* why)
   CLog::Log(LOGINFO, "CRenderManager - frac re-clock arm restored ({})", why);
 }
 
+// m_statelock held (main). E211-9: W opens the lost span unless this file's owed state was
+// dropped since (a stop, a next file)
+bool CRenderManager::PostOwedUnboundLocked()
+{
+  auto* ws = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
+  if (!ws)
+    return false;
+  static std::atomic<uint64_t> s_tokens{0};
+  const uint64_t token = ++s_tokens;
+  m_rmOwedToken = token;
+  return ws->PostFailedSetUnbound([this, token] { return m_rmOwedToken.load() == token; },
+                                  [this] { RaiseOwedAtReset(); });
+}
+
+bool CRenderManager::RaiseOwedAtReset()
+{
+  // inside the display-resource walk: no RM lock here, main raises it at its next pass
+  if (!m_rmOwedAtReset.exchange(false))
+    return false;
+  m_rmOwedToken = 0;
+  m_rmOwedResetPending = true;
+  return true;
+}
+
 // m_statelock held: D5b's "count"
 void CRenderManager::CountTxStartLocked(STxResolution& r, const char* action)
 {
@@ -4037,6 +4071,9 @@ void CRenderManager::TxFileEnded(unsigned int gen)
   o.need = TxNeed::NONE_NEEDED;
   m_txCommitInFlight = false;
   m_rmRetry = false;
+  m_rmOwedAtReset = false; // E211-9
+  m_rmOwedResetPending = false;
+  m_rmOwedToken = 0;
   m_resolutionInFlight = false;
   CLog::Log(LOGINFO, "TXSTART file ended T={} set={} need={} answer={}{}", o.T, gen,
             TxNeedName(was), TxAnswerName(o.answer),
@@ -4118,6 +4155,19 @@ void CRenderManager::AbandonRmRetry(const char* why)
 
 void CRenderManager::UpdateResolution()
 {
+  // E211-9: the owed decision raised at the display's reset; the retry's result counts (r2 N5),
+  // unless it fails unbound again
+  if (m_rmOwedResetPending.exchange(false))
+  {
+    MAINCOUPLING_ACCESSOR("RM m_statelock");
+    std::unique_lock lock(m_statelock);
+    m_rmRetry = true;
+    if (RaiseTriggerLocked("rm-owed reset"))
+    {
+      m_rmOwedRearm = true;
+      CLog::Log(LOGINFO, "OUTPUTDRIVE the owed decision raised at the display's reset");
+    }
+  }
   // 5.E3: during a transaction the shut keeps the trigger down (a straddling pass returns at
   // the shut check below); the start parts are kept for main's decisions, exits and 5.G.
   // 5.G-6: on P's mid-play path session the shut outlives START (m_txMidShut): a raise is P's
@@ -4186,6 +4236,7 @@ void CRenderManager::UpdateResolution()
         const bool outputDrive = HeldStartPendingWindow(); // read before the lock
         // 5.B2-5b: W's reply was failed or failed(park)
         bool setFailed = false;
+        bool setFailedUnbound = false; // E211-9
         const char* setFailedReply = "";
         // 5.G-2: the mid-play shadow's inputs, read before m_statelock. 5.G-6: with the path on,
         // only a hand-back's consume gets here (the shut above); kept: P's shadow compares it
@@ -4371,6 +4422,7 @@ void CRenderManager::UpdateResolution()
                                             reply == OUTPUT::DriveReply::FAILED_PARK);
             if (setFailed)
               setFailedReply = OUTPUT::DriveReplyName(reply);
+            setFailedUnbound = setFailed && OUTPUT::LastDriveReplyUnbound();
           }
 #endif
 #if defined(HAS_LIBAMCODEC)
@@ -4464,6 +4516,19 @@ void CRenderManager::UpdateResolution()
             if (fracArmed)
               m_reclockArmed = true;
             CLog::Log(LOGINFO, "OUTPUTDRIVE rm retry ({})", setFailedReply);
+          }
+          // E211-9: a failed set on an unbound connector (connected, not confirmed dark) is not the
+          // start's decision: W takes the display as lost with the Restore owed, and the span's
+          // reset raises the decision again (twice a file at most, then it counts as below)
+          else if (setFailedUnbound && m_rmOwedCycles < 2 && PostOwedUnboundLocked())
+          {
+            m_rmRetry = false;
+            m_rmOwedAtReset = true;
+            ++m_rmOwedCycles;
+            CLog::Log(LOGINFO,
+                      "OUTPUTDRIVE rm retry failed on an unbound connector ({}): not a decision, "
+                      "owed to the display's reset ({} of 2)",
+                      setFailedReply, m_rmOwedCycles);
           }
           else
           {

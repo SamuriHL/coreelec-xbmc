@@ -162,6 +162,10 @@ public:
   //! 5.E2-11 (code review B M-6): the player's file ended (stop, next file or open, reopen,
   //! destroyed): W drops the film row an owed re-queue would target
   void PostOwedFilmEnded(const char* why);
+  //! E211-9 (main posts, W runs): a start's failed retry on an unbound connector: the lost span
+  //! opens with the Restore owed and P5-9's retry armed, unless the start ended (\p current
+  //! false) or the connector is bound again (\p onBound then). False when W does not run hotplug
+  bool PostFailedSetUnbound(std::function<bool()> current, std::function<void()> onBound);
   void PostOwedRestoreCheck(const char* why,
                             std::chrono::milliseconds after = std::chrono::milliseconds(1500));
   //! how long the output has been disconnected (0 while connected)

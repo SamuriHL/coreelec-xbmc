@@ -1306,6 +1306,7 @@ void CAMLDRMUtils::aml_get_drmDevice_ui_plane(uint32_t& plane_id,
 bool CAMLDRMUtils::aml_get_drmDevice_crtc_dark(const SDarkRoute* route, bool* unbound)
 {
   std::unique_lock<CCriticalSection> lock(m_drmSection);
+  m_darkRefusedUnbound = false;
   if (!aml_get_drmDevice_connected() || (m_crtc && m_crtc->mode_valid) || !m_connector)
     return false;
   // r5 #16: confirmed by a fresh read. A plug-out landing inside the re-init (between its
@@ -1353,11 +1354,15 @@ bool CAMLDRMUtils::aml_get_drmDevice_crtc_dark(const SDarkRoute* route, bool* un
     CLog::Log(LOGWARNING,
               "CAMLDRMUtils::{} - dark CRTC not confirmed: the connector is unbound, {}",
               __FUNCTION__, now);
+    m_darkRefusedUnbound = true;
     return false;
   }
   if (!bound)
+  {
     CLog::Log(LOGWARNING, "CAMLDRMUtils::{} - dark CRTC not confirmed: the connector is unbound",
               __FUNCTION__);
+    m_darkRefusedUnbound = true;
+  }
   return bound;
 }
 

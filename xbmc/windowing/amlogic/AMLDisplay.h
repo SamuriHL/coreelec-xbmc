@@ -183,6 +183,9 @@ public:
   //! connector read (still bound). With a route (5.B3-9a), an unbound connector whose HPD read
   //! is settled is dark too, and *unbound is set
   bool aml_get_drmDevice_crtc_dark(const SDarkRoute* route = nullptr, bool* unbound = nullptr);
+  //! E211-9: the last aml_get_drmDevice_crtc_dark refused an unbound connector (connected, not
+  //! confirmed dark): only its two unbound branches set it, every call clears it first
+  bool aml_get_drmDevice_dark_refused_unbound() const { return m_darkRefusedUnbound; }
   //! 5.B3-9a, log only: the connector's binding and the HPD callback seq after a routing commit
   void aml_log_drmDevice_routed(const SDarkRoute& route, bool committed);
   //! the last mode set kept the live mode (same mode string): no commit, the frac policy unchanged
@@ -261,6 +264,7 @@ private:
   int m_ScreenWidth{0};
   int m_ScreenHeight{0};
   CCriticalSection m_drmSection;
+  std::atomic_bool m_darkRefusedUnbound{false};
 
   drmModeResPtr m_resources{nullptr};
   drmModeConnectorPtr m_connector{nullptr};
@@ -298,6 +302,10 @@ public:
   bool aml_crtc_dark(const SDarkRoute* route = nullptr, bool* unbound = nullptr) const
   {
     return m_amlDRMUtils->aml_get_drmDevice_crtc_dark(route, unbound);
+  }
+  bool aml_dark_refused_unbound() const
+  {
+    return m_amlDRMUtils->aml_get_drmDevice_dark_refused_unbound();
   }
   void aml_log_routed(const SDarkRoute& route, bool committed) const
   {

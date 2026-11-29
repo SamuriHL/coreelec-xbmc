@@ -764,6 +764,52 @@ void CWinSystemAmlogic::PostOwedFilmEnded(const char* why)
                                              });
 }
 
+bool CWinSystemAmlogic::PostFailedSetUnbound(std::function<bool()> current,
+                                             std::function<void()> onBound)
+{
+  // without W hotplug the span's timer is main's (OpenLostSpan's !m_wHotplug branch)
+  if (!m_wHotplug)
+    return false;
+  return OUTPUT::COutputWorker::Get().PostIfRunning(
+      OUTPUT::Lane::RESTORE, "failed set unbound",
+      [this, current = std::move(current), onBound = std::move(onBound)]
+      {
+        if (current && !current())
+        {
+          CLog::Log(LOGINFO, "HOTPLUG failed set on an unbound connector: the start ended, dropped");
+          return;
+        }
+        bool bound = true;
+        if (OUTPUT::TestFailUnboundActive())
+          bound = false;
+        else if (m_amlDisplay)
+        {
+          m_amlDisplay->aml_crtc_dark();
+          bound = !m_amlDisplay->aml_dark_refused_unbound();
+        }
+        if (bound)
+        {
+          CLog::Log(LOGINFO, "HOTPLUG failed set on an unbound connector: bound again, no span");
+          if (onBound)
+            onBound();
+          return;
+        }
+        bool opened = false;
+        {
+          std::unique_lock<CCriticalSection> lock(m_resourceSection);
+          opened = !m_lostOpen;
+          OpenLostSpan();
+          m_wRestoreOwed = true;
+        }
+        CLog::Log(LOGINFO, "HOTPLUG failed set on an unbound connector: the display taken as lost, "
+                           "the Restore owed");
+        // P5-9's timer for the span this job opened, outside the resource lock (as HotplugJob)
+        if (opened)
+          ArmHotplugRetry();
+        PostOwedRestoreCheck("failed set, unbound");
+      });
+}
+
 void CWinSystemAmlogic::PostOwedRestoreCheck(const char* why, std::chrono::milliseconds after)
 {
   // posted whatever the flag reads now: W may be setting it in a deferral that read the job just
