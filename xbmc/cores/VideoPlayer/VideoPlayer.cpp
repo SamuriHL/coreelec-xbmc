@@ -6036,7 +6036,8 @@ void CVideoPlayer::TxHintClear()
 // audio; any other start not made by then ends to legacy
 bool CVideoPlayer::TxSettleTimerPass()
 {
-  if (!TxOpen() || !m_txJob || !m_txHintJob ||
+  // a menu start waits for its picture (ruling 4)
+  if (!TxOpen() || !m_txJob || !m_txHintJob || m_txMenuDomain ||
       m_txSettleSince == std::chrono::steady_clock::time_point{})
     return false;
   // 5.E2-11: re-armed once after a row-9 span, not on each of its passes
@@ -7009,12 +7010,14 @@ void CVideoPlayer::CheckStartGate()
     }
     // 5.E2-9c D2 (ruling 1): no picture 5 s into PRIME: the mode is decided from the hints
     // E214-1: V holds the set's picture for the coordinator, whose vblanks come back with this
-    // start's own mode set: decided from the hints at once (ruling Q1 2026-11-20)
-    const bool heldPicture = m_txEngagedGen != 0 &&
+    // start's own mode set: decided from the hints at once (ruling Q1 2026-11-20), in a menu
+    // domain too (the picture exists; only the 5 s no-picture bound stays out of menus)
+    const bool heldPicture = m_txEngagedGen != 0 && TxOpen() && m_txJob &&
+                             m_CurrentVideo.id >= 0 && !m_txSkipPrimebound &&
                              m_renderManager.TxConfigureHeldGen() == m_txEngagedGen;
-    if (TxPrimeBoundOpen() && state == State::UNCONFIGURED && m_txStep == TxStep::NONE &&
-        !m_txHintDecide &&
-        (heldPicture || std::chrono::steady_clock::now() - m_startGateSince >= 5s))
+    if (state == State::UNCONFIGURED && m_txStep == TxStep::NONE && !m_txHintDecide &&
+        (heldPicture ||
+         (TxPrimeBoundOpen() && std::chrono::steady_clock::now() - m_startGateSince >= 5s)))
     {
       m_txHintDecide = true;
       m_txHintHeld = heldPicture;
@@ -9762,7 +9765,9 @@ void CVideoPlayer::HandlePlaySpeed()
       // audio (the audio-only clock below); the late picture joins the running clock
       const bool videoOpenNoPicture =
           m_CurrentVideo.id >= 0 && m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_WAITSYNC;
-      const bool hintAudioStart = TxOpen() && m_txJob && m_txHintJob && videoOpenNoPicture &&
+      // a menu start waits for its picture (ruling 4)
+      const bool hintAudioStart = TxOpen() && m_txJob && m_txHintJob && !m_txMenuDomain &&
+                                  videoOpenNoPicture &&
                                   m_CurrentAudio.starttime != DVD_NOPTS_VALUE &&
                                   m_CurrentAudio.packets > 0;
       // 5.E2-9b D1.3 (b): an engaged open takes the held path at any speed (a pending or applied
