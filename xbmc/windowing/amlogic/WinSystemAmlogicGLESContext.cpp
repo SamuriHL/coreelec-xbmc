@@ -2064,10 +2064,12 @@ void CWinSystemAmlogicGLESContext::SettleAfterJob(SDriveJob& job)
               job.ledgerSet, m_ledgerLost.load(), job.id);
     return;
   }
-  // at delay 0 main's handler resets at once, as today, except at a film start (Q6, D8) and a
-  // mid-play set (G-1); a start with no display (not-committed) keeps today's reset at once
-  const bool lockWait =
-      job.delay <= 0 && job.kind == OUTPUT::DriveReply::DONE && (job.filmStart || job.midLock);
+  // at delay 0 main's handler resets at once, as today, except at a film start (Q6, D8), a
+  // mid-play set (G-1) and a hotplug Restore under a playing video (G-D1: the resume waits for
+  // the sink as a start does); a start with no display (not-committed) keeps the reset at once
+  const bool restorePlaying = job.hotplug && DISPLAYSTATE::GetGuiInputs().videoPlaying;
+  const bool lockWait = job.delay <= 0 && job.kind == OUTPUT::DriveReply::DONE &&
+                        (job.filmStart || job.midLock || restorePlaying);
   // 5.V2-10 (Q13): W arms it at delay 0 too, a start with no display included; main resets at
   // no delay
   const bool gatesOnW = OUTPUT::SettleGatesOnW();
@@ -2134,6 +2136,7 @@ void CWinSystemAmlogicGLESContext::SettleAfterJob(SDriveJob& job)
             : job.filmStart ? ", sink lock wait (film start at delay 0)"
             : job.start     ? ", sink lock wait (mid-play at delay 0, origin=p-midplay)"
             : job.originRm  ? ", sink lock wait (mid-play at delay 0, origin=main-decision)"
+            : restorePlaying && !job.midLock ? ", sink lock wait (a Restore while playing, delay 0)"
                             : ", sink lock wait (mid-play at delay 0, origin=user-pick)");
 }
 
