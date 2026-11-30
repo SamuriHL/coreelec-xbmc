@@ -16253,11 +16253,22 @@ void CVideoPlayer::TxSetDrainHook(StreamType type, const char* site)
     // gate hook transaction_resumedelay (E2-12b-2 A4, r2 M-3): read once; keyed on this freeze;
     // only the drain side's RESUME is withheld (P's loop RESUME never); inert at 0
     const int resumeDelayMs = aml_transaction_hooks().resumeDelayMs;
-    hook = [this, where, resumeDelayMs]
+    hook = [this, where, resumeDelayMs, openLogged = false]() mutable
     {
       // a stop must not wait for a RESUME that needs main, which is in CloseFile
       if (m_bAbortRequest)
         return EDrainHeld::ABORT;
+      // a next file must not wait for this file's tail behind a paused clock; checked before
+      // the RESUME below, so the tail never plays once the display is back (P's loop resumes)
+      if (m_clock.IsPaused() && m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) > 0)
+      {
+        if (!openLogged)
+        {
+          openLogged = true;
+          CLog::Log(LOGINFO, "{} hook: a next file is pending, ABORT", where);
+        }
+        return EDrainHeld::ABORT;
+      }
       if (resumeDelayMs > 0 && m_displayLost && m_txFreezeReal.load())
       {
         const int64_t at = m_txFreezeAtNs.load();
