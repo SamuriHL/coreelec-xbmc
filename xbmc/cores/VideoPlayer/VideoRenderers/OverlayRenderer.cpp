@@ -773,6 +773,7 @@ void CRenderer::SetTimedOnPlane(bool onPlane)
   Release(m_frameList);
   m_frameSerial = 0;
   m_prevImageSpuCount = 0;
+  m_prevHadLibassImages = false;
   ReleaseCache();
   // review rA M3: a subtitle main drew leaves the GUI plane, or one main takes back is drawn
   MarkDirty();
@@ -934,6 +935,7 @@ void CRenderer::PrepareOverlays(int idx,
   const SSubtitleLayout layout = Layout(resolution);
 
   int nImageSpu = 0;
+  bool hasLibassImages = false;
   for (auto& e : *BufferFor(idx))
   {
     // Clear last frame's cached output; libass may have invalidated the
@@ -986,6 +988,8 @@ void CRenderer::PrepareOverlays(int idx,
       else if (currentChange > 0 || !last)
         last = std::make_shared<const SQuads>(QuadsOf(images, static_cast<int>(rOpts.frameWidth)));
       e.renderedQuads = last;
+      if (last)
+        hasLibassImages = true;
     }
     if (currentChange > 0)
     {
@@ -1003,9 +1007,11 @@ void CRenderer::PrepareOverlays(int idx,
   // plane until the next subtitle arrived ("stuck until the next caption"). Any
   // change in the count means an overlay came or went, so repaint - a subtitle
   // leaving is caught even while the menu overlay stays up.
-  if (nImageSpu != m_prevImageSpuCount)
+  // Likewise libass output once its overlay is no longer added, e.g. once subtitles are hidden.
+  if (nImageSpu != m_prevImageSpuCount || hasLibassImages != m_prevHadLibassImages)
     doMarkDirty = true;
   m_prevImageSpuCount = nImageSpu;
+  m_prevHadLibassImages = hasLibassImages;
 
   if (doMarkDirty)
     MarkDirty();

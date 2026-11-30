@@ -353,6 +353,7 @@ namespace OVERLAY {
     // to detect arrival/disappearance transitions (image/SPU have no
     // per-frame change signal of their own, unlike libass detect_change).
     int m_prevImageSpuCount{0};
+    bool m_prevHadLibassImages{false};
     // Overlay container (owned by the player), queried by PrepareOverlays to
     // detect an emptied container during a stall. Not owned; may be null.
     CDVDOverlayContainer* m_pOverlayContainer{nullptr};
