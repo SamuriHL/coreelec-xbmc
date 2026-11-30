@@ -177,7 +177,7 @@
           </updates>
           <control type="toggle" />
         </setting>
-        <setting id="videoplayer.useamcodec" type="boolean" label="13438" help="36440">
+        <setting id="videoplayer.useamcodec" type="boolean" label="13438" help="36450">
           <requirement>HAVE_AMCODEC</requirement>
           <level>2</level>
           <default>true</default>

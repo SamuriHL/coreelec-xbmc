@@ -22564,12 +22564,6 @@ msgstr ""
 msgctxt "#36439"
 msgid "Enable automatic playback of the next programme when playing past programmes (catchup) or for Video On Demand (VOD) channels. Please note that catchup and VOD only work if supported by the channel provider."
 
-#. Description of setting with label #13438 "Allow hardware acceleration (amcodec)"
-#: system/settings/settings.xml
-msgctxt "#36440"
-msgid "Enable hardware video decode using Amlogic decoder."
-msgstr ""
-
 #. Description of setting with label #14085 "Video disc insert action"
 #: system/settings/settings.xml
 msgctxt "#36440"
@@ -22630,7 +22624,13 @@ msgctxt "#36449"
 msgid "Select this option to allow using whole-number repeat rate (playing 24 FPS video on a 120 Hz monitor or playing 30 FPS video on a 120 Hz monitor)."
 msgstr ""
 
-#empty strings from id 36450 to 36459
+#. Description of setting with label #13438 "Allow hardware acceleration (amcodec)"
+#: system/settings/settings.xml
+msgctxt "#36450"
+msgid "Enable hardware video decode using Amlogic decoder."
+msgstr ""
+
+#empty strings from id 36451 to 36459
 
 #. Description of settings with label #14112 "Enable event logging"
 #: system/settings/settings.xml
