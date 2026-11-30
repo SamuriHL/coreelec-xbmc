@@ -1187,7 +1187,8 @@ AmlDvDecision aml_dv_resolve_output(const AmlDvInputs& in)
   AmlDvDecision d;
   const bool vs10Active = in.vs10Pending != DOLBY_VISION_OUTPUT_MODE_BYPASS;
   d.enable = in.deviceSupportsDv && !in.userDisabled && in.streamIsDv &&
-             (in.displaySupportsDv || in.dvProfile == 5 || vs10Active);
+             (in.displaySupportsDv || in.dvProfile == 5 ||
+              (in.dvProfile == 20 && in.dvBlCompat == 0) || vs10Active);
   if (!d.enable)
     return d;
 

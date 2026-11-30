@@ -218,6 +218,7 @@ struct AmlDvInputs
   bool userDisabled = false;
   bool streamIsDv = false; // the hint's HDR type after the codec's VS10/HDR10+ rewrite
   int dvProfile = 0;
+  int dvBlCompat = 0; // the base layer's signal compatibility id
   bool displaySupportsDv = false;
   bool displaySupportsPq = false;
   unsigned int vs10Pending = DOLBY_VISION_OUTPUT_MODE_BYPASS;

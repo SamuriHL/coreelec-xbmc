@@ -558,7 +558,9 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
       // When VS10 engages the core on a non-DV display (aml_dv_core_active()), the
       // RPU must survive so the core can reconstruct FEL and tone-map to HDR10/SDR.
       if (caps.SupportsDolbyVision() == DolbyVisionFormat::DOLBYVISION_TYPE_NONE &&
-          m_hints.dovi.dv_profile != 5 && !aml_dv_core_active())
+          m_hints.dovi.dv_profile != 5 &&
+          !(m_hints.dovi.dv_profile == 20 && m_hints.dovi.dv_bl_signal_compatibility_id == 0) &&
+          !aml_dv_core_active())
       {
         m_bitstream->SetRemoveDovi(true);
         if (m_hints.dovi.dv_profile > 0)

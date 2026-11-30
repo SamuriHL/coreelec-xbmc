@@ -2428,6 +2428,7 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   dvIn.userDisabled = user_dv_disable;
   dvIn.streamIsDv = hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION;
   dvIn.dvProfile = hints.dovi.dv_profile;
+  dvIn.dvBlCompat = hints.dovi.dv_bl_signal_compatibility_id;
   dvIn.displaySupportsDv = display_support_dv;
   // read only where the decision uses it, as the branch below does
   dvIn.displaySupportsPq = !display_support_dv && aml_display_support_hdr_pq();
@@ -2441,7 +2442,9 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   AmlDvDecision dvActual;
   bool dv_enable(device_support_dv && !user_dv_disable &&
     hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
-    (display_support_dv || hints.dovi.dv_profile == 5 || vs10_active));
+    (display_support_dv || hints.dovi.dv_profile == 5 ||
+     (hints.dovi.dv_profile == 20 && hints.dovi.dv_bl_signal_compatibility_id == 0) ||
+     vs10_active));
   // real DV source (VS10 conversions carry the DV label with profile 0): read
   // by a live VS10 Original to keep the core only for a DV source
   aml_dv_set_source_is_dv(hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
