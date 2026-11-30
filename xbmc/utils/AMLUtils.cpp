@@ -100,8 +100,11 @@ int aml_get_cpufamily_id()
 
 bool aml_presentation_validated()
 {
+  // test hook: a validated box runs as an unvalidated SoC does
+  static const bool unvalidated =
+      XFILE::CFile::Exists("special://profile/presentation_unvalidated");
   const int id = aml_get_cpufamily_id();
-  return id == AML_S6 || id == AML_G12B;
+  return !unvalidated && (id == AML_S6 || id == AML_G12B);
 }
 
 static std::atomic<bool> s_knobForceProcess{false};
@@ -144,8 +147,7 @@ bool aml_geometrytick_validated()
   // 5.V3 (Q5 (b)): G12B joins after its look through VRROOM input 0.
   // 5.G-6: G12B listed, so the transaction needs no geometrytick_on there; geometrytick_off is
   // the exit on both
-  const int id = aml_get_cpufamily_id();
-  return id == AML_S6 || id == AML_G12B;
+  return aml_presentation_validated();
 }
 
 bool aml_codec_speed_fix()
@@ -3289,7 +3291,7 @@ void aml_transaction_latch()
         for (const char* f : {"startgate_off", "heldstart_off", "scheduled_start_off",
                               "streamsplit_video_off", "disctime_off", "geometrytick_off",
                               "geometrytick_on", "vconfigure_skip", "geometrytick_skip",
-                              "outputdrive_skip", "wireprobe_off"})
+                              "outputdrive_skip", "wireprobe_off", "presentation_unvalidated"})
           files += StringUtils::Format("{}{} {}", files.empty() ? "" : ", ", f,
                                        XFILE::CFile::Exists(std::string("special://profile/") + f)
                                            ? "present"
@@ -3305,7 +3307,8 @@ void aml_transaction_latch()
         const bool keepsink =
             validated && !XFILE::CFile::Exists("special://profile/keepsink_off");
         const auto settingsComponent = CServiceBroker::GetSettingsComponent();
-        const bool coordinator = settingsComponent && settingsComponent->GetAdvancedSettings() &&
+        const bool coordinator = validated && settingsComponent &&
+                                 settingsComponent->GetAdvancedSettings() &&
                                  settingsComponent->GetAdvancedSettings()
                                      ->m_videoPresentationCoordinator;
         const bool tickOwner = coordinator && validated &&

@@ -490,7 +490,10 @@ bool CWinSystemAmlogicGLESContext::InitWindowSystem()
     m_eglFence = std::make_unique<KODI::UTILS::EGL::CEGLFence>(GetEGLDisplay());
   }
 
+  // the coordinator presents on validated SoCs only: elsewhere its frame timing is unproven, and
+  // the render thread releases frames as in stock
   const bool coordinator =
+      aml_presentation_validated() &&
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoPresentationCoordinator;
   // On validated hardware the timekeeper owns display time and drives the
   // coordinator's video ticks. The timeline clock needs it; the shadow
