@@ -14083,6 +14083,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
         m_dvd.iDVDStillTime = 0ms;
         CLog::Log(LOGDEBUG, "BD_EVENT_MENU - libbluray leave menu (DVDSTATE_NORMAL)");
       }
+      else
+      {
+        // The disc may open a menu itself, so close the player controls as ShowVideoMenu does
+        CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::Player, "OnMenu");
+      }
       // The PRESENTED menu flip is timeline-stamped: it applies when the
       // render clock reaches the demux position where the VM flipped it
       // (docs/bd_timeline_events_design.md). Stamp = last delivered video
