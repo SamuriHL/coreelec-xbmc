@@ -99,7 +99,7 @@ Hdr10PlusMetadata hdr10plus_sei_to_metadata(CBitstreamReader& br)
           display.num_rows_mastering_display_actual_peak_luminance *
           display.num_cols_mastering_display_actual_peak_luminance
       );
-      for (uint8_t i = 0; i < display.mastering_display_actual_peak_luminance.size(); i++) {
+      for (size_t i = 0; i < display.mastering_display_actual_peak_luminance.size(); i++) {
           display.mastering_display_actual_peak_luminance[i] = br.ReadBits(4);
       }
   }
