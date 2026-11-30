@@ -177,23 +177,13 @@ void CDebugRenderer::CRenderer::Render(int idx, float depth)
 
       // Set position of subtitles based on video calibration settings
       RESOLUTION_INFO resInfo = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
-      // Keep track of subtitle position value change,
-      // can be changed by GUI Calibration or by window mode/resolution change or
-      // by user manual change (e.g. keyboard shortcut)
-      if (m_subtitlePosResInfo != resInfo.iSubtitles)
-      {
-        if (m_subtitlePosResInfo == POSRESINFO_SAVE_CHANGES)
-        {
-          // m_subtitlePosition has been changed
-          // and has been requested to save the value to resInfo
-          resInfo.iSubtitles = m_subtitlePosition + m_subtitleVerticalMargin;
-          CServiceBroker::GetWinSystem()->GetGfxContext().SetResInfo(
-              CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution(), resInfo);
-          m_subtitlePosResInfo = m_subtitlePosition + m_subtitleVerticalMargin;
-        }
-        else
-          ResetSubtitlePosition();
-      }
+      // Follow calibration or window size changes as the main overlay does, against the value
+      // ResetSubtitlePosition() records, without saving or moving the player's subtitles
+      const int posResInfo = m_subtitleAlign == KODI::SUBTITLES::Align::MANUAL
+                                 ? resInfo.iSubtitles
+                                 : static_cast<int>(m_rv.Height());
+      if (m_subtitlePosResInfo != posResInfo)
+        ResetSubtitlePosition(false);
 
       rOpts.m_par = resInfo.fPixelRatio;
 

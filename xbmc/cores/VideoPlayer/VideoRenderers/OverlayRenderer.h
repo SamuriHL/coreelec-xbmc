@@ -252,7 +252,9 @@ namespace OVERLAY {
     /*!
      * \brief Reset the subtitle position to default value
      */
-    void ResetSubtitlePosition();
+    //! \param updatePlayer false for an overlay of its own (the debug overlay): the position is
+    //! kept here and the player's is left alone
+    void ResetSubtitlePosition(bool updatePlayer = true);
 
     /*!
      * \brief Called when the screen resolution is changed

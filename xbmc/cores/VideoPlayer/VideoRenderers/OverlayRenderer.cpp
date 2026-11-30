@@ -524,7 +524,7 @@ void CRenderer::SetSubtitleVerticalPosition(const int value, bool save)
   }
 }
 
-void CRenderer::ResetSubtitlePosition()
+void CRenderer::ResetSubtitlePosition(bool updatePlayer /* = true */)
 {
   // In the 'pos' var the vertical margin has been substracted because
   // we need to know the actual text baseline position on screen
@@ -551,6 +551,12 @@ void CRenderer::ResetSubtitlePosition()
 
     m_subtitlePosResInfo = static_cast<int>(m_rv.Height());
     pos = static_cast<int>(m_rv.Height()) - m_subtitleVerticalMargin + resInfo.Overscan.top;
+  }
+
+  if (!updatePlayer)
+  {
+    m_subtitlePosition = pos;
+    return;
   }
 
   // Update player value (and callback to CRenderer::SetSubtitleVerticalPosition)
