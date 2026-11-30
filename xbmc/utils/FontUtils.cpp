@@ -101,14 +101,16 @@ bool GetFontFamilyNames(const std::vector<uint8_t>& buffer, std::set<std::string
 
       numFaces = num_faces;
       numInstances = style_flags >> 16;
+    }
+    else
+      numInstances = 0; // a face that fails is skipped with its instances
 
-      if (instanceIndex < numInstances)
-        instanceIndex++;
-      else
-      {
-        faceIndex++;
-        instanceIndex = 0;
-      }
+    if (instanceIndex < numInstances)
+      instanceIndex++;
+    else
+    {
+      faceIndex++;
+      instanceIndex = 0;
     }
   } while (faceIndex < numFaces);
 
