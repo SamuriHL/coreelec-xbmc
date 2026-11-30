@@ -11640,7 +11640,7 @@ void CVideoPlayer::HandleMessages()
               open = selected;
           }
 #endif
-          if (open)
+          if (open && !st.IsCurrent(m_CurrentAudio))
           {
             int64_t recuePos = -1;
             const bool recue = PrepareRecue(recuePos, StreamType::AUDIO);
@@ -11685,7 +11685,7 @@ void CVideoPlayer::HandleMessages()
             m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
           }
         }
-        else
+        else if (!st.IsCurrent(m_CurrentVideo))
         {
           CloseStream(m_CurrentVideo, false);
           OpenStream(m_CurrentVideo, st.demuxerId, st.id, st.source);
@@ -11736,7 +11736,8 @@ void CVideoPlayer::HandleMessages()
               open = selected;
           }
 #endif
-          if (open)
+          // a stream disabled in the demuxer is only enabled again by a reopen
+          if (open && (!st.IsCurrent(m_CurrentSubtitle) || m_CurrentSubtitle.demuxDisabled))
           {
             // P5-12a: on a disc only the new stream is re-read, the picture and audio run on
             const bool demux = STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX;
@@ -12769,6 +12770,7 @@ void CVideoPlayer::SetEnableStream(CCurrentStream& current, bool isEnabled)
       m_SelectionStreams.Contains(current.type, current.source, current.demuxerId, current.id))
   {
     m_pDemuxer->EnableStream(current.demuxerId, current.id, isEnabled);
+    current.demuxDisabled = !isEnabled;
   }
 }
 
@@ -13273,6 +13275,7 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
     current.id = iStream;
     current.demuxerId = demuxerId;
     current.source = source;
+    current.demuxDisabled = false;
     current.hint = hint;
     current.stream = (void*)stream;
     current.lastdts = DVD_NOPTS_VALUE;
