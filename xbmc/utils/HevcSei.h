@@ -71,10 +71,12 @@ public:
   static bool ContainsHdr10Plus(
       const uint8_t* inData, const size_t inDataLen);
 
-  // Returns a vector of bytes:
+  // Returns a pair with:
+  //   1) a bool for whether or not the NALU SEI payload contains a HDR10+ SEI message.
+  //   2) a vector of bytes:
   //      When not empty: the new NALU containing all but the HDR10+ SEI message.
   //      Otherwise: the NALU contained only one HDR10+ SEI and can be discarded.
-  static std::vector<uint8_t> RemoveHdr10PlusFromSeiNalu(
+  static std::pair<bool, const std::vector<uint8_t>> RemoveHdr10PlusFromSeiNalu(
       const uint8_t* inData, const size_t inDataLen);
 
   // Parses and returns the HDR10+ dynamic metadata from a SEI message list, if present.

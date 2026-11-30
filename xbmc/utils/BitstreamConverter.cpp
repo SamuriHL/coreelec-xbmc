@@ -1923,7 +1923,7 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
             have_hdr10plus_meta = true;
             m_IsHdr10Plus = true;
 
-            finalPrefixSeiNalu = CHevcSei::RemoveHdr10PlusFromSeiNalu(buf, nal_size);
+            finalPrefixSeiNalu = CHevcSei::RemoveHdr10PlusFromSeiNalu(buf, nal_size).second;
             if (!finalPrefixSeiNalu.empty())
             {
               buf_to_write = finalPrefixSeiNalu.data();
@@ -1937,16 +1937,20 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
         }
         else if (m_removeHdr10Plus)
         {
-          finalPrefixSeiNalu = CHevcSei::RemoveHdr10PlusFromSeiNalu(buf, nal_size);
+          auto [containsHdr10Plus, nalu] = CHevcSei::RemoveHdr10PlusFromSeiNalu(buf, nal_size);
 
-          if (!finalPrefixSeiNalu.empty())
+          if (containsHdr10Plus)
           {
-            buf_to_write = finalPrefixSeiNalu.data();
-            final_nal_size = finalPrefixSeiNalu.size();
-          }
-          else
-          {
-            write_buf = false;
+            finalPrefixSeiNalu = std::move(nalu);
+            if (!finalPrefixSeiNalu.empty())
+            {
+              buf_to_write = finalPrefixSeiNalu.data();
+              final_nal_size = finalPrefixSeiNalu.size();
+            }
+            else
+            {
+              write_buf = false;
+            }
           }
         }
       }
