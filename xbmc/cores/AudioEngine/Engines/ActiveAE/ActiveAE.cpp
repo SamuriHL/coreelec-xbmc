@@ -667,6 +667,12 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
               m_extTimeout = 0ms;
             }
             return;
+          case CActiveAEControlProtocol::DISPLAYRESET:
+            // a sink that comes back with the display announces itself here (the HDMI sound
+            // card reports no ELD change), so retry at once; the top state replays the reset
+            m_extErrorRetries = 0;
+            m_extTimeout = 0ms;
+            break;
           case CActiveAEControlProtocol::RECONFIGURE:
             m_extErrorRetries = 0;
             m_extTimeout = 0ms;
