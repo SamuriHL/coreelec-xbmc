@@ -11738,29 +11738,7 @@ void CVideoPlayer::HandleMessages()
 #endif
           // a stream disabled in the demuxer is only enabled again by a reopen
           if (open && (!st.IsCurrent(m_CurrentSubtitle) || m_CurrentSubtitle.demuxDisabled))
-          {
-            // P5-12a: on a disc only the new stream is re-read, the picture and audio run on
-            const bool demux = STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX;
-            int64_t recuePos = -1;
-            const bool recue = demux && PrepareRecue(recuePos, StreamType::SUBTITLE);
-            CloseStream(m_CurrentSubtitle, false);
-            OpenStream(m_CurrentSubtitle, st.demuxerId, st.id, st.source);
-
-            // For embedded subtitles the demuxer is ahead of playback (AV buffers
-            // are full), so the subtitle packets for the current playback time have
-            // already been read and discarded. Seek back to the current time so they
-            // get re-read, mirroring what audio stream switching does.
-            if (demux && !(recue && StartRecue(recuePos, StreamType::SUBTITLE)))
-            {
-              CDVDMsgPlayerSeek::CMode mode;
-              mode.time = static_cast<double>(GetUpdatedTime());
-              mode.backward = true;
-              mode.accurate = true;
-              mode.trickplay = true;
-              mode.sync = true;
-              m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
-            }
-          }
+            ReopenSubtitleStream(st);
         }
       }
     }
@@ -11776,6 +11754,12 @@ void CVideoPlayer::HandleMessages()
           m_CurrentSubtitle.id == -1)
       {
         SetSubtitle(GetSubtitle());
+      }
+      // A stream disabled in the demuxer when it was hidden is only enabled again by a reopen,
+      // done right away so that a stream selection queued after this message still wins
+      else if (isVisible && m_CurrentSubtitle.demuxDisabled)
+      {
+        ReopenSubtitleStream(ss);
       }
 
       // SetEnableStream only if not visible, when visible OpenStream already implied that stream is enabled
@@ -12773,6 +12757,36 @@ void CVideoPlayer::SetEnableStream(CCurrentStream& current, bool isEnabled)
     // (e.g. ffmpeg) ignore the request and keep delivering, so there is nothing to reopen later.
     if (m_pDemuxer->EnableStream(current.demuxerId, current.id, isEnabled))
       current.demuxDisabled = !isEnabled;
+  }
+}
+
+void CVideoPlayer::ReopenSubtitleStream(const SelectionStream& stream)
+{
+  // A seek already queued re-reads the subtitle packets as well and must not be overridden
+  const bool demux = STREAM_SOURCE_MASK(stream.source) == STREAM_SOURCE_DEMUX;
+  const bool seekQueued = m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) > 0 ||
+                          m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) > 0;
+
+  // P5-12a: on a disc only the new stream is re-read, the picture and audio run on
+  int64_t recuePos = -1;
+  const bool recue = demux && !seekQueued && PrepareRecue(recuePos, StreamType::SUBTITLE);
+  CloseStream(m_CurrentSubtitle, false);
+  const bool opened = OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source);
+  // a prepared re-read is always started: it lets go of the gate if the open failed
+  const bool recued = recue && StartRecue(recuePos, StreamType::SUBTITLE);
+
+  // For embedded subtitles the demuxer is ahead of playback (AV buffers are full), so the
+  // subtitle packets for the current playback time have already been read and discarded. Seek
+  // back to the current time so they get re-read, mirroring what audio stream switching does.
+  if (opened && demux && !seekQueued && !recued)
+  {
+    CDVDMsgPlayerSeek::CMode mode;
+    mode.time = static_cast<double>(GetUpdatedTime());
+    mode.backward = true;
+    mode.accurate = true;
+    mode.trickplay = true;
+    mode.sync = true;
+    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
   }
 }
 
