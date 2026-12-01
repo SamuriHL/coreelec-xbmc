@@ -20,10 +20,12 @@
 
 // Phase 5 step 5.B1-2: the settings that link and DV writes and the video-side threads read,
 // mirrored outside CSettings.
-// A setting callback runs under that setting's lock, and from 5.B1-3 a callback may wait for a
-// W job; W reading the setting through CSettings would then wait for the callback. The mirror
+// A setting's callbacks run under its writer lock (and, for a dynamic options update, its value
+// lock), and from 5.B1-3 a callback may wait for a W job; W reading such a setting through
+// CSettings could then wait for the callback. The mirror
 // takes each change in OnSettingChanging, which Kodi calls again with the old value when a
-// change is refused, so it never keeps a value that did not stick.
+// change is refused. The revert pass stops at a handler that refuses it too; no mirrored
+// setting has a refusing handler, so the mirror never keeps a value that did not stick.
 // special://profile/settingsmirror_check compares every read with CSettings and logs a DIFF.
 // 5H-G1 Q-C (user 2026-11-26 "move to lock free settings mirror"): reads take no lock. The ID
 // table is fixed at construction; each value is an atomic (a string an atomic shared_ptr), so a

@@ -111,8 +111,9 @@ public:
                                         std::string& identification,
                                         bool& isReference);
 
-  //! test (vconfigure_mainstall settinglock, 5H-G2): the exclusive lock a SetValue holds across
-  //! its OnSettingChanging/OnSettingChanged callbacks
+  //! test (vconfigure_mainstall settinglock, 5H-G2): the lock a SetValue holds across its
+  //! callbacks (m_writeSection), and the value lock it holds while storing (m_critical)
+  CCriticalSection& TestWriteSection() const { return m_writeSection; }
   CSharedSection& TestExclusiveSection() const { return m_critical; }
 
 protected:

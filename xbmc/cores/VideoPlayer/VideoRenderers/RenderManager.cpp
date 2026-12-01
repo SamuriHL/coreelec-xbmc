@@ -2097,8 +2097,9 @@ void CRenderManager::TestStall(const char* event, bool immediate)
   }
   if (stall.form == "settinglock")
   {
-    // try_lock: a setting busy in another thread's SetValue is skipped, never waited on (that
-    // thread's callbacks may wait for main)
+    // try_lock, in SetValue's order (writer, then value): a setting busy in another thread's
+    // SetValue is skipped, never waited on (that thread's callbacks may wait for main)
+    std::vector<std::unique_lock<CCriticalSection>> heldWrite;
     std::vector<std::unique_lock<CSharedSection>> held;
     int busy = 0;
     const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
@@ -2107,12 +2108,22 @@ void CRenderManager::TestStall(const char* event, bool immediate)
         for (const auto& group : category->GetGroups())
           for (const auto& setting : group->GetSettings())
           {
+            std::unique_lock<CCriticalSection> write(setting->TestWriteSection(),
+                                                     std::try_to_lock);
+            if (!write.owns_lock())
+            {
+              ++busy;
+              continue;
+            }
             std::unique_lock<CSharedSection> lock(setting->TestExclusiveSection(),
                                                   std::try_to_lock);
-            if (lock.owns_lock())
-              held.push_back(std::move(lock));
-            else
+            if (!lock.owns_lock())
+            {
               ++busy;
+              continue;
+            }
+            heldWrite.push_back(std::move(write));
+            held.push_back(std::move(lock));
           }
     CLog::Log(LOGWARNING, "VCONFIGURE test stall settinglock: {} setting locks held, {} busy",
               held.size(), busy);
