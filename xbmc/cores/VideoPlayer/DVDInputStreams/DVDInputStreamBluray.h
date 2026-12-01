@@ -816,15 +816,18 @@ protected:
    * inside a locked callback). */
   mutable CCriticalSection m_overlayLock;
   SPlane m_planes[3];
-  enum EHoldState {
+  enum EHoldState
+  {
     HOLD_NONE = 0,
     HOLD_HELD,
     HOLD_DATA,
     HOLD_STILL,
     HOLD_ERROR,
-    HOLD_EXIT
   } m_hold = HOLD_NONE;
   bool m_holdIsBoundary = false; //!< HOLD_HELD is at a stream change, not a still
+  //! Set by Abort() from the thread closing the player. Kept apart from m_hold, which playback
+  //! events overwrite
+  std::atomic<bool> m_aborted{false};
   //! Units libbluray has failed to read since it last returned data (also counted from main,
   //! through UserInput)
   std::atomic<unsigned int> m_readErrors{0};

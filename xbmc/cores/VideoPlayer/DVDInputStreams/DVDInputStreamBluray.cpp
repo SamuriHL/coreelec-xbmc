@@ -111,7 +111,7 @@ CDVDInputStreamBluray::~CDVDInputStreamBluray()
 
 void CDVDInputStreamBluray::Abort()
 {
-  m_hold = HOLD_EXIT;
+  m_aborted = true;
 }
 
 bool CDVDInputStreamBluray::IsEOF()
@@ -1720,7 +1720,7 @@ void CDVDInputStreamBluray::PollEvents()
   if (!m_bd || !m_navmode || !m_bdjTiming || !IsBdjTitle())
     return;
   // a held, still or dead stream belongs to the normal read path
-  if (m_hold != HOLD_NONE && m_hold != HOLD_DATA)
+  if (m_aborted || (m_hold != HOLD_NONE && m_hold != HOLD_DATA))
     return;
   for (int i = 0; i < 64; ++i)
   {
@@ -1937,7 +1937,7 @@ void CDVDInputStreamBluray::LeaveBdjEnd()
 // playlist raises is held as on any read. 0 is EOF to the demuxer.
 int CDVDInputStreamBluray::ReadAtBdjEnd(uint8_t* buf, int buf_size)
 {
-  if (m_hold == HOLD_ERROR || m_hold == HOLD_EXIT || HasGivenUpReading())
+  if (m_hold == HOLD_ERROR || m_aborted || HasGivenUpReading())
   {
     LeaveBdjEnd();
     return -1;
@@ -2036,7 +2036,7 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
       if (m_hold == HOLD_HELD)
          return 0;
 
-      if (m_hold == HOLD_ERROR || m_hold == HOLD_EXIT || HasGivenUpReading())
+      if (m_hold == HOLD_ERROR || m_aborted || HasGivenUpReading())
         return -1;
 
       const uint64_t readStart = bd_tell(m_bd);
@@ -2111,24 +2111,29 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
   }
   else
   {
-    if (HasGivenUpReading())
-      return -1;
-    const uint64_t readStart = bd_tell(m_bd);
-    BeginDataRead(readStart);
-    result = bd_read(m_bd, buf, buf_size);
-    EndDataRead(readStart, result);
-    if (result > 0)
-      m_readErrors = 0;
-    while (bd_get_event(m_bd, &m_event))
+    unsigned int readErrors{0};
+    do
     {
-      // Direct playlist playback never holds; a seamless playitem seam still
-      // needs the player's seamless transition (seam-step, FEL segment reset).
-      if (m_event.event == BD_EVENT_PLAYITEM && !ArmSeamlessGlide())
-        m_seamlessHold = false;
-      ProcessEvent();
-    }
-    if (HasGivenUpReading())
-      return -1;
+      if (m_aborted || HasGivenUpReading())
+        return -1;
+      readErrors = m_readErrors;
+      const uint64_t readStart = bd_tell(m_bd);
+      BeginDataRead(readStart);
+      result = bd_read(m_bd, buf, buf_size);
+      EndDataRead(readStart, result);
+      if (result > 0)
+        m_readErrors = 0;
+      while (bd_get_event(m_bd, &m_event))
+      {
+        // Direct playlist playback never holds; a seamless playitem seam still
+        // needs the player's seamless transition (seam-step, FEL segment reset).
+        if (m_event.event == BD_EVENT_PLAYITEM && !ArmSeamlessGlide())
+          m_seamlessHold = false;
+        ProcessEvent();
+      }
+      // A unit libbluray skips as broken is reported and read as nothing, which the demuxer would
+      // take for the end of the title
+    } while (result == 0 && m_readErrors > readErrors);
   }
   return result;
 }
@@ -2879,6 +2884,8 @@ bool CDVDInputStreamBluray::CanRecueFrom(int64_t pos)
   // runs none, though m_title can still describe the disc's BD-J title
   else if (m_navmode && IsBdjTitle())
     why = "BD-J title";
+  else if (m_aborted)
+    why = "aborted";
   else if (m_hold != HOLD_NONE)
     why = "read held";
   else if (m_seamlessHold || m_seamlessCarry || m_pendingSeamlessTransition)
@@ -3234,7 +3241,7 @@ bool CDVDInputStreamBluray::GetDiscVideoFrameRate(int pid,
 
 CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
 {
-  if (!m_navmode || m_hold == HOLD_EXIT || m_hold == HOLD_ERROR || HasGivenUpReading())
+  if (!m_navmode || m_aborted || m_hold == HOLD_ERROR || HasGivenUpReading())
     return NEXTSTREAM_NONE;
 
   // at a BD-J playlist's end with nothing held yet: the stream stays, the
@@ -3274,7 +3281,7 @@ CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
 int CDVDInputStreamBluray::GetBdjWaitState(bool drain)
 {
 #if defined(BD_HAVE_BDJ_WAITING_FOR_PLAYBACK)
-  if (m_bd == nullptr || !m_navmode || m_hold == HOLD_EXIT || m_hold == HOLD_ERROR)
+  if (m_bd == nullptr || !m_navmode || m_aborted || m_hold == HOLD_ERROR)
     return 0;
 
   // BD-J starts playlists (and changes titles) on its own threads; the events
