@@ -103,8 +103,19 @@ bool aml_presentation_validated()
   // test hook: a validated box runs as an unvalidated SoC does
   static const bool unvalidated =
       XFILE::CFile::Exists("special://profile/presentation_unvalidated");
+  // the experimental setting's opt-in on another SoC, to collect test logs for adding it
+  static const bool optIn = []
+  {
+    const int id = aml_get_cpufamily_id();
+    if (id == AML_S6 || id == AML_G12B ||
+        !XFILE::CFile::Exists("special://profile/presentation_validated"))
+      return false;
+    CLog::Log(LOGWARNING, "real_player presentation on {} by the experimental setting",
+              aml_get_cpufamily_name(id));
+    return true;
+  }();
   const int id = aml_get_cpufamily_id();
-  return !unvalidated && (id == AML_S6 || id == AML_G12B);
+  return !unvalidated && (id == AML_S6 || id == AML_G12B || optIn);
 }
 
 static std::atomic<bool> s_knobForceProcess{false};
@@ -3291,7 +3302,8 @@ void aml_transaction_latch()
         for (const char* f : {"startgate_off", "heldstart_off", "scheduled_start_off",
                               "streamsplit_video_off", "disctime_off", "geometrytick_off",
                               "geometrytick_on", "vconfigure_skip", "geometrytick_skip",
-                              "outputdrive_skip", "wireprobe_off", "presentation_unvalidated"})
+                              "outputdrive_skip", "wireprobe_off", "presentation_unvalidated",
+                              "presentation_validated"})
           files += StringUtils::Format("{}{} {}", files.empty() ? "" : ", ", f,
                                        XFILE::CFile::Exists(std::string("special://profile/") + f)
                                            ? "present"

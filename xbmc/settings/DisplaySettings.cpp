@@ -11,6 +11,8 @@
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/VideoRenderers/ColorManager.h"
 #include "dialogs/GUIDialogFileBrowser.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "filesystem/File.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/StereoscopicsManager.h"
 #include "messaging/ApplicationMessenger.h"
@@ -571,6 +573,22 @@ void CDisplaySettings::OnSettingChanged(const std::shared_ptr<const CSetting>& s
   else if (settingId == CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING)
     DISPLAYSTATE::PublishNativeGui(
         std::static_pointer_cast<const CSettingBool>(setting)->GetValue());
+  else if (settingId == CSettings::SETTING_COREELEC_AMLOGIC_PRESENTATION_EXPERIMENTAL)
+  {
+    // read at the next start, before the settings are (aml_presentation_validated)
+    const std::string flag{"special://profile/presentation_validated"};
+    if (std::static_pointer_cast<const CSettingBool>(setting)->GetValue())
+    {
+      XFILE::CFile file;
+      if (file.OpenForWrite(flag, true))
+        file.Close();
+    }
+    else
+      XFILE::CFile::Delete(flag);
+    auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(36452),
+                                          strings.Get(36454));
+  }
 #endif
 }
 
