@@ -27,6 +27,7 @@
 #include "threads/Thread.h"
 #include "utils/LanguageTag.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -34,6 +35,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <map>
 #include <utility>
@@ -799,6 +801,64 @@ protected:
   bool RecueGateDrops(const DemuxPacket* packet);
   void NoteDelivered(const DemuxPacket* packet);
   void ClearRecue();
+
+  // A subtitle switch on a Matroska file seeks the demuxer alone back to the
+  // clock: what the audio, video and EL streams were already given is dropped
+  // by file position until each stream passes the last packet it was given
+  struct SReplayStream
+  {
+    int64_t demuxerId = -1;
+    int id = -1;
+    // the last packet given: its file position (inherited when it has none),
+    // its ordinal since that position, its size and the CRC32 of its first 64 bytes
+    int64_t lastPos = -1;
+    int lastOrd = 0;
+    int lastSize = 0;
+    uint32_t lastCrc = 0;
+    // the replay's position in this stream, by the same rule
+    int64_t readPos = -1;
+    int readOrd = 0;
+    bool seenValidPos = false;
+    bool matched = false; // the replay read the last packet given
+    bool replaying = false;
+    bool seen = false;
+    unsigned int dropped = 0;
+    struct TraceEntry
+    {
+      int64_t pos;
+      int ord;
+      double pts;
+      int size;
+      uint32_t crc;
+    };
+    std::array<TraceEntry, 8> trace{};
+    unsigned int traced = 0;
+    int traceAfter = 0;
+  };
+  struct SReplay
+  {
+    bool active = false;
+    bool aborting = false; // drops the tracked streams until the abort's flush
+    bool faultFlush = false;
+    std::chrono::steady_clock::time_point since;
+    uint32_t flushGenAtStart = 0;
+    SReplayStream audio;
+    SReplayStream video;
+    SReplayStream el;
+  };
+  SReplay m_replay;
+  bool m_subrereadOff = false;
+  bool m_subrereadTrace = false;
+  bool m_subrereadFaultLand = false;
+  bool m_subrereadFaultFlush = false;
+  bool RereadSubtitleData();
+  bool IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet);
+  void NoteReplayMark(SReplayStream& replay, const DemuxPacket* packet);
+  void CancelReplay(std::string_view why);
+  void AbortReplay(std::string_view why);
+  void PostAbortSeek();
+  void EndReplayForStreams(std::string_view why);
+  void PostResyncSeek();
 
   CDVDMessageQueue m_messenger;
   std::unique_ptr<CJobQueue> m_outboundEvents;

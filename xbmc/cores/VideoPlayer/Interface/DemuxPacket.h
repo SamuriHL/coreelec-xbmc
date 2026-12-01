@@ -59,6 +59,9 @@ extern "C"
     //! @brief The generation of streamPos's domain (the input stream's: Blu-ray
     //! title bytes restart with every playlist).
     uint32_t streamGen{0};
+    //! @brief The packet's byte position in the file as the demuxer reports it
+    //! (-1: unknown, as for a parsed frame after the first in a block).
+    int64_t filePos{-1};
     //! @brief The stream's own dts in its 90 kHz time base, as read (INT64_MIN:
     //! none, or another time base).
     int64_t rawDts{INT64_MIN};

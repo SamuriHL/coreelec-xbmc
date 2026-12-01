@@ -119,6 +119,9 @@ public:
   int GetPreferredVideoStream() const override { return m_dv_preferred_video_stream; }
 
   bool IsStreaming() const override;
+  bool IsMatroska() const { return m_bMatroska; }
+  //! Counts the flushes, which reset the parsers
+  uint32_t GetFlushGen() const { return m_flushGen; }
 
   bool Aborted();
 
@@ -216,6 +219,7 @@ protected:
 
   double   m_currentPts; // used for stream length estimation
   bool     m_bMatroska;
+  uint32_t m_flushGen{0};
   bool     m_bAVI;
   bool     m_bSup;
   CDemuxStreamSSIF* m_pSSIF;

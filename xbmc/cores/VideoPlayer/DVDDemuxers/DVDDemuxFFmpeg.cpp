@@ -960,6 +960,7 @@ void CDVDDemuxFFmpeg::Flush()
   }
 
   m_currentPts = DVD_NOPTS_VALUE;
+  m_flushGen++;
   // the parsers' held frames die with avformat_flush
   m_corruptPes.clear();
 
@@ -1517,6 +1518,7 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
           // store internal id until we know the continuous id presented to player
           // the stream might not have been created yet
           pPacket->iStreamId = m_pkt.pkt.stream_index;
+          pPacket->filePos = m_pkt.pkt.pos;
           int64_t streamPos;
           uint32_t streamGen;
           if (TitleBytePos(m_pkt.pkt.pos, streamPos, streamGen))

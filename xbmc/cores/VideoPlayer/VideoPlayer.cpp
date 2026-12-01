@@ -57,6 +57,7 @@
 #include "settings/SettingsComponent.h"
 #include "threads/SingleLock.h"
 #include "utils/AMLUtils.h"
+#include "utils/Crc32.h"
 #include "utils/FontUtils.h"
 #include "utils/MathUtils.h"
 #include "utils/PresentationTimeline.h"
@@ -1216,6 +1217,12 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   m_earlyGlide = m_seamByPos && !XFILE::CFile::Exists("special://profile/earlyglide_off");
   // design 15.34: an audio track switch re-cues the audio alone (A/B flag)
   m_recueEnabled = m_seamByPos && !XFILE::CFile::Exists("special://profile/recue_off");
+  // a subtitle switch on a Matroska file re-reads with the demuxer alone (A/B
+  // flag); the trace and the two fault hooks are for its gate
+  m_subrereadOff = XFILE::CFile::Exists("special://profile/subreread_off");
+  m_subrereadTrace = XFILE::CFile::Exists("special://profile/subreread_trace");
+  m_subrereadFaultLand = XFILE::CFile::Exists("special://profile/subreread_fault_land");
+  m_subrereadFaultFlush = XFILE::CFile::Exists("special://profile/subreread_fault_flush");
   // design 5 (4b): the audio output is held for the session; the debug flag
   // turns it off for A/B runs
   if (XFILE::CFile::Exists("special://profile/audiohold_off"))
@@ -2090,6 +2097,10 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
     // stream changed, update and open defaults
     if (packet->iStreamId == DMX_SPECIALID_STREAMCHANGE)
     {
+      EndReplayForStreams("stream change");
+      m_replay.audio = {};
+      m_replay.video = {};
+      m_replay.el = {};
       m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_DEMUX);
       m_SelectionStreams.Update(m_pInputStream, m_pDemuxer.get());
       m_pDemuxer->GetPrograms(m_programs);
@@ -8631,9 +8642,12 @@ void CVideoPlayer::Process()
       return (!m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0) ||
              (!m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0);
     };
-    // if the queues are full, read only the subtitle file
-    const bool audioFull = !m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0;
-    const bool videoFull = !m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0;
+    // if the queues are full, read only the subtitle file, unless the full queue
+    // belongs to a stream that replays: its replayed packets never reach it
+    const bool audioFull =
+        !m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0 && !m_replay.audio.replaying;
+    const bool videoFull =
+        !m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0 && !m_replay.video.replaying;
     m_txReadOnBypassed = audioFull && !videoFull && TxReadOnBypass();
     if ((audioFull || videoFull) && !m_txReadOnBypassed)
     {
@@ -8875,6 +8889,13 @@ void CVideoPlayer::Process()
       break;
     }
 
+    // Drop the packets the demuxer replays after a subtitle stream change
+    if (IsReplayedPacket(pStream, pPacket))
+    {
+      CDVDDemuxUtils::FreeDemuxPacket(pPacket);
+      continue;
+    }
+
     // see if we can find something better to play
     CheckBetterStream(m_CurrentAudio,    pStream);
     // a DV enhancement-layer packet must never promote the EL substream to
@@ -9017,6 +9038,7 @@ void CVideoPlayer::ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket)
       }
       return;
     }
+    NoteReplayMark(m_replay.el, pPacket);
     m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, false));
   }
   else
@@ -9039,6 +9061,7 @@ void CVideoPlayer::SendPendingElPackets(const DemuxPacket* firstBl)
     if (blTime != DVD_NOPTS_VALUE && elTime != DVD_NOPTS_VALUE &&
         elTime >= blTime - DVD_MSEC_TO_TIME(100) && elTime <= blTime + DVD_MSEC_TO_TIME(2000))
     {
+      NoteReplayMark(m_replay.el, el);
       m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(el, false));
       ++sent;
     }
@@ -9134,6 +9157,7 @@ void CVideoPlayer::ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket)
   // time after the continuity corrections (a seam, a gap, a resync), the dts when it has no pts
   if (m_starveResumeArmed && m_starveAudioNext == DVD_NOPTS_VALUE && !drop)
     m_starveAudioNext = pPacket->pts != DVD_NOPTS_VALUE ? pPacket->pts : pPacket->dts;
+  NoteReplayMark(m_replay.audio, pPacket);
   m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
 
   if (!drop)
@@ -9190,6 +9214,7 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
     pPacket->iSize, pPacket->dts/1000000, pPacket->pts/1000000, pPacket->duration/1000.0,
     m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
 #endif
+  NoteReplayMark(m_replay.video, pPacket);
   m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
 
   if (!drop)
@@ -11518,6 +11543,12 @@ void CVideoPlayer::HandleMessages()
 
       if (!m_State.canseek)
       {
+        // an aborted subtitle re-read still has to end its drop
+        if (m_replay.aborting)
+        {
+          m_txFlushCaller = "subtitle re-read abort";
+          FlushBuffers(DVD_NOPTS_VALUE, true, true);
+        }
         m_processInfo->SetStateSeeking(false);
         continue;
       }
@@ -12929,18 +12960,328 @@ void CVideoPlayer::ReopenSubtitleStream(const SelectionStream& stream)
   const bool recued = recue && StartRecue(recuePos, StreamType::SUBTITLE);
 
   // For embedded subtitles the demuxer is ahead of playback (AV buffers are full), so the
-  // subtitle packets for the current playback time have already been read and discarded. Seek
-  // back to the current time so they get re-read, mirroring what audio stream switching does.
-  if (opened && demux && !seekQueued && !recued)
+  // subtitle packets for the current playback time have already been read and discarded. Read
+  // them again, without interrupting playback if possible, otherwise seek back to the current
+  // time like audio stream switching does.
+  if (opened && demux && !seekQueued && !recued && !RereadSubtitleData())
+    PostResyncSeek();
+}
+
+void CVideoPlayer::PostResyncSeek()
+{
+  CDVDMsgPlayerSeek::CMode mode;
+  mode.time = static_cast<double>(GetUpdatedTime());
+  mode.backward = true;
+  mode.accurate = true;
+  mode.trickplay = true;
+  mode.sync = true;
+  m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+}
+
+bool CVideoPlayer::RereadSubtitleData()
+{
+  // The stream players keep their data; Process() drops what the demuxer replays for them.
+  // Replayed packets are told by Matroska block position, which re-parses the same.
+  auto* demuxer = dynamic_cast<CDVDDemuxFFmpeg*>(m_pDemuxer.get());
+  const double clock = GetCaughtUpClock();
+  const auto behind = [clock](const CCurrentStream& current)
+  { return current.id >= 0 && (current.dts == DVD_NOPTS_VALUE || current.dts < clock); };
+  const auto noMark = [](const CCurrentStream& current, const SReplayStream& replay)
   {
-    CDVDMsgPlayerSeek::CMode mode;
-    mode.time = static_cast<double>(GetUpdatedTime());
-    mode.backward = true;
-    mode.accurate = true;
-    mode.trickplay = true;
-    mode.sync = true;
-    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+    return current.id >= 0 &&
+           (replay.lastPos < 0 || replay.id != current.id || replay.demuxerId != current.demuxerId);
+  };
+  const bool tempo =
+      m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
+      m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL);
+  const char* refused =
+      m_subrereadOff                                       ? "off"
+      : m_replay.active || m_replay.aborting               ? "re-read running"
+      : !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE) ? "not file"
+      : !demuxer || !demuxer->IsMatroska()                 ? "not matroska"
+      : tempo                                              ? "tempo"
+      : m_playSpeed != DVD_PLAYSPEED_NORMAL                ? "speed"
+      : m_caching != CACHESTATE_DONE                       ? "caching"
+      : TxOpen() || m_startHeld                            ? "transaction"
+      : m_displayLost || m_lossState.load() != LossState::NONE || m_txFreezeReal.load()
+          ? "display lost"
+      : m_starveResumeArmed || m_heldStallResume ? "starve"
+      : m_CurrentVideo.id >= 0 && m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC
+          ? "video not in sync"
+      : m_CurrentAudio.id >= 0 && m_CurrentAudio.syncState != IDVDStreamPlayer::SYNC_INSYNC
+          ? "audio not in sync"
+      : !m_CurrentVideo.inited  ? "not inited"
+      : m_pInputStream->IsEOF() ? "eof"
+      : m_offset_pts != 0.0     ? "offset"
+      : noMark(m_CurrentAudio, m_replay.audio) || noMark(m_CurrentVideo, m_replay.video) ||
+              (m_replay.el.id >= 0 && m_replay.el.lastPos < 0)
+          ? "no mark"
+      : behind(m_CurrentAudio) || behind(m_CurrentVideo) ? "behind clock"
+      : m_CurrentTeletext.id >= 0 || m_CurrentRadioRDS.id >= 0 || m_CurrentAudioID3.id >= 0
+          ? "other streams"
+          : nullptr;
+  if (refused)
+  {
+    CLog::Log(LOGINFO, "VideoPlayer: subtitle switch not re-read: {}", refused);
+    return false;
   }
+
+  // The playback time has EDL cuts removed, the demuxer time hasn't
+  std::chrono::milliseconds time{
+      m_Edl.GetTimeAfterRestoringCuts(std::chrono::milliseconds{GetUpdatedTime()})};
+  if (m_subrereadFaultLand)
+  {
+    time += 30s;
+    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG subtitle re-read lands 30 s late");
+  }
+  if (!m_pDemuxer->SeekTime(static_cast<double>(time.count()), true))
+  {
+    CLog::Log(LOGINFO, "VideoPlayer: subtitle switch not re-read: demuxer seek failed");
+    return false;
+  }
+
+  m_replay.active = true;
+  m_replay.since = std::chrono::steady_clock::now();
+  m_replay.flushGenAtStart = demuxer->GetFlushGen();
+  m_replay.faultFlush = m_subrereadFaultFlush;
+  int streams = 0;
+  for (SReplayStream* replay : {&m_replay.audio, &m_replay.video, &m_replay.el})
+  {
+    if (replay->id < 0)
+      continue;
+    replay->replaying = true;
+    replay->readPos = -1;
+    replay->readOrd = 0;
+    replay->seenValidPos = false;
+    replay->matched = false;
+    replay->seen = false;
+    replay->dropped = 0;
+    replay->traceAfter = 0;
+    streams++;
+    if (!m_subrereadTrace)
+      continue;
+    const unsigned int count = std::min<unsigned int>(replay->traced, replay->trace.size());
+    for (unsigned int i = replay->traced - count; i < replay->traced; i++)
+    {
+      const SReplayStream::TraceEntry& e = replay->trace[i % replay->trace.size()];
+      CLog::Log(LOGINFO,
+                "VideoPlayer: subtitle re-read trace stream {} before: {} {} {:.3f} {} {:08x}",
+                replay->id, e.pos, e.ord, e.pts / DVD_TIME_BASE, e.size, e.crc);
+    }
+  }
+  CLog::Log(LOGINFO,
+            "VideoPlayer: subtitle switch re-read from demuxer time {} (clock {:.3f}), {} streams "
+            "replaying",
+            time.count(), clock / DVD_TIME_BASE, streams);
+  return true;
+}
+
+namespace
+{
+uint32_t HeadCrc(const DemuxPacket* packet)
+{
+  Crc32 crc;
+  if (packet->pData && packet->iSize > 0)
+    crc.Compute(reinterpret_cast<const char*>(packet->pData),
+                static_cast<size_t>(std::min(packet->iSize, 64)));
+  return crc;
+}
+} // namespace
+
+void CVideoPlayer::NoteReplayMark(SReplayStream& replay, const DemuxPacket* packet)
+{
+  if (replay.id != packet->iStreamId || replay.demuxerId != packet->demuxerId)
+  {
+    replay = {};
+    replay.id = packet->iStreamId;
+    replay.demuxerId = packet->demuxerId;
+  }
+  // laces of a block share its position, later parsed frames have none
+  if (packet->filePos >= 0 && packet->filePos != replay.lastPos)
+  {
+    replay.lastPos = packet->filePos;
+    replay.lastOrd = 0;
+  }
+  else
+    replay.lastOrd++;
+  replay.lastSize = packet->iSize;
+  replay.lastCrc = HeadCrc(packet);
+
+  if (!m_subrereadTrace)
+    return;
+  replay.trace[replay.traced++ % replay.trace.size()] = {
+      replay.lastPos, replay.lastOrd, packet->pts, replay.lastSize, replay.lastCrc};
+  if (replay.traceAfter > 0)
+  {
+    replay.traceAfter--;
+    CLog::Log(LOGINFO,
+              "VideoPlayer: subtitle re-read trace stream {} after: {} {} {:.3f} {} {:08x}",
+              replay.id, replay.lastPos, replay.lastOrd, packet->pts / DVD_TIME_BASE,
+              replay.lastSize, replay.lastCrc);
+  }
+}
+
+bool CVideoPlayer::IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet)
+{
+  if (!m_replay.active && !m_replay.aborting)
+    return false;
+
+  // as ProcessPacket hands the packet on
+  SReplayStream* replay = nullptr;
+  if (CheckIsCurrent(m_CurrentAudio, stream, packet))
+    replay = &m_replay.audio;
+  else if (CheckIsCurrent(m_CurrentVideo, stream, packet))
+    replay = &m_replay.video;
+  else if (packet->isELPackage && packet->iStreamId == m_replay.el.id &&
+           packet->demuxerId == m_replay.el.demuxerId)
+    replay = &m_replay.el;
+
+  if (m_replay.aborting)
+  {
+    // the abort's seek may have been superseded by one that ended without a flush
+    PostAbortSeek();
+    return replay != nullptr;
+  }
+
+  const auto* demuxer = dynamic_cast<const CDVDDemuxFFmpeg*>(m_pDemuxer.get());
+  if (!demuxer || demuxer->GetFlushGen() != m_replay.flushGenAtStart)
+  {
+    AbortReplay("demuxer flushed");
+    return replay != nullptr;
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  if (now - m_replay.since > 10s)
+  {
+    for (SReplayStream* r : {&m_replay.audio, &m_replay.video, &m_replay.el})
+    {
+      // a packet of a stream that had none has not ended after all
+      if (r->replaying && (r->seen || r == replay))
+      {
+        AbortReplay(fmt::format("stream {} still replaying after 10 s", r->id));
+        return replay != nullptr;
+      }
+    }
+    // a stream with no packet since the start has ended
+    for (SReplayStream* r : {&m_replay.audio, &m_replay.video, &m_replay.el})
+    {
+      if (r->replaying)
+        CLog::Log(LOGINFO,
+                  "VideoPlayer: subtitle re-read: stream {} leaves the re-read with no "
+                  "packet in 10 s",
+                  r->id);
+      r->replaying = false;
+    }
+    m_replay.active = false;
+    return false;
+  }
+
+  if (!replay || !replay->replaying)
+    return false;
+
+  replay->seen = true;
+  if (packet->filePos >= 0 && packet->filePos != replay->readPos)
+  {
+    replay->readPos = packet->filePos;
+    replay->readOrd = 0;
+  }
+  else
+    replay->readOrd++;
+
+  // the seek has to land at or before the last packet given
+  if (packet->filePos >= 0 && !replay->seenValidPos)
+  {
+    replay->seenValidPos = true;
+    if (packet->filePos > replay->lastPos)
+    {
+      AbortReplay(fmt::format("stream {} landed at byte {}, past byte {}", replay->id,
+                              packet->filePos, replay->lastPos));
+      return true;
+    }
+  }
+
+  const auto key = std::make_pair(replay->readPos, replay->readOrd);
+  const auto mark = std::make_pair(replay->lastPos, replay->lastOrd);
+  if (key > mark)
+  {
+    if (!replay->matched)
+    {
+      AbortReplay(fmt::format("stream {} passed byte {}.{} without reading it", replay->id,
+                              replay->lastPos, replay->lastOrd));
+      return true;
+    }
+    replay->replaying = false;
+    replay->traceAfter = m_subrereadTrace ? 8 : 0;
+    CLog::Log(LOGINFO,
+              "VideoPlayer: subtitle re-read: stream {} leaves the re-read at byte {} after {} "
+              "dropped in {} ms",
+              replay->id, replay->readPos, replay->dropped,
+              std::chrono::duration_cast<std::chrono::milliseconds>(now - m_replay.since).count());
+    m_replay.active = m_replay.audio.replaying || m_replay.video.replaying || m_replay.el.replaying;
+    return false;
+  }
+
+  if (key == mark)
+  {
+    const uint32_t crc = HeadCrc(packet);
+    if (packet->iSize != replay->lastSize || crc != replay->lastCrc)
+    {
+      AbortReplay(fmt::format("stream {} read byte {}.{} as size {} crc {:08x}, given as size {} "
+                              "crc {:08x}",
+                              replay->id, replay->lastPos, replay->lastOrd, packet->iSize, crc,
+                              replay->lastSize, replay->lastCrc));
+      return true;
+    }
+    replay->matched = true;
+    if (m_subrereadTrace)
+      CLog::Log(LOGINFO, "VideoPlayer: subtitle re-read trace stream {} mark: {} {} {} {:08x}",
+                replay->id, replay->lastPos, replay->lastOrd, replay->lastSize, replay->lastCrc);
+  }
+  replay->dropped++;
+
+  if (std::exchange(m_replay.faultFlush, false))
+  {
+    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG subtitle re-read flushes the demuxer");
+    m_pDemuxer->Flush();
+  }
+  return true;
+}
+
+void CVideoPlayer::CancelReplay(std::string_view why)
+{
+  if (!m_replay.active)
+    return;
+  CLog::Log(LOGINFO, "VideoPlayer: subtitle re-read cancelled: {}", why);
+  m_replay.active = false;
+  for (SReplayStream* replay : {&m_replay.audio, &m_replay.video, &m_replay.el})
+    replay->replaying = false;
+}
+
+void CVideoPlayer::AbortReplay(std::string_view why)
+{
+  CLog::Log(LOGINFO, "VideoPlayer: subtitle re-read aborted: {}", why);
+  m_replay.active = false;
+  for (SReplayStream* replay : {&m_replay.audio, &m_replay.video, &m_replay.el})
+    replay->replaying = false;
+  m_replay.aborting = true;
+  PostAbortSeek();
+}
+
+void CVideoPlayer::PostAbortSeek()
+{
+  // a seek already queued flushes as well and must not be reverted
+  if (m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
+      m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
+    PostResyncSeek();
+}
+
+void CVideoPlayer::EndReplayForStreams(std::string_view why)
+{
+  // a stream change may keep the queues: only a stop needs no seek
+  if (m_replay.active && !m_bAbortRequest)
+    AbortReplay(why);
+  else
+    CancelReplay(why);
 }
 
 void CVideoPlayer::SetSubtitleVisibleInternal(bool bVisible)
@@ -13116,6 +13457,14 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
   // CloseFile() is waiting for this thread
   if (m_bStop)
     return false;
+
+  if (current.type == StreamType::AUDIO || current.type == StreamType::VIDEO)
+  {
+    EndReplayForStreams("stream opened");
+    (current.type == StreamType::AUDIO ? m_replay.audio : m_replay.video) = {};
+    if (current.type == StreamType::VIDEO)
+      m_replay.el = {};
+  }
 
   CLog::Log(LOGINFO, "Opening stream: {} source: {}", iStream, source);
 
@@ -13909,6 +14258,14 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   if (current.id < 0)
     return false;
 
+  if (current.type == StreamType::AUDIO || current.type == StreamType::VIDEO)
+  {
+    EndReplayForStreams("stream closed");
+    (current.type == StreamType::AUDIO ? m_replay.audio : m_replay.video) = {};
+    if (current.type == StreamType::VIDEO)
+      m_replay.el = {};
+  }
+
   CLog::Log(LOGINFO, "Closing stream player {}", current.player);
   // 5.E2-6 (r1 M6, r2 L3): a stop or next file opens the picture gate before V's drain
   if (current.type == StreamType::VIDEO && m_renderManager.OpenTxPictureGate("close"))
@@ -14050,6 +14407,9 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
 {
   m_starveResumeArmed = false;
   m_heldStallResume = false;
+  // nothing given before the flush is left in the queues
+  CancelReplay(fmt::format("flush ({})", m_txFlushCaller ? m_txFlushCaller : "flush"));
+  m_replay = {};
   // 5.E2-9a (D2): a flush inside a P-decided open re-PRIMEs it (same T); the others end it
   // (E2-8a D5)
   if (TxOpen())
