@@ -759,9 +759,14 @@ bool CAMLDRMUtils::aml_set_drmDevice_mode(const RESOLUTION_INFO &res, std::strin
   bool ret = false;
   m_modeHeld = false;
   m_setNotConnected = false;
+  m_setRejected = false;
   const bool _hotplug_mode_switch = hotplug_mode_switch && m_connector && m_connector->count_modes > 1;
   const bool _force_mode_switch = force_mode_switch || _hotplug_mode_switch;
 
+  const int oldWidth = m_width;
+  const int oldHeight = m_height;
+  const int oldScreenWidth = m_ScreenWidth;
+  const int oldScreenHeight = m_ScreenHeight;
   m_width = res.iWidth;
   m_height = res.iHeight;
   m_ScreenWidth = res.iScreenWidth;
@@ -878,7 +883,17 @@ bool CAMLDRMUtils::aml_set_drmDevice_mode(const RESOLUTION_INFO &res, std::strin
     CLog::Log(LOGDEBUG, "CAMLDRMUtils::{} - finished set drmDevice mode", __FUNCTION__);
   }
   else
+  {
     CLog::Log(LOGDEBUG, "CAMLDRMUtils::{} - failed to set drmDevice mode", __FUNCTION__);
+    // the live mode runs on, and the GUI flips with its sizes
+    if (m_setRejected)
+    {
+      m_width = oldWidth;
+      m_height = oldHeight;
+      m_ScreenWidth = oldScreenWidth;
+      m_ScreenHeight = oldScreenHeight;
+    }
+  }
 
   return ret;
 }
@@ -1536,12 +1551,16 @@ bool CAMLDRMUtils::aml_set_drmDevice_active(std::string mode, int fractional_rat
         m_crtc->mode_valid = 1;
       }
       m_fracCommitted = frac_only && ret;
-      if (frac_only && !ret)
+      if (!ret)
       {
-        // the live mode runs on
-        m_modeHeld = true;
-        PostModeNotice(m_crtc->mode,
-                       aml_get_drmProperty("FRAC_RATE_POLICY", DRM_MODE_OBJECT_CONNECTOR) == 1);
+        // the live mode runs on; a frac-only re-clock's reply stays a plain failure
+        if (frac_only)
+          m_modeHeld = true;
+        else
+          m_setRejected = true;
+        if (m_crtc->mode_valid)
+          PostModeNotice(m_crtc->mode,
+                         aml_get_drmProperty("FRAC_RATE_POLICY", DRM_MODE_OBJECT_CONNECTOR) == 1);
       }
 
       drmModeAtomicFree(req);
@@ -1856,6 +1875,7 @@ bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string 
   bool frac_reclock, bool restore_commit)
 {
   bool result = false;
+  const RenderStereoMode stereoBefore = m_stereo_mode;
 
   if (aml_get_cpufamily_id() < AML_T7 || aml_get_cpufamily_id() == AML_S4)
   {
@@ -1876,6 +1896,10 @@ bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string 
         stereo_mode != RenderStereoMode::OFF)
       handle_display_stereo_mode(stereo_mode);
   }
+
+  // a rejected set leaves the live mode with its stereo config
+  if (!result && aml_set_rejected() && stereoBefore != RenderStereoMode::UNDEFINED)
+    handle_display_stereo_mode(stereoBefore);
 
   return result;
 }

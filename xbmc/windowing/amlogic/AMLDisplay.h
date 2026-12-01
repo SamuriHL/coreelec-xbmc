@@ -194,6 +194,8 @@ public:
   bool aml_get_drmDevice_hotplug_commits();
   //! the last mode set returned without a commit: no display and not a hotplug set
   bool aml_get_drmDevice_set_not_connected() const { return m_setNotConnected; }
+  //! the last mode set's commit was rejected: the live mode runs on
+  bool aml_get_drmDevice_set_rejected() const { return m_setRejected; }
   bool aml_output_wire_stale();
   void FlipPage(uint32_t fb_id);
   //! the GUI plane flip without fences; nullptr when there is nothing to flip to
@@ -258,6 +260,7 @@ private:
   bool m_wireDvTunnel{false};
   bool m_modeHeld{false};
   bool m_setNotConnected{false};
+  bool m_setRejected{false};
   bool m_fracCommitted{false}; //!< the last aml_set_drmDevice_active re-clocked the live mode
   int m_width{0};
   int m_height{0};
@@ -317,6 +320,9 @@ public:
   {
     return m_amlDRMUtils->aml_get_drmDevice_set_not_connected();
   }
+  //! the last set_native_resolution was rejected by the kernel: the live mode, its timing
+  //! notice and its stereo config run on
+  bool aml_set_rejected() const { return m_amlDRMUtils->aml_get_drmDevice_set_rejected(); }
   bool aml_hotplug_set_commits() { return m_amlDRMUtils->aml_get_drmDevice_hotplug_commits(); }
   //! 5.V1-2: the refresh the display runs after a successful set of res; held: the set kept the
   //! live mode, whose frac policy may differ from res's
