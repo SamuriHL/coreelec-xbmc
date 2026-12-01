@@ -10,6 +10,7 @@
 
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/VideoRenderers/ColorManager.h"
+#include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogFileBrowser.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "filesystem/File.h"
@@ -26,6 +27,7 @@
 #include "settings/lib/Setting.h"
 #include "settings/lib/SettingDefinitions.h"
 #include "storage/MediaManager.h"
+#include "threads/Event.h"
 #include "utils/AMLUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
@@ -34,7 +36,6 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #if defined(HAS_LIBAMCODEC)
-#include "guilib/GUIWindowManager.h"
 #include "utils/XTimeUtils.h"
 #include "windowing/amlogic/DisplayState.h"
 #include "windowing/amlogic/OutputWorker.h"
@@ -51,6 +52,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <sys/mount.h>
 #include <sys/statfs.h>
 #include <utility>
@@ -138,27 +140,42 @@ struct CScreenModeScope
   ~CScreenModeScope() { --s_screenModeDepth; }
 };
 
-// a mid-play pick is set by the player: wait for its outcome (bounded), pumping main, which
-// applies the pick's reply
-DISPLAYSTATE::PickOutcome WaitMidPlayPick(uint64_t id)
+// polls a mid-play pick's outcome until it is decided, cancelling it after 10 s
+DISPLAYSTATE::PickOutcome PollMidPlayPick(uint64_t id, std::chrono::steady_clock::time_point start)
 {
   using DISPLAYSTATE::PickOutcome;
-  const bool onMain = CServiceBroker::GetAppMessenger()->IsProcessThread();
-  const auto start = std::chrono::steady_clock::now();
   PickOutcome outcome;
   while ((outcome = DISPLAYSTATE::MidPlayPickOutcome(id)) == PickOutcome::WAITING)
   {
-    const auto waited = std::chrono::steady_clock::now() - start;
-    if (waited >= std::chrono::seconds(10) &&
+    if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(10) &&
         DISPLAYSTATE::SetMidPlayPickOutcome(id, PickOutcome::CANCELLED))
-    {
-      outcome = PickOutcome::CANCELLED;
-      break;
-    }
-    if (onMain)
-      CServiceBroker::GetGUI()->GetWindowManager().ProcessRenderLoop(false);
+      return PickOutcome::CANCELLED;
     KODI::TIME::Sleep(std::chrono::milliseconds(1));
   }
+  return outcome;
+}
+
+// a mid-play pick is set by the player: wait for its outcome (bounded). On main the busy
+// dialog's wait keeps the render loop running, which applies the pick's reply.
+DISPLAYSTATE::PickOutcome WaitMidPlayPick(uint64_t id)
+{
+  using DISPLAYSTATE::PickOutcome;
+  const auto start = std::chrono::steady_clock::now();
+  PickOutcome outcome;
+  if (CServiceBroker::GetAppMessenger()->IsProcessThread())
+  {
+    CEvent decided;
+    std::thread poller(
+        [&]
+        {
+          outcome = PollMidPlayPick(id, start);
+          decided.Set();
+        });
+    CGUIDialogBusy::WaitOnEvent(decided, 0, false);
+    poller.join();
+  }
+  else
+    outcome = PollMidPlayPick(id, start);
   CLog::Log(LOGINFO, "MIDPLAY pick id={} outcome {} after {} ms", id,
             DISPLAYSTATE::PickOutcomeName(outcome),
             std::chrono::duration_cast<std::chrono::milliseconds>(
