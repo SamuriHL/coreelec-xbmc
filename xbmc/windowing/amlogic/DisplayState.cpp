@@ -1355,6 +1355,10 @@ void SStartJob::SettleDone(StartSettleKind kind)
       OUTPUT::COutputWorker::UnpackWord(OUTPUT::COutputWorker::Get().LoadWord()).e;
   CLog::Log(LOGINFO, "{} settle done T={} kind={}", Tag(), T, StartSettleKindName(kind));
   std::unique_lock lock(m_sinkMutex);
+  // a drop set nothing (one after its commit reports TAKEN first); a live player decides
+  // again and its own job answers
+  if (pickId && kind == StartSettleKind::DROPPED && !m_sink)
+    SetMidPlayPickOutcome(pickId, PickOutcome::NOT_TAKEN);
   if (m_sink)
     m_sink->OnSettleDone({T, e, kind, seq});
   else
@@ -1372,6 +1376,14 @@ void SStartJob::RestoreSettled(uint32_t e)
 bool SStartJob::AdoptAnswer(StartAnswer answer)
 {
   adoptPending = false;
+  // RECOVERING is followed by RECOVERED or a failure
+  if (pickId && answer != StartAnswer::RECOVERING)
+    SetMidPlayPickOutcome(pickId, answer == StartAnswer::FAILED || answer == StartAnswer::FAILED_SET
+                                      ? PickOutcome::NOT_TAKEN
+                                  : answer == StartAnswer::BEHIND ||
+                                          answer == StartAnswer::BEHIND_GUI
+                                      ? PickOutcome::BEHIND
+                                      : PickOutcome::TAKEN);
   std::unique_lock lock(m_sinkMutex);
   if (!m_sink)
   {
@@ -2000,14 +2012,57 @@ void PublishDecideInputsMidPlay(const char* why, bool deferred)
     s_decideMidWhy = why;
 }
 
-bool PostMidPlayPick(int res, bool clear, const char* site)
+namespace
+{
+std::mutex s_pickMutex;
+uint64_t s_pickSlotId = 0;
+PickOutcome s_pickSlot = PickOutcome::CANCELLED;
+} // namespace
+
+const char* PickOutcomeName(PickOutcome outcome)
+{
+  switch (outcome)
+  {
+    case PickOutcome::WAITING:
+      return "WAITING";
+    case PickOutcome::TAKEN:
+      return "TAKEN";
+    case PickOutcome::NOT_TAKEN:
+      return "NOT_TAKEN";
+    case PickOutcome::BEHIND:
+      return "BEHIND";
+    case PickOutcome::TO_MAIN:
+      return "TO_MAIN";
+    case PickOutcome::CANCELLED:
+      return "CANCELLED";
+  }
+  return "?";
+}
+
+bool SetMidPlayPickOutcome(uint64_t id, PickOutcome outcome)
+{
+  std::unique_lock lock(s_pickMutex);
+  if (!id || id != s_pickSlotId || s_pickSlot != PickOutcome::WAITING)
+    return false;
+  s_pickSlot = outcome;
+  CLog::Log(LOGINFO, "MIDPLAY pick id={} slot {}", id, PickOutcomeName(outcome));
+  return true;
+}
+
+PickOutcome MidPlayPickOutcome(uint64_t id)
+{
+  std::unique_lock lock(s_pickMutex);
+  return id == s_pickSlotId ? s_pickSlot : PickOutcome::CANCELLED;
+}
+
+uint64_t PostMidPlayPick(int res, bool clear, const char* site, bool waited)
 {
   if (!aml_midplaytx_on() || res < RES_DESKTOP)
-    return false;
+    return 0;
   const MidPlayPathState path = MidPlayPath();
   if (!path.on ||
       path.f != OUTPUT::COutputWorker::UnpackWord(OUTPUT::COutputWorker::Get().LoadWord()).f)
-    return false;
+    return 0;
   static std::atomic<uint64_t> s_pickId{0};
   STxInboxEntry e;
   e.kind = clear ? STxInboxEntry::Kind::MIDPLAY_PICK_CLEAR : STxInboxEntry::Kind::MIDPLAY_PICK;
@@ -2015,10 +2070,18 @@ bool PostMidPlayPick(int res, bool clear, const char* site)
   e.f = path.f;
   e.res = CDisplaySettings::GetInstance().GetResolutionInfo(static_cast<RESOLUTION>(res));
   e.resIndex = res;
-  CLog::Log(LOGINFO, "MIDPLAY pick{} id={} res={} ({}) F={} from {}: to P",
-            clear ? " clear (keep dialog no)" : "", e.reqId, res, e.res.strMode, e.f, site);
+  CLog::Log(LOGINFO, "MIDPLAY pick{} id={} res={} ({}) F={} from {}: to P{}",
+            clear ? " clear (keep dialog no)" : "", e.reqId, res, e.res.strMode, e.f, site,
+            waited && !clear ? ", waited" : "");
+  const uint64_t id = e.reqId;
+  if (waited && !clear)
+  {
+    std::unique_lock lock(s_pickMutex);
+    s_pickSlotId = id;
+    s_pickSlot = PickOutcome::WAITING;
+  }
   PostTxInbox(std::move(e));
-  return true;
+  return id;
 }
 
 bool PostMidPlaySetting(const std::string& name)

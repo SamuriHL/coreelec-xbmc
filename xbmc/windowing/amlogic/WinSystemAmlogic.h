@@ -105,6 +105,8 @@ public:
   //! the EDID re-parse; nothing unless a DV stream decodes), on W: today's SETTINGS-lane job's,
   //! or a mid-play job's inside its freeze
   static void ApplyVsvdbSetting();
+  //! main: a hotplug or start reply is being applied (its own replies are deferred meanwhile)
+  bool ApplyingReply() const { return m_applyingReply; }
   //! main's own mode sets that failed (rejected, fell back, handler failure, given up); not
   //! the ones W deferred, held or dropped
   uint64_t FailedSets() const { return m_failedSets; }

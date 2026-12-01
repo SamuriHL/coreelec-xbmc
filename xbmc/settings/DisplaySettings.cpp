@@ -34,6 +34,8 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 #if defined(HAS_LIBAMCODEC)
+#include "guilib/GUIWindowManager.h"
+#include "utils/XTimeUtils.h"
 #include "windowing/amlogic/DisplayState.h"
 #include "windowing/amlogic/OutputWorker.h"
 #include "windowing/amlogic/ThreadRole.h"
@@ -43,6 +45,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <float.h>
 #include <fstream>
@@ -124,6 +127,46 @@ bool IsDefaultCalibration(const RESOLUTION_INFO& info)
          info.Overscan.bottom == info.iHeight && info.iSubtitles == info.iHeight &&
          info.fPixelRatio == 1.0f;
 }
+
+#if defined(HAS_LIBAMCODEC)
+// screenmode changes on this thread's stack
+thread_local int s_screenModeDepth = 0;
+
+struct CScreenModeScope
+{
+  CScreenModeScope() { ++s_screenModeDepth; }
+  ~CScreenModeScope() { --s_screenModeDepth; }
+};
+
+// a mid-play pick is set by the player: wait for its outcome (bounded), pumping main, which
+// applies the pick's reply
+DISPLAYSTATE::PickOutcome WaitMidPlayPick(uint64_t id)
+{
+  using DISPLAYSTATE::PickOutcome;
+  const bool onMain = CServiceBroker::GetAppMessenger()->IsProcessThread();
+  const auto start = std::chrono::steady_clock::now();
+  PickOutcome outcome;
+  while ((outcome = DISPLAYSTATE::MidPlayPickOutcome(id)) == PickOutcome::WAITING)
+  {
+    const auto waited = std::chrono::steady_clock::now() - start;
+    if (waited >= std::chrono::seconds(10) &&
+        DISPLAYSTATE::SetMidPlayPickOutcome(id, PickOutcome::CANCELLED))
+    {
+      outcome = PickOutcome::CANCELLED;
+      break;
+    }
+    if (onMain)
+      CServiceBroker::GetGUI()->GetWindowManager().ProcessRenderLoop(false);
+    KODI::TIME::Sleep(std::chrono::milliseconds(1));
+  }
+  CLog::Log(LOGINFO, "MIDPLAY pick id={} outcome {} after {} ms", id,
+            DISPLAYSTATE::PickOutcomeName(outcome),
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start)
+                .count());
+  return outcome;
+}
+#endif
 
 // main's own mode sets that failed so far (0 where none are counted)
 uint64_t FailedModeSets()
@@ -409,21 +452,50 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
         write_resolution_ini(boot_hint_resolution(*this));
       }
     };
+    CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+    bool direct = true;
 #if defined(HAS_LIBAMCODEC)
     // 5.G-5 (docs/phase5_g0_design.md §4.5, S12, S13): on P's mid-play path session the pick is
-    // P's sticky target (no GC set, no wait); the keep dialog's revert enters here with the abort
+    // P's sticky target (no GC set); the keep dialog's revert enters here with the abort
     // set: a clear, not a pick. Otherwise today's direct set.
     // 5.G-6: on the path the direct set is reached only for a row below RES_DESKTOP (RES_WINDOW),
     // which PostMidPlayPick leaves to it; kept for that, midplaytx_off, off the path and another
     // file
-    if (!DISPLAYSTATE::PostMidPlayPick(newRes, m_resolutionChangeAborted, "screenmode"))
+    // The keep dialog waits for the pick's outcome, except where main defers the pick's reply
+    // (inside a reply's apply or a GC set, or a nested screenmode change) and where GC is
+    // already on it
+    CScreenModeScope screenModeScope;
+    bool waitPick = !m_resolutionChangeAborted && s_screenModeDepth == 1 &&
+                    gfx.GetVideoResolution() != newRes;
+    if (waitPick && CServiceBroker::GetAppMessenger()->IsProcessThread())
+    {
+      const auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
+      waitPick = winSystem && !winSystem->ApplyingReply() && DISPLAYSTATE::GcSetDepth() == 0;
+    }
+    if (const uint64_t pickId = DISPLAYSTATE::PostMidPlayPick(newRes, m_resolutionChangeAborted,
+                                                              "screenmode", waitPick))
+    {
+      direct = false;
+      if (waitPick)
+      {
+        using DISPLAYSTATE::PickOutcome;
+        const PickOutcome outcome = WaitMidPlayPick(pickId);
+        if (outcome == PickOutcome::TO_MAIN)
+          direct = true;
+        else if (outcome == PickOutcome::NOT_TAKEN || outcome == PickOutcome::CANCELLED)
+        {
+          m_resolutionChangeAborted = true;
+          return false;
+        }
+      }
+    }
 #endif
+    if (direct)
     {
 #if defined(HAS_LIBAMCODEC)
       OUTPUT::CRequestOrigin requestOrigin("user-pick");
 #endif
       const uint64_t failedBefore = FailedModeSets();
-      CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
       gfx.SetVideoResolution(newRes, false);
       // a failed set (rejected, fallen back, its handler failed, given up) leaves nothing to
       // keep: reverted at once, with no dialog

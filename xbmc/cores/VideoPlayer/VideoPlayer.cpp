@@ -3821,7 +3821,10 @@ void CVideoPlayer::TxMidPlayEnd(const char* why)
     if (laterSet && !m_midTx.pickClear)
       TxMidPickToMain(m_midTx.pickIndex, m_midTx.pickId, "after the path");
     else
+    {
       CLog::Log(LOGINFO, "MIDPLAY pick id={} dropped ({})", m_midTx.pickId, why);
+      DISPLAYSTATE::SetMidPlayPickOutcome(m_midTx.pickId, DISPLAYSTATE::PickOutcome::NOT_TAKEN);
+    }
   }
   m_midTx.pickFresh = false;
   // a setting not yet run: today's job (its body does nothing once DV is off)
@@ -4181,6 +4184,9 @@ void CVideoPlayer::TxMidDecide(const char* why)
   // 5.G-5 (§4.5, D-G5): the explicit target replaces the decided row
   const RESOLUTION decided = r.res;
   const bool sticky = TxMidApplySticky(r, latest);
+  // a waited pick whose target is gone is not set
+  if (!sticky)
+    DISPLAYSTATE::SetMidPlayPickOutcome(m_midTx.pickId, DISPLAYSTATE::PickOutcome::NOT_TAKEN);
   // under the GUI only a target is set, never the film's own mode (main's waits for fullscreen)
   if (!fullScreen && !sticky)
   {
@@ -4245,6 +4251,7 @@ void CVideoPlayer::TxMidDecide(const char* why)
                 job->seq);
     }
   }
+  job->pickId = sticky ? m_midTx.pickId : 0;
   j.sink = std::make_unique<CTxMidSink>(m_renderManager, job->seq, av);
   job->SetSink(j.sink.get());
   auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
@@ -4313,6 +4320,7 @@ void CVideoPlayer::TxMidPick(const DISPLAYSTATE::STxInboxEntry& e, uint32_t word
   if (e.f != wordF)
   {
     CLog::Log(LOGINFO, "MIDPLAY pick id={} of F={} ignored (F={} open)", e.reqId, e.f, wordF);
+    DISPLAYSTATE::SetMidPlayPickOutcome(e.reqId, DISPLAYSTATE::PickOutcome::NOT_TAKEN);
     return;
   }
   // S4: taken after the path ended: today's direct set
@@ -4376,6 +4384,9 @@ void CVideoPlayer::TxMidPick(const DISPLAYSTATE::STxInboxEntry& e, uint32_t word
 void CVideoPlayer::TxMidPickToMain(int res, uint64_t id, const char* why)
 {
   CLog::Log(LOGINFO, "MIDPLAY pick id={} res={} {}: to main", id, res, why);
+  // main waits for it: main sets it itself
+  if (DISPLAYSTATE::SetMidPlayPickOutcome(id, DISPLAYSTATE::PickOutcome::TO_MAIN))
+    return;
   if (res < RES_DESKTOP)
     return;
   if (const auto messenger = CServiceBroker::GetAppMessenger())

@@ -351,8 +351,22 @@ void PublishDecideInputsMidPlay(const char* why, bool deferred = false);
 void PublishDecideInputsGcSet();
 //! 5.G-5 (docs/phase5_g0_design.md §4.5, S12, S13): main or the JSON thread, a pick (clear: the
 //! keep dialog's revert) while P's path session plays the open file: posted to P's inbox
-//! (true), else false: today's direct set
-bool PostMidPlayPick(int res, bool clear, const char* site);
+//! (its id), else 0: today's direct set. waited: the caller waits for the pick's outcome
+uint64_t PostMidPlayPick(int res, bool clear, const char* site, bool waited = false);
+//! a waited pick's outcome
+enum class PickOutcome
+{
+  WAITING,
+  TAKEN, //!< its set adopted, or no change needed
+  NOT_TAKEN, //!< its set failed, or the player dropped it
+  BEHIND, //!< another set was applied after it: GC's row tells
+  TO_MAIN, //!< the player hands it back: the waiter sets it
+  CANCELLED, //!< the waiter gave up
+};
+const char* PickOutcomeName(PickOutcome outcome);
+//! the waited pick's outcome; false for another id, or once it is no longer WAITING
+bool SetMidPlayPickOutcome(uint64_t id, PickOutcome outcome);
+PickOutcome MidPlayPickOutcome(uint64_t id);
 //! 5.G-5 (§4.5, T10): the VSVDB setting callback, a DV stream decoding (the caller's test): P's
 //! frozen setting job while its path session plays the open file (true), else false: today's
 bool PostMidPlaySetting(const std::string& name);
@@ -467,6 +481,8 @@ struct SStartJob
   double tweakMs = 0.0;
   //! 5.G-3 (docs/phase5_g0_design.md §4.3 c): P's mid-play job on Lane::MIDPLAY
   bool midplay = false;
+  //! the pick whose row it sets (0: none): its answer, or a drop, is that pick's outcome
+  uint64_t pickId = 0;
   //! the log tag of this job's lines: a mid-play job's are not the start's (5H-L1)
   const char* Tag() const { return midplay ? "TXMID" : "TXSTART"; }
   //! 5.G-4 (§4.4): a VS10 press's mode, written by W inside the freeze before a forced commit

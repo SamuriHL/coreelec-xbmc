@@ -2969,8 +2969,12 @@ bool CWinSystemAmlogicGLESContext::PostMidPlayJob(
   const unsigned int jobSeq = start->seq;
   const uint64_t reqId = OUTPUT::COutputWorker::Get().PostRequest(
       OUTPUT::Lane::MIDPLAY, "midplay job", [this, start] { RunStartJob(start); },
-      [jobSeq](OUTPUT::COutputWorker::DeferVerdict verdict, uint64_t reqId, uint32_t)
+      [jobSeq, start](OUTPUT::COutputWorker::DeferVerdict verdict, uint64_t reqId, uint32_t)
       {
+        // never run, and no player left to decide again: the wire is unchanged
+        if (verdict == OUTPUT::COutputWorker::DeferVerdict::DROPPED && !start->HasSink())
+          DISPLAYSTATE::SetMidPlayPickOutcome(start->pickId,
+                                              DISPLAYSTATE::PickOutcome::NOT_TAKEN);
         using Mid = DISPLAYSTATE::STxInboxEntry::Mid;
         DISPLAYSTATE::STxInboxEntry e;
         e.kind = DISPLAYSTATE::STxInboxEntry::Kind::MIDPLAY;
@@ -3130,6 +3134,9 @@ void CWinSystemAmlogicGLESContext::RunStartJob(
   if (job->kind == OUTPUT::DriveReply::DROPPED ||
       !start->Cas({State::PARKING, State::COMMITTED}, State::COMMITTED))
   {
+    // the wire runs the pick's mode when the set committed
+    if (job->kind == OUTPUT::DriveReply::DONE)
+      DISPLAYSTATE::SetMidPlayPickOutcome(start->pickId, DISPLAYSTATE::PickOutcome::TAKEN);
     start->adoptPending = false;
     start->SettleDone(Settle::DROPPED);
     return;
