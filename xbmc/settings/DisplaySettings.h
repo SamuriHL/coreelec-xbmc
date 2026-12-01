@@ -51,7 +51,9 @@ public:
    \sa GetDisplayResolution
    */
   RESOLUTION GetCurrentResolution() const { return m_currentResolution; }
-  void SetCurrentResolution(RESOLUTION resolution, bool save = false);
+  //! bootHint false: the caller writes the boot mode hint (resolution.ini) itself, once the
+  //! change is kept
+  void SetCurrentResolution(RESOLUTION resolution, bool save = false, bool bootHint = true);
   /*!
    \brief Returns the best-matching resolution of the videoscreen.screenmode setting value
 

@@ -397,7 +397,18 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
     RESOLUTION oldRes = GetCurrentResolution();
     RESOLUTION newRes = GetResolutionFromString(std::static_pointer_cast<const CSettingString>(setting)->GetValue());
 
-    SetCurrentResolution(newRes, false);
+    // the kernel boots the hint's mode: written only once the change is kept (a failed set
+    // returns before), so a crash or reset inside the set or the dialog boots the old mode
+    SetCurrentResolution(newRes, false, false);
+    bool hinted = false;
+    const auto writeHint = [this, oldRes, newRes, &hinted]
+    {
+      if (!hinted && oldRes != newRes)
+      {
+        hinted = true;
+        write_resolution_ini(boot_hint_resolution(*this));
+      }
+    };
 #if defined(HAS_LIBAMCODEC)
     // 5.G-5 (docs/phase5_g0_design.md §4.5, S12, S13): on P's mid-play path session the pick is
     // P's sticky target (no GC set, no wait); the keep dialog's revert enters here with the abort
@@ -421,6 +432,8 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
         m_resolutionChangeAborted = true;
         return false;
       }
+      if (gfx.GetVideoResolution() == newRes)
+        writeHint();
     }
 
     // check if the old or the new resolution was/is windowed
@@ -439,6 +452,8 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
       else
         m_resolutionChangeAborted = false;
     }
+    // kept: the hint follows the setting
+    writeHint();
   }
   else if (settingId == CSettings::SETTING_VIDEOSCREEN_MONITOR)
   {
@@ -631,7 +646,9 @@ void CDisplaySettings::SetMonitor(const std::string& monitor)
   }
 }
 
-void CDisplaySettings::SetCurrentResolution(RESOLUTION resolution, bool save /* = false */)
+void CDisplaySettings::SetCurrentResolution(RESOLUTION resolution,
+                                            bool save /* = false */,
+                                            bool bootHint /* = true */)
 {
   if (resolution == RES_WINDOW && !CServiceBroker::GetWinSystem()->CanDoWindowed())
     resolution = RES_DESKTOP;
@@ -657,7 +674,8 @@ void CDisplaySettings::SetCurrentResolution(RESOLUTION resolution, bool save /* 
 
     m_currentResolution = resolution;
     SetChanged();
-    write_resolution_ini(boot_hint_resolution(*this));
+    if (bootHint)
+      write_resolution_ini(boot_hint_resolution(*this));
   }
 #if defined(HAS_LIBAMCODEC)
   // 5.B3-3: GuiInputs' GuiResolution (hotplugworker only; unchanged facts are not re-published)
