@@ -2026,6 +2026,31 @@ bool TestFailUnbound()
   return true;
 }
 
+bool TestRejectMode(const char* name)
+{
+  static const auto reject = []
+  {
+    std::pair<std::string, int> result{"", 0};
+    if (const auto line = ReadTestSwitch("outputdrive_reject"))
+    {
+      const auto space = line->find(' ');
+      result = {line->substr(0, space),
+                space == std::string::npos ? 1 : std::max(1, std::atoi(line->c_str() + space + 1))};
+      CLog::Log(LOGWARNING, "OUTPUTDRIVE: test reject of {} commits of a mode containing \"{}\"",
+                result.second, result.first);
+    }
+    return result;
+  }();
+  static std::atomic_int remaining{reject.second};
+  if (reject.first.empty() || std::string(name).find(reject.first) == std::string::npos ||
+      !COutputWorker::Get().Active())
+    return false;
+  if (remaining.fetch_sub(1) <= 0)
+    return false;
+  CLog::Log(LOGWARNING, "OUTPUTDRIVE: test reject of mode {}", name);
+  return true;
+}
+
 bool TestCommitFail()
 {
   static std::atomic_int remaining{[]

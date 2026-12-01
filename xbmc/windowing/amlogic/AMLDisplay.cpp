@@ -1540,7 +1540,8 @@ bool CAMLDRMUtils::aml_set_drmDevice_active(std::string mode, int fractional_rat
                   ModeRate(*drmDevicemode, fractional_rate == 1));
       // the timekeeper takes the new timing from here, never from the kernel mid-commit
       PostModeNotice(*drmDevicemode, fractional_rate == 1);
-      ret = (drmModeAtomicCommit(m_fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL) == 0);
+      ret = !OUTPUT::TestRejectMode(drmDevicemode->name) &&
+            drmModeAtomicCommit(m_fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL) == 0;
       if (!ret)
         CLog::Log(LOGDEBUG, "CAMLDRMUtils::{} - failed to set drmDevice mode: {}", __FUNCTION__, drmDevicemode->name);
       else

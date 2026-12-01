@@ -465,6 +465,9 @@ bool TestCommitFail();
 //! (FAILED, marked unbound), the link untouched; while the switch exists W's re-read is skipped
 bool TestFailUnbound();
 bool TestFailUnboundActive();
+//! outputdrive_reject "<mode-substring> [count]": the next count commits (default 1) of a mode
+//! whose name contains the substring are rejected as the kernel does; only while W is active
+bool TestRejectMode(const char* name);
 //! outputdrive_demuxblock "<ms>": a mode set's lost walk makes P's next demux read sleep <ms>
 void ArmDemuxBlock();
 void TestDemuxBlock();
