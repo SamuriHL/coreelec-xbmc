@@ -457,8 +457,9 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
     RESOLUTION oldRes = GetCurrentResolution();
     RESOLUTION newRes = GetResolutionFromString(std::static_pointer_cast<const CSettingString>(setting)->GetValue());
 
-    // the kernel boots the hint's mode: written only once the change is kept (a failed set
-    // returns before), so a crash or reset inside the set or the dialog boots the old mode
+    // the kernel boots the hint's mode: written once the set took, or on "Yes" for a set W has
+    // yet to run; a failed set returns before it, so a reset inside a failed set boots the old
+    // mode
     SetCurrentResolution(newRes, false, false);
     bool hinted = false;
     const auto writeHint = [this, oldRes, newRes, &hinted]
