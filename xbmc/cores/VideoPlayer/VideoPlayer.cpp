@@ -8094,6 +8094,9 @@ void CVideoPlayer::Prepare(bool nextFile)
     m_error = true;
     return;
   }
+  // a stop that interrupted the probe can leave it successful with the streams found so far
+  if (m_bAbortRequest)
+    return;
   ArmStartGate("first set");
 
   if (m_processInfo)
@@ -13110,6 +13113,10 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
   CDVDStreamInfo hint;
   std::shared_ptr<CDVDDemux> subtitleDemuxer;
 
+  // CloseFile() is waiting for this thread
+  if (m_bStop)
+    return false;
+
   CLog::Log(LOGINFO, "Opening stream: {} source: {}", iStream, source);
 
   if(STREAM_SOURCE_MASK(source) == STREAM_SOURCE_DEMUX_SUB)
@@ -13461,7 +13468,7 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
   }
   else
   {
-    if(stream)
+    if (stream && !m_bStop)
     {
       /* mark stream as disabled, to disallow further attempts*/
       CLog::Log(LOGWARNING, "{} - Unsupported stream {}. Stream disabled.", __FUNCTION__,
