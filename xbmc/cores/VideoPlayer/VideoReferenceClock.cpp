@@ -24,7 +24,9 @@
 #include <algorithm>
 #include <mutex>
 
-CVideoReferenceClock::CVideoReferenceClock() : CThread("RefClock")
+CVideoReferenceClock::CVideoReferenceClock(bool alwaysRun /* = false */)
+  : CThread("RefClock"),
+    m_alwaysRun(alwaysRun)
 {
   m_SystemFrequency = CurrentHostFrequency();
   m_ClockSpeed = 1.0;
@@ -56,15 +58,20 @@ void CVideoReferenceClock::Start()
 
   // Gate the vblank reference clock on the CoreELEC hardware-vsync toggle
   // (default on). Users who hit a regression with the AML hardware vsync clock
-  // can fall back to legacy system-clock timing without rebuilding.
+  // can fall back to legacy system-clock timing without rebuilding. A clock
+  // created to always run (RetroPlayer's game pacing) ignores the toggle.
+  if (!m_alwaysRun)
+  {
 #if defined(HAS_LIBAMCODEC)
-  if (!OUTPUT::CSettingsMirror::Get().GetBool(CSettings::SETTING_COREELEC_AMLOGIC_USE_DISPLAY_AS_CLOCK))
-    return;
+    if (!OUTPUT::CSettingsMirror::Get().GetBool(
+            CSettings::SETTING_COREELEC_AMLOGIC_USE_DISPLAY_AS_CLOCK))
+      return;
 #else
-  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  if (settings && !settings->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_USE_DISPLAY_AS_CLOCK))
-    return;
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    if (settings && !settings->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_USE_DISPLAY_AS_CLOCK))
+      return;
 #endif
+  }
 
   Create();
 }
