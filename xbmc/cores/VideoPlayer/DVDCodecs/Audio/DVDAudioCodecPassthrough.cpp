@@ -653,6 +653,8 @@ void CDVDAudioCodecPassthrough::GetFrame(DVDAudioFrame& frame)
   bool boundaryFrame = m_currentMark;
   m_currentMark = false;
   bool seeded = false;
+  // the seed replaced this frame's stale label: it is not sampled against it
+  bool datedSeed = false;
   const bool frameSized = streamType == CAEStreamInfo::STREAM_TYPE_AC3 ||
                           streamType == CAEStreamInfo::STREAM_TYPE_EAC3 ||
                           streamType == CAEStreamInfo::STREAM_TYPE_DTSHD_CORE ||
@@ -728,6 +730,7 @@ void CDVDAudioCodecPassthrough::GetFrame(DVDAudioFrame& frame)
                  "TrueHD seed {:.3f}s from the packet {} units in (first packet said {:.3f}s)",
                  dated / DVD_TIME_BASE, m_seedRefUnits, seed / DVD_TIME_BASE);
       seed = dated;
+      datedSeed = true;
     }
     m_seedRefPts = LOCAL_NOPTS;
     m_seedRefUnits = 0;
@@ -738,8 +741,8 @@ void CDVDAudioCodecPassthrough::GetFrame(DVDAudioFrame& frame)
     m_needsResync = false;
     seeded = true;
     m_jitterTracker.Reset();
-    CLog::LogF(LOGDEBUG, "internal clock synced to demuxer PTS {:.3f}s",
-               demuxerPts / DVD_TIME_BASE);
+    CLog::LogF(LOGDEBUG, "internal clock synced to {:.3f}s (demuxer PTS {:.3f}s)",
+               seed / DVD_TIME_BASE, demuxerPts / DVD_TIME_BASE);
   }
 
   // A timeline correction steps the labels against the content already
@@ -860,7 +863,7 @@ void CDVDAudioCodecPassthrough::GetFrame(DVDAudioFrame& frame)
   // exceeds the threshold, correct the internal clock to realign. This runs on
   // every frame and corrects any jitter/drift - ongoing small drift as well as
   // the large sudden jumps at seamless branch points.
-  if (IsValidPts(m_internalClock) && haveDemuxerPts)
+  if (IsValidPts(m_internalClock) && haveDemuxerPts && !datedSeed)
   {
     const double jitter = m_internalClock - demuxerPts + samplesOffsetTime;
     m_jitterTracker.Sample(jitter);
@@ -909,7 +912,7 @@ void CDVDAudioCodecPassthrough::GetFrame(DVDAudioFrame& frame)
   // frame duration. Fall back to the demuxer PTS only before the first sync.
   if (IsValidPts(m_internalClock))
   {
-    if (haveDemuxerPts)
+    if (haveDemuxerPts && !datedSeed)
       m_labelLag = m_internalClock - demuxerPts + samplesOffsetTime;
     frame.labelLag = m_labelLag;
     frame.pts = m_internalClock;
@@ -1074,7 +1077,7 @@ void CDVDAudioCodecPassthrough::SyncToResyncPts(double pts)
   // So keep the value as an immediate fallback - it is better than no clock at
   // all when the next frames carry no PTS - but LEAVE m_needsResync SET, so
   // GetData STEP 1 re-seeds from the true demuxer PTS as soon as one arrives.
-  // That seed is exact by construction ("internal clock synced to demuxer PTS").
+  // That seed is exact by construction ("internal clock synced to").
   if (IsValidPts(pts))
   {
     m_internalClock = pts;
