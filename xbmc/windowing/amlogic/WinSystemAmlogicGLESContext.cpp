@@ -155,6 +155,9 @@ struct SDriveJob
   bool postActivation{false}; //!< own: WINDOW_FULLSCREEN_VIDEO was active at the set's start
   uint64_t runOrdinal{0}; //!< W's run ordinal (JobsStarted inside the job)
   uint64_t commitSeq{0}; //!< s_commitSeq at the commit result, else the value at its end
+  //! FAILED: the kernel rejected the commit and the live mode (liveRes) runs on, unchanged
+  bool fellBack{false};
+  RESOLUTION_INFO liveRes;
 
   // the hand-over: main waits, bounded; a reply it gave up on goes to the late list
   std::mutex mutex;
@@ -1216,6 +1219,7 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
   }
 
   bool created = false;
+  bool fellBack = false;
   if (gaveUp)
   {
     // the outcome is unknown, not a failure: RM does not retry on it (review S1/S2); main's
@@ -1244,10 +1248,12 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
     // 5.B3-7b: W's backups for its Restore
     if (m_wHotplug)
       NoteDriveShadowBackups();
+    fellBack = job->fellBack;
   }
   if (!gaveUp)
-    NoteStartRecoveryReply(*job, created);
-  if (!created)
+    NoteStartRecoveryReply(*job, created && !fellBack);
+  // fell back: the live mode runs at GC's previous row, which GC reverts to
+  if (!created || fellBack)
     return false;
 
   CRenderSystemGLES::ResetRenderSystem(res.iWidth, res.iHeight);
@@ -1282,7 +1288,7 @@ void CWinSystemAmlogicGLESContext::ReportDriveSet(
   CLog::Log(late ? LOGERROR : LOGINFO,
             "OUTPUTDRIVE set request={} ledger={} origin={} reply={} handler={} park={} park_ms={} "
             "off_ms={} lost_ms={} commit_ms={} engage_ms={} wait_ms={} handler_ms={} "
-            "uiepoch={} off={} guiLocked {}{}",
+            "uiepoch={} off={} guiLocked {}{}{}",
             job.id, job.ledgerSet,
             job.start      ? (job.start->midplay ? "p-midplay" : "start")
             : job.originRm ? "rm"
@@ -1292,7 +1298,7 @@ void CWinSystemAmlogicGLESContext::ReportDriveSet(
             job.unparked ? "unacked" : job.parkRetried ? "retried" : "acked", job.parkMs,
             job.offMs, job.lostMs, job.commitMs, job.engageMs, waitMs, handlerMs, job.uiEpoch,
             !job.tornDown ? "-" : job.offRefused ? "refused" : "done", job.guiLocked,
-            late ? " (late)" : "");
+            job.fellBack ? " fell-back" : "", late ? " (late)" : "");
   // 5.B2-1: once per mode set that reached its lost walk, from the job's own record (never a
   // compare of the live counter, which a job main gave up on may still move)
   if (job.lostWalked)
@@ -1630,6 +1636,16 @@ void CWinSystemAmlogicGLESContext::RunModeSetJob(SDriveJob& job)
     display->aml_log_routed(*job.route, committed);
   // today's true with no display and no hotplug set (r1 M5)
   const bool notConnected = committed && display->aml_set_not_connected();
+  job.fellBack = !committed && !commitFail && !routing && !dark && display->aml_set_rejected();
+  if (job.fellBack)
+  {
+    job.liveRes = current_resolution;
+    // the next set decides from the mode that still runs
+    job.result = job.backups;
+    job.result.windowCreated = true;
+    CLog::Log(LOGWARNING, "OUTPUTDRIVE request {} rejected {}: kept {} (fell back)", job.id,
+              res.strId, current_resolution.strId);
+  }
   // 5.E2-8b D5 step 4: every set that reaches its commit, a failed one too
   job.commitSeq = OUTPUT::NextCommitSeq();
   OUTPUT::TestStopAt("4");
@@ -1645,6 +1661,10 @@ void CWinSystemAmlogicGLESContext::RunModeSetJob(SDriveJob& job)
                                         [display](uint32_t fb, int& w, int& h)
                                         { return display->BuildFlipRequestLocked(fb, w, h); });
   }
+  else if (job.fellBack && !job.unparked)
+    job.coordinator->PrepareClearedUi(job.liveRes.iWidth, job.liveRes.iHeight, epoch,
+                                      [display](uint32_t fb, int& w, int& h)
+                                      { return display->BuildFlipRequestLocked(fb, w, h); });
   OUTPUT::TestStopAt("6");
   // where main took the time after its commit job: the delay counts from here
   job.modeSetAt = std::chrono::steady_clock::now();
@@ -1754,8 +1774,15 @@ bool CWinSystemAmlogicGLESContext::ApplyDriveReply(SDriveJob& job)
         KODI::TIME::Sleep(std::chrono::milliseconds(ms));
       }
       // R4-L2: not-committed ran the reclaim too, so it rebuilds
-      return RebuildGuiSurface(job);
+      return RebuildGuiSurface(job, job.res);
     default:
+      if (job.fellBack)
+      {
+        m_nWidth = job.liveRes.iWidth;
+        m_nHeight = job.liveRes.iHeight;
+        m_fRefreshRate = job.liveRes.fRefreshRate;
+        return RebuildGuiSurface(job, job.liveRes);
+      }
       m_bWindowCreated = job.result.windowCreated;
       if (job.tornDown && job.kind == OUTPUT::DriveReply::FAILED)
         m_lastFailedEpoch = job.uiEpoch;
@@ -1768,7 +1795,8 @@ bool CWinSystemAmlogicGLESContext::ApplyDriveReply(SDriveJob& job)
   }
 }
 
-bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job)
+bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job,
+                                                     const RESOLUTION_INFO& size)
 {
   // rule S1', main's handler
   CPresentationCoordinator* const coordinator = m_coordinator.get();
@@ -1856,8 +1884,7 @@ bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job)
   m_surfaceEpoch = newEpoch;
   // SM6: a failure here is "done, handler failed": no surface, presentation not ready, C's
   // buffer up, GC restored by the caller (no WINDOW_RESIZE); no detach or hold (R4-L3)
-  bool created = m_amlGBMUtils->CreateSurface(job.res.iWidth, job.res.iHeight, format, true,
-                                              newEpoch);
+  bool created = m_amlGBMUtils->CreateSurface(size.iWidth, size.iHeight, format, true, newEpoch);
   if (!created)
     CLog::Log(LOGDEBUG, "CWinSystemAmlogicGLESContext::{} - failed to create GBM surface",
               __FUNCTION__);
@@ -2061,27 +2088,35 @@ void CWinSystemAmlogicGLESContext::SettleAfterJob(SDriveJob& job)
   {
     startSettle(DISPLAYSTATE::StartSettleKind::FAILED);
     // Q9 (a): presentation stays not ready and nothing resets until a set succeeds
-    CLog::Log(LOGERROR,
-              "LEDGER owed after failed set set={} lost {} (request {}): no reset until a set "
-              "succeeds",
-              job.ledgerSet, m_ledgerLost.load(), job.id);
-    return;
+    if (!job.fellBack)
+    {
+      CLog::Log(LOGERROR,
+                "LEDGER owed after failed set set={} lost {} (request {}): no reset until a set "
+                "succeeds",
+                job.ledgerSet, m_ledgerLost.load(), job.id);
+      return;
+    }
   }
   // at delay 0 main's handler resets at once, as today, except at a film start (Q6, D8), a
   // mid-play set (G-1) and a hotplug Restore under a playing video (G-D1: the resume waits for
-  // the sink as a start does); a start with no display (not-committed) keeps the reset at once
+  // the sink as a start does); a start with no display (not-committed) keeps the reset at once.
+  // A fell-back set resets as at delay 0: the sink saw no mode change
   const bool restorePlaying = job.hotplug && DISPLAYSTATE::GetGuiInputs().videoPlaying;
-  const bool lockWait = job.delay <= 0 && job.kind == OUTPUT::DriveReply::DONE &&
-                        (job.filmStart || job.midLock || restorePlaying);
+  const int delay = job.fellBack ? 0 : job.delay;
+  const bool lockWait =
+      delay <= 0 && (job.fellBack ? restorePlaying
+                                  : job.kind == OUTPUT::DriveReply::DONE &&
+                                        (job.filmStart || job.midLock || restorePlaying));
   // 5.V2-10 (Q13): W arms it at delay 0 too, a start with no display included; main resets at
   // no delay
   const bool gatesOnW = OUTPUT::SettleGatesOnW();
-  const bool atOnce = gatesOnW && job.delay <= 0 && !lockWait;
+  const bool atOnce = gatesOnW && delay <= 0 && !lockWait;
   if (gatesOnW)
     m_settleCommitted = job.id;
-  if (job.delay <= 0 && !lockWait && !atOnce)
+  if (delay <= 0 && !lockWait && !atOnce)
   {
-    startSettle(unarmed());
+    if (!job.fellBack)
+      startSettle(unarmed());
     return;
   }
 
@@ -2094,12 +2129,13 @@ void CWinSystemAmlogicGLESContext::SettleAfterJob(SDriveJob& job)
   settle.ledgerSet = job.ledgerSet;
   settle.lostGen = job.lostGen;
   settle.modeSetAt = job.modeSetAt;
-  settle.delay = std::chrono::milliseconds(lockWait || atOnce ? 0 : job.delay * 100);
+  settle.delay = std::chrono::milliseconds(lockWait || atOnce ? 0 : delay * 100);
   settle.lockWait = lockWait;
   settle.atOnce = atOnce;
   settle.lockedReads = 0;
   settle.unreadableLogged = false;
-  settle.start = job.start;
+  // a fell-back set's start had its FAILED above
+  settle.start = job.fellBack ? nullptr : job.start;
   settle.carried = false;
   if (carried.start && job.kind == OUTPUT::DriveReply::DONE &&
       SameRow(DISPLAYSTATE::FactsOf(job.res), m_wOwedStartRow) &&
@@ -2117,7 +2153,8 @@ void CWinSystemAmlogicGLESContext::SettleAfterJob(SDriveJob& job)
     if (settle.carried)
       carried.start = settle.start;
     settle.start.reset();
-    startSettle(DISPLAYSTATE::StartSettleKind::STOPPING);
+    if (!job.fellBack)
+      startSettle(DISPLAYSTATE::StartSettleKind::STOPPING);
     if (gatesOnW)
     {
       // only at Kodi's exit (the player is closed first): main resets at no delay
@@ -2339,11 +2376,15 @@ bool CWinSystemAmlogicGLESContext::MessagePump()
     const bool created = ApplyDriveReply(*job);
     if (created)
     {
-      CRenderSystemGLES::ResetRenderSystem(job->res.iWidth, job->res.iHeight);
+      // a fell-back set's wire runs the live mode, never the request's row
+      const RESOLUTION_INFO& wire = job->fellBack ? job->liveRes : job->res;
+      CRenderSystemGLES::ResetRenderSystem(wire.iWidth, wire.iHeight);
       // GC and WINDOW_RESIZE, as at the end of today's set (FinishModeChange is a no-op here)
       int resIndex = job->resIndex;
+      if (job->fellBack)
+        resIndex = FindResolution(wire.strId, wire.fRefreshRate, wire.dwFlags);
       // 5.B3-7b (O2): a hotplug table since the request renumbered the rows: its mode by value
-      if (m_wHotplug && resIndex >= 0 && job->hotplugTables != m_hotplugTables)
+      else if (m_wHotplug && resIndex >= 0 && job->hotplugTables != m_hotplugTables)
       {
         resIndex = FindResolution(job->res.strId, job->res.fRefreshRate, job->res.dwFlags);
         CLog::Log(resIndex >= 0 ? LOGINFO : LOGERROR,
@@ -2356,7 +2397,7 @@ bool CWinSystemAmlogicGLESContext::MessagePump()
     if (m_wHotplug)
       NoteDriveShadowBackups();
     DISPLAYSTATE::GcSetEnds(created);
-    NoteStartRecoveryReply(*job, created);
+    NoteStartRecoveryReply(*job, created && !job->fellBack);
     ReportDriveSet(*job, created, -1,
                    std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now() - start)
@@ -2690,12 +2731,14 @@ void CWinSystemAmlogicGLESContext::ApplyHotplugReply(SHotplugReply& reply)
         {
           case RestoreForm::ADOPT:
           {
-            // M9: HotplugEvent's two GC calls, the set taking W's reply (today's scan, r2 N4)
-            const int index = FindResolution(job->res.strId, job->res.fRefreshRate, job->res.dwFlags);
+            // M9: HotplugEvent's two GC calls, the set taking W's reply (today's scan, r2 N4);
+            // a fell-back Restore lands GC on the live mode
+            const RESOLUTION_INFO& row = job->fellBack ? job->liveRes : job->res;
+            const int index = FindResolution(row.strId, row.fRefreshRate, row.dwFlags);
             if (index < 0)
             {
               CLog::Log(LOGERROR, "hotplug reply {}: committed mode not in main's table ({} @ {:.3f})",
-                        reply.replyId, job->res.strId, job->res.fRefreshRate);
+                        reply.replyId, row.strId, row.fRefreshRate);
               gcMapped = false;
               break;
             }
@@ -3178,7 +3221,10 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
         created = ApplyDriveReply(*job);
         OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
         if (created)
-          CRenderSystemGLES::ResetRenderSystem(job->res.iWidth, job->res.iHeight);
+        {
+          const RESOLUTION_INFO& size = job->fellBack ? job->liveRes : job->res;
+          CRenderSystemGLES::ResetRenderSystem(size.iWidth, size.iHeight);
+        }
       }
       CLog::Log(created ? LOGINFO : LOGERROR,
                 "TXSTART T={} reply not adopted: its torn-down surface {} at epoch {} (GC "
@@ -3207,17 +3253,18 @@ void CWinSystemAmlogicGLESContext::ApplyStartReply(const std::shared_ptr<SDriveJ
   // failure bookkeeping, as the late-reply path applies a reply
   if (failed)
   {
+    bool created = false;
     {
       std::unique_lock gfxLock(gfx);
       DISPLAYSTATE::CGcSetScope gcSetScope;
       m_guiDiscarded = 0;
       if (!SupersededOnW(*job))
-        ApplyDriveReply(*job);
+        created = ApplyDriveReply(*job);
       OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
     }
     // legacy sets the film's HDR type before its set, whatever the set's result (E28B-9)
     gfx.SetHDRType(job->hdrType);
-    ReportDriveSet(*job, false, -1, -1, false);
+    ReportDriveSet(*job, created, -1, -1, false);
     NoteDriveShadowBackups();
     answer(Answer::FAILED_SET, Form::FAILED);
     return;

@@ -202,8 +202,8 @@ private:
   //! the set (or its handler) failed
   bool ApplyDriveReply(SDriveJob& job);
   //! main's OutputChanged handler for a committed set: S1''s release and asserts, the EGL
-  //! destroy, the new surface, the delay 0 reset, presentation ready
-  bool RebuildGuiSurface(const SDriveJob& job);
+  //! destroy, the new surface (size's), the delay 0 reset, presentation ready
+  bool RebuildGuiSurface(const SDriveJob& job, const RESOLUTION_INFO& size);
   //! the display reset at delay 0 (CreateNewWindow, and 5.B2-5b's handler), armed for the set's
   //! lost generation (5.B3-7a: under OUTPUT::OrderingOn re-checked inside the lock, or dropped)
   void ResetDisplayNow(uint64_t lostGen);
