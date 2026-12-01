@@ -105,6 +105,9 @@ public:
   //! the EDID re-parse; nothing unless a DV stream decodes), on W: today's SETTINGS-lane job's,
   //! or a mid-play job's inside its freeze
   static void ApplyVsvdbSetting();
+  //! main's own mode sets that failed (rejected, fell back, handler failure, given up); not
+  //! the ones W deferred, held or dropped
+  uint64_t FailedSets() const { return m_failedSets; }
   //! 5.G-5 (S11): dolby_vision_enable reads Y (a DV stream decodes)
   static bool DvDecoding();
 
@@ -270,6 +273,7 @@ protected:
   bool m_frac_reclock{false};
   //! the last CreateNewWindow's commit was rejected by the kernel: the live mode runs on
   bool m_lastSetRejected{false};
+  std::atomic<uint64_t> m_failedSets{0};
   bool m_outputWorkerStarted{false};
   bool m_initDummyRead{false}; //!< RefreshResolutions read "dummy_l" before W's start
   //! 5.B2-4's switch (surface epoch, C's cleared UI buffer): OUTPUT::OutputDriveOn() and no

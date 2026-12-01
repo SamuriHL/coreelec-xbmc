@@ -972,6 +972,8 @@ bool CWinSystemAmlogicGLESContext::SetFullScreen(bool fullScreen, RESOLUTION_INF
   const int guiLocked = m_guiLocked;
   m_guiDiscarded = 0;
   const bool created = CreateNewWindow("", fullScreen, res);
+  if (!created)
+    ++m_failedSets;
   // fell back: the GUI is back on the live mode at GC's previous row, which GC reverts to
   const bool fellBack = std::exchange(m_fellBack, false);
   const char* const outcome = created ? "ok" : fellBack ? "fell-back" : "failed";
@@ -1249,6 +1251,7 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
 
   bool created = false;
   bool fellBack = false;
+  bool superseded = false;
   if (gaveUp)
   {
     // the outcome is unknown, not a failure: RM does not retry on it (review S1/S2); main's
@@ -1263,7 +1266,10 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
     OUTPUT::NoteDriveReply(OUTPUT::DriveReply::GAVE_UP);
   }
   else if (SupersededOnW(*job))
+  {
+    superseded = true;
     OUTPUT::NoteDriveReply(job->kind, job->failedUnbound);
+  }
   else
   {
     const auto handlerStart = std::chrono::steady_clock::now();
@@ -1279,6 +1285,8 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
       NoteDriveShadowBackups();
     fellBack = job->fellBack;
   }
+  if (gaveUp || (!created && !superseded) || fellBack)
+    ++m_failedSets;
   if (!gaveUp)
     NoteStartRecoveryReply(*job, created && !fellBack);
   // fell back: the live mode runs at GC's previous row, which GC reverts to

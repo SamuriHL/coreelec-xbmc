@@ -37,6 +37,7 @@
 #include "windowing/amlogic/DisplayState.h"
 #include "windowing/amlogic/OutputWorker.h"
 #include "windowing/amlogic/ThreadRole.h"
+#include "windowing/amlogic/WinSystemAmlogic.h"
 #else
 #define MAINCOUPLING_ACCESSOR(what) static_cast<void>(0)
 #endif
@@ -122,6 +123,17 @@ bool IsDefaultCalibration(const RESOLUTION_INFO& info)
   return info.Overscan.left == 0 && info.Overscan.top == 0 && info.Overscan.right == info.iWidth &&
          info.Overscan.bottom == info.iHeight && info.iSubtitles == info.iHeight &&
          info.fPixelRatio == 1.0f;
+}
+
+// main's own mode sets that failed so far (0 where none are counted)
+uint64_t FailedModeSets()
+{
+#if defined(HAS_LIBAMCODEC)
+  const auto* winSystem = dynamic_cast<const CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
+  return winSystem ? winSystem->FailedSets() : 0;
+#else
+  return 0;
+#endif
 }
 } // unnamed namespace
 
@@ -399,7 +411,16 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
 #if defined(HAS_LIBAMCODEC)
       OUTPUT::CRequestOrigin requestOrigin("user-pick");
 #endif
-      CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(newRes, false);
+      const uint64_t failedBefore = FailedModeSets();
+      CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+      gfx.SetVideoResolution(newRes, false);
+      // a failed set (rejected, fallen back, its handler failed, given up) leaves nothing to
+      // keep: reverted at once, with no dialog
+      if (!m_resolutionChangeAborted && FailedModeSets() != failedBefore)
+      {
+        m_resolutionChangeAborted = true;
+        return false;
+      }
     }
 
     // check if the old or the new resolution was/is windowed
@@ -433,11 +454,18 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
     RESOLUTION newRes = GetResolutionForScreen();
 
     SetCurrentResolution(newRes, false);
+    const uint64_t failedBefore = FailedModeSets();
     {
 #if defined(HAS_LIBAMCODEC)
       OUTPUT::CRequestOrigin requestOrigin("user-pick");
 #endif
       winSystem->GetGfxContext().SetVideoResolution(newRes, true);
+    }
+
+    if (!m_resolutionChangeAborted && FailedModeSets() != failedBefore)
+    {
+      m_resolutionChangeAborted = true;
+      return false;
     }
 
     if (!m_resolutionChangeAborted)
