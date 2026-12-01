@@ -747,6 +747,10 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   }
 
   // refresh backup data
+  const StreamHdrType oldHdrType = m_hdrType;
+  const RenderStereoMode oldStereoMode = m_stereo_mode;
+  const bool oldFullScreen = m_bFullScreen;
+  const bool oldNativeGUI = m_nativeGUI;
   m_hdrType = hdrType;
   m_stereo_mode = stereo_mode;
   m_bFullScreen = fullScreen;
@@ -755,6 +759,23 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   const bool afterBootSet = m_outputWorkerStarted;
   if (!CWinSystemAmlogic::CreateNewWindow(name, fullScreen, res))
   {
+    // a rejected set: the live mode runs on, so the GUI comes back on it (C has no cleared
+    // buffer for this epoch, as for an unparked set)
+    if (!afterBootSet || !m_lastSetRejected || dark)
+      return false;
+    CLog::Log(LOGWARNING, "CWinSystemAmlogicGLESContext::{}: mode {} rejected, staying on {}",
+              __FUNCTION__, res.strId, current_resolution.strId);
+    m_hdrType = oldHdrType;
+    m_stereo_mode = oldStereoMode;
+    m_bFullScreen = oldFullScreen;
+    m_nativeGUI = oldNativeGUI;
+    m_nWidth = current_resolution.iWidth;
+    m_nHeight = current_resolution.iHeight;
+    m_fRefreshRate = current_resolution.fRefreshRate;
+    if (!CreateSurfaceTail(current_resolution, afterBootSet))
+      return false;
+    m_bWindowCreated = true;
+    m_fellBack = true;
     return false;
   }
 
@@ -763,6 +784,11 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   WIRECLASS::CWireClassProbe::Get().Notify("mode set", WIRECLASS::FromHdrType(hdrType));
   OUTPUT::TestStopAt("5");
 
+  return CreateSurfaceTail(res, afterBootSet);
+}
+
+bool CWinSystemAmlogicGLESContext::CreateSurfaceTail(const RESOLUTION_INFO& res, bool afterBootSet)
+{
   uint32_t format = m_pGLContext->GetConfigAttrib(EGL_NATIVE_VISUAL_ID);
   // 5.B2-4: the new surface takes the epoch its detach started (never main's own)
   const bool surfaceEpoch = afterBootSet && SurfaceEpochOn() && m_coordinator;
@@ -946,18 +972,21 @@ bool CWinSystemAmlogicGLESContext::SetFullScreen(bool fullScreen, RESOLUTION_INF
   const int guiLocked = m_guiLocked;
   m_guiDiscarded = 0;
   const bool created = CreateNewWindow("", fullScreen, res);
+  // fell back: the GUI is back on the live mode at GC's previous row, which GC reverts to
+  const bool fellBack = std::exchange(m_fellBack, false);
+  const char* const outcome = created ? "ok" : fellBack ? "fell-back" : "failed";
   if (const auto shadow = std::exchange(m_driveShadow, nullptr))
   {
     NoteDriveShadowBackups();
-    ShadowLog(*shadow, m_ledgerSet, created ? "ok" : "failed");
+    ShadowLog(*shadow, m_ledgerSet, outcome);
   }
   // 5.B2-1: once per mode set that reached its lost walk
   if (m_ledgerSet != ledgerSet)
   {
-    if (!created)
+    if (!created && !fellBack)
       LedgerSetFailed();
     CLog::Log(LOGINFO, "OUTPUTDRIVE set={} {} guiLocked {} discarded {}", m_ledgerSet.load(),
-              created ? "ok" : "failed", guiLocked, m_guiDiscarded);
+              outcome, guiLocked, m_guiDiscarded);
     m_guiLockedLogSet = created ? m_ledgerSet.load() : 0;
   }
   if (!created)

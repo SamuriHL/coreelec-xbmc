@@ -192,6 +192,8 @@ private:
   } m_appliedSet;
   //! the shadow of a set that ran main's mode set job, logged when the set is done
   std::shared_ptr<SDriveShadow> m_driveShadow;
+  //! the last legacy CreateNewWindow was rejected and rebuilt the GUI on the live mode
+  bool m_fellBack{false};
 
   // 5.B2-5b: W runs main's mode sets (design §4.2, §4.5, §4.6; plan rule S1')
   //! main: the request by value, W's job, the bounded wait with the gfx lock released, the reply
@@ -207,6 +209,8 @@ private:
   //! the display reset at delay 0 (CreateNewWindow, and 5.B2-5b's handler), armed for the set's
   //! lost generation (5.B3-7a: under OUTPUT::OrderingOn re-checked inside the lock, or dropped)
   void ResetDisplayNow(uint64_t lostGen);
+  //! CreateNewWindow's GBM and EGL surface at res, the delay 0 reset, presentation ready
+  bool CreateSurfaceTail(const RESOLUTION_INFO& res, bool afterBootSet);
   // 5.B2-6: SETTLE, the delayed display reset on W's clock (design §4.3, §4.4)
   struct SSettle
   {

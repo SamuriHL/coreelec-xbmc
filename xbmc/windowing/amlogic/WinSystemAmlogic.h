@@ -268,6 +268,8 @@ protected:
   bool m_hotplug_mode_switch{false};
   //! the set may re-clock a 1000/1001 rate difference at the live mode string
   bool m_frac_reclock{false};
+  //! the last CreateNewWindow's commit was rejected by the kernel: the live mode runs on
+  bool m_lastSetRejected{false};
   bool m_outputWorkerStarted{false};
   bool m_initDummyRead{false}; //!< RefreshResolutions read "dummy_l" before W's start
   //! 5.B2-4's switch (surface epoch, C's cleared UI buffer): OUTPUT::OutputDriveOn() and no
