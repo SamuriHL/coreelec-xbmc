@@ -1753,8 +1753,10 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
           CLog::Log(LOGWARNING, "ActiveAE - sink reopen drops {} processed buffers of a paused stream",
                     (*it)->m_processingBuffers->m_outputSamples.size());
       }
+      double resampleRatio = 1.0;
       if (initSink && (*it)->m_processingBuffers)
       {
+        resampleRatio = (*it)->m_processingBuffers->GetRR();
         (*it)->m_processingBuffers->Flush();
         (*it)->m_padSplit = false;
         m_discardBufferPools.push_back((*it)->m_processingBuffers->GetResampleBuffers());
@@ -1769,6 +1771,10 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
 
         (*it)->m_processingBuffers->Create(MAX_CACHE_LEVEL * 1000, false, m_settings.stereoupmix,
                                            m_settings.normalizelevels, m_settings.mixSubLevel);
+
+        // A stream only sends its resample ratio when it changes, so keep it
+        // across a sink change
+        (*it)->m_processingBuffers->SetRR(resampleRatio, m_settings.atempoThreshold);
       }
       if (!carried.empty())
       {
