@@ -129,7 +129,15 @@ private:
     int duration;
   } m_buffers[m_numRenderBuffers];
 
+  // a new decoder can start at the pts the previous one ended on
+  bool IsRepeat(uint64_t pts, const std::shared_ptr<CAMLCodec>& codec) const
+  {
+    return pts == m_prevVPts && !m_prevCodec.owner_before(codec) &&
+           !codec.owner_before(m_prevCodec);
+  }
+
   uint64_t m_prevVPts;
+  std::weak_ptr<CAMLCodec> m_prevCodec;
   bool m_bConfigured;
 
   bool m_offThreadPresent{false};

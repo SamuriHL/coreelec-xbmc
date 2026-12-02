@@ -473,6 +473,7 @@ void CRendererAML::Reset()
 {
   std::array<int, 2> reset_arr[m_numRenderBuffers];
   m_prevVPts = DVD_NOPTS_VALUE;
+  m_prevCodec.reset();
 
   for (int i = 0 ; i < m_numRenderBuffers ; ++i)
   {
@@ -574,7 +575,7 @@ void CRendererAML::RenderUpdate(int index, int index2, bool clear, unsigned int 
   if(amli && amli->m_amlCodec)
   {
     uint64_t pts = amli->m_omxPts;
-    if (pts != m_prevVPts)
+    if (!IsRepeat(pts, amli->m_amlCodec))
     {
       bool shown = false;
       amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, m_prevVPts == DVD_NOPTS_VALUE,
@@ -582,6 +583,7 @@ void CRendererAML::RenderUpdate(int index, int index2, bool clear, unsigned int 
       if (shown)
         MarkMetadataShown(amli, "RenderUpdate");
       amli->m_amlCodec->SetVideoRect(m_sourceRect, m_destRect);
+      m_prevCodec = amli->m_amlCodec;
       amli->m_amlCodec = nullptr; //Mark frame as processed
       m_prevVPts = pts;
     }
@@ -757,7 +759,7 @@ void CRendererAML::PresentFrameOnC(int index,
     return;
 
   uint64_t pts = amli->m_omxPts;
-  if (pts == m_prevVPts)
+  if (IsRepeat(pts, amli->m_amlCodec))
     return;
 
   // 5.E3: the first-frame drop is off for the engaged open's first release (RM's
@@ -768,6 +770,7 @@ void CRendererAML::PresentFrameOnC(int index,
     MarkMetadataShown(amli, "PresentFrameOnC");
   if (qbuf)
     *qbuf = amli->m_bufferIndex;
+  m_prevCodec = amli->m_amlCodec;
   codec = std::move(amli->m_amlCodec); // also marks the frame processed
   m_prevVPts = pts;
 }
@@ -968,7 +971,7 @@ void CRendererAML::PresentFrame(int index)
     return;
 
   uint64_t pts = amli->m_omxPts;
-  if (pts == m_prevVPts)
+  if (IsRepeat(pts, amli->m_amlCodec))
     return;
 
   bool shown = false;
@@ -976,6 +979,7 @@ void CRendererAML::PresentFrame(int index)
                                  amli->m_sessionGen, &shown);
   if (shown)
     MarkMetadataShown(amli, "PresentFrame");
+  m_prevCodec = amli->m_amlCodec;
   {
     std::unique_lock lock = LOCKWAIT::Take(m_rectMutex, LOCKWAIT::RECT);
     m_rectCodec = std::move(amli->m_amlCodec); // also marks the frame processed
