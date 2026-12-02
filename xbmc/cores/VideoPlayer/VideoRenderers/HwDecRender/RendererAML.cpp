@@ -26,6 +26,7 @@
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/amlogic/DisplayState.h"
+#include "windowing/amlogic/GraphicsTick.h"
 #include "windowing/amlogic/SettingsMirror.h"
 #include "windowing/amlogic/WinSystemAmlogic.h"
 #include "windowing/WinSystem.h"
@@ -55,6 +56,16 @@ constexpr const char* STEREO_MODE_NAMES[] = {"OFF",
                                              "HARDWAREBASED",
                                              "MONO"};
 static_assert(std::size(STEREO_MODE_NAMES) == static_cast<size_t>(RenderStereoMode::COUNT));
+
+// the picture's metadata becomes the label's: one atomic store, nothing else
+void MarkMetadataShown(const CAMLVideoBuffer* amli, const char* via)
+{
+  CAMLFrameMetadataStore::GetInstance().MarkShown(amli->m_metadataToken, amli->m_frameSeq);
+  if (amli->m_metaLog)
+    GRAPHICSTICK::GTLogF(LOGINFO, "FRAMEMETA shown via {} token {} seq {} pts {:.3f}", via,
+                         amli->m_metadataToken, amli->m_frameSeq,
+                         static_cast<double>(amli->m_omxPts) / DVD_TIME_BASE);
+}
 } // namespace
 
 CRendererAML::~CRendererAML()
@@ -565,8 +576,11 @@ void CRendererAML::RenderUpdate(int index, int index2, bool clear, unsigned int 
     uint64_t pts = amli->m_omxPts;
     if (pts != m_prevVPts)
     {
+      bool shown = false;
       amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, m_prevVPts == DVD_NOPTS_VALUE,
-                                     amli->m_sessionGen);
+                                     amli->m_sessionGen, &shown);
+      if (shown)
+        MarkMetadataShown(amli, "RenderUpdate");
       amli->m_amlCodec->SetVideoRect(m_sourceRect, m_destRect);
       amli->m_amlCodec = nullptr; //Mark frame as processed
       m_prevVPts = pts;
@@ -750,6 +764,8 @@ void CRendererAML::PresentFrameOnC(int index,
   // m_txFirstRelease); kept for legacy and a mid-play renderer rebuild
   amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, m_prevVPts == DVD_NOPTS_VALUE && !startPicture,
                                  amli->m_sessionGen, &shown);
+  if (shown)
+    MarkMetadataShown(amli, "PresentFrameOnC");
   if (qbuf)
     *qbuf = amli->m_bufferIndex;
   codec = std::move(amli->m_amlCodec); // also marks the frame processed
@@ -955,8 +971,11 @@ void CRendererAML::PresentFrame(int index)
   if (pts == m_prevVPts)
     return;
 
+  bool shown = false;
   amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, m_prevVPts == DVD_NOPTS_VALUE,
-                                 amli->m_sessionGen);
+                                 amli->m_sessionGen, &shown);
+  if (shown)
+    MarkMetadataShown(amli, "PresentFrame");
   {
     std::unique_lock lock = LOCKWAIT::Take(m_rectMutex, LOCKWAIT::RECT);
     m_rectCodec = std::move(amli->m_amlCodec); // also marks the frame processed

@@ -6104,7 +6104,6 @@ void CRenderManager::PrepareNextRender(int64_t vblankNs,
   // A hardware-plane renderer cannot take back a released frame, so a pause keeps
   // the display latency (xbmc/xbmc #29406) - except during a display reset, where
   // nothing may reach the plane while the TV relocks.
-  // Twin: CDVDVideoCodecAmlogic::DrainMetadataToClock.
   const bool keepLatency =
       !m_displayLost && m_pRenderer && m_pRenderer->VideoBypassesFramebuffer();
   double renderPts = frameOnScreen;

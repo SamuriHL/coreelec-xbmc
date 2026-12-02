@@ -44,7 +44,10 @@ public:
            uint64_t omxPts,
            int amlDuration,
            uint32_t bufferIndex,
-           uint32_t sessionGen)
+           uint32_t sessionGen,
+           uint32_t metadataToken,
+           uint32_t frameSeq,
+           bool metaLog)
   {
     m_codec = codec;
     m_amlCodec = amlcodec;
@@ -52,6 +55,9 @@ public:
     m_amlDuration = amlDuration;
     m_bufferIndex = bufferIndex;
     m_sessionGen = sessionGen;
+    m_metadataToken = metadataToken;
+    m_frameSeq = frameSeq;
+    m_metaLog = metaLog;
   }
 
   CDVDVideoCodecAmlogic* m_codec;
@@ -62,6 +68,11 @@ public:
   // decode session the buffer belongs to (CAMLCodec::GetSessionGeneration);
   // ReleaseFrame drops indices from closed sessions
   uint32_t m_sessionGen{UINT32_MAX};
+  // the picture's key in CAMLFrameMetadataStore, marked shown when queued
+  uint32_t m_metadataToken{0};
+  uint32_t m_frameSeq{0};
+  // log the shown mark (framemeta_log)
+  bool m_metaLog{false};
 };
 
 class CAMLVideoBufferPool : public IVideoBufferPool
@@ -115,8 +126,6 @@ public:
 
 protected:
   void            Close(void);
-  void            DrainMetadataToClock();
-  double          RenderDisplayLatency();
   void            FrameRateTracking(uint8_t *pData, int iSize, double dts, double pts);
   // Read the CMv4.0 append settings (mode / Smart threshold / display peak) and
   // push them to m_bitstream. Called at stream open and again from AddData when
@@ -168,15 +177,28 @@ private:
   void PublishPairing();
 
   uint32_t m_metadataToken{0};
-  bool m_metaLeadLogged{false};
   bool m_stripHdr10Plus{false};
   bool m_dualLayer{false};
   int m_nalLengthSize{0};
-  double m_lastCommitPts{0.0};
   AMLFrameMetadata m_streamMeta;
   AMLFrameMetadata m_pendingMeta;
-  AMLFrameMetadata m_lastMeta;
+  AMLFrameMetadataPtr m_lastMeta;
   CAMLFrameMetadataSequencer m_metadataSequencer;
+  // output pictures numbered from Open, the metadata of the last one, and the
+  // last value put in the store's map
+  uint32_t m_frameSeq{0};
+  AMLFrameMetadataPtr m_frameMeta;
+  AMLFrameMetadataPtr m_lastInserted;
+  // after a flush or reopen the next picture starts from the value on screen
+  bool m_seedPending{false};
+  bool m_metaLogOn{false};
+  uint64_t m_metaInserts{0};
+  uint64_t m_metaPrunes{0};
+  size_t m_metaMaxMap{0};
+  uint64_t m_metaNoptsSkipped{0};
+  void LogMetadataSummary();
+  // numbers the picture just output and records its metadata in the store
+  void NumberPicture();
   size_t m_packagesBytes = 0;
   bool m_packagesOverflowLogged = false;
   // A timeline restart was stamped on an incoming packet; flush the decoder

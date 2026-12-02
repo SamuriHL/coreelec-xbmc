@@ -10,11 +10,15 @@
 #include "guilib/guiinfo/CEGUIInfoRegistry.h"
 #include "utils/Base64.h"
 #include "utils/TimeUtils.h"
+#include "utils/log.h"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -100,70 +104,180 @@ struct AMLFrameMetadata
   }
 };
 
+// immutable once built, so pictures, the store and label caches share one copy
+using AMLFrameMetadataPtr = std::shared_ptr<const AMLFrameMetadata>;
+
+// The metadata of the picture on screen. The decoder thread numbers its output
+// pictures and records seq -> metadata here; the thread that queues a picture
+// to amvideo marks its (token, seq) shown with one atomic store and touches
+// nothing else, so every allocation and free stays on the decoder thread.
 // A stream switch opens the successor codec before the predecessor is closed,
-// so clearing is gated on an ownership token instead of happening blindly.
+// so every write is gated on the ownership token.
 class CAMLFrameMetadataStore
 {
 public:
+  struct ShownMeta
+  {
+    AMLFrameMetadataPtr meta;
+    uint32_t token{0};
+    uint32_t seq{0}; // the resolved entry's key
+    uint32_t shownSeq{0}; // the last picture marked shown
+    bool log{false};
+  };
+
   static CAMLFrameMetadataStore& GetInstance()
   {
     static CAMLFrameMetadataStore store;
     return store;
   }
 
-  uint32_t Register()
+  uint32_t Register(bool log)
   {
+    AMLFrameMetadataPtr streamMeta;
+    std::map<uint32_t, AMLFrameMetadataPtr> bySeq;
     std::lock_guard lock(m_lock);
-    m_owner = ++m_nextToken;
-    m_meta = {};
+    if (++m_nextToken == 0)
+      ++m_nextToken;
+    m_owner = m_nextToken;
+    m_log = log;
+    m_capLogged = false;
+    streamMeta.swap(m_streamMeta);
+    bySeq.swap(m_bySeq);
     return m_owner;
   }
 
   void Unregister(uint32_t token)
   {
+    AMLFrameMetadataPtr streamMeta;
+    std::map<uint32_t, AMLFrameMetadataPtr> bySeq;
     std::lock_guard lock(m_lock);
-    if (m_owner == token)
+    if (m_owner != token)
+      return;
+    m_owner = 0;
+    streamMeta.swap(m_streamMeta);
+    bySeq.swap(m_bySeq);
+  }
+
+  void SetStreamMeta(uint32_t token, AMLFrameMetadataPtr meta)
+  {
+    std::lock_guard lock(m_lock);
+    if (token != 0 && m_owner == token)
+      m_streamMeta.swap(meta);
+  }
+
+  void Insert(uint32_t token, uint32_t seq, AMLFrameMetadataPtr meta)
+  {
+    std::lock_guard lock(m_lock);
+    if (token != 0 && m_owner == token)
+      m_bySeq[seq] = std::move(meta);
+  }
+
+  // drops the entries below the one the shown seq resolves to; returns how
+  // many, and the map size after
+  size_t Prune(uint32_t token, size_t& size)
+  {
+    std::map<uint32_t, AMLFrameMetadataPtr> dead;
+    bool capHit = false;
     {
-      m_owner = 0;
-      m_meta = {};
+      std::lock_guard lock(m_lock);
+      size = 0;
+      if (token == 0 || m_owner != token)
+        return 0;
+      const uint64_t shown = m_shown.load(std::memory_order_acquire);
+      if (static_cast<uint32_t>(shown >> 32) == token)
+      {
+        auto floor = m_bySeq.upper_bound(static_cast<uint32_t>(shown));
+        if (floor != m_bySeq.begin())
+          --floor;
+        while (m_bySeq.begin() != floor)
+          dead.insert(m_bySeq.extract(m_bySeq.begin()));
+      }
+      // only reachable if pictures are queued without being marked shown
+      while (m_bySeq.size() > MAP_CAP)
+      {
+        dead.insert(m_bySeq.extract(m_bySeq.begin()));
+        if (!m_capLogged)
+          m_capLogged = capHit = true;
+      }
+      size = m_bySeq.size();
     }
+    if (capHit)
+      CLog::Log(LOGWARNING, "FRAMEMETA map cap {} reached: pictures are not marked shown",
+                MAP_CAP);
+    return dead.size();
   }
 
-  void Publish(uint32_t token, const AMLFrameMetadata& meta)
+  // the value GetShown() resolves, for the owner; the stream value otherwise
+  AMLFrameMetadataPtr Shown(uint32_t token) const
   {
     std::lock_guard lock(m_lock);
-    if (token != 0 && m_owner == token && !(m_meta == meta))
-      m_meta = meta;
+    if (token == 0 || m_owner != token)
+      return m_streamMeta;
+    return ResolveLocked(m_shown.load(std::memory_order_acquire)).meta;
   }
 
-  AMLFrameMetadata Get() const
+  void MarkShown(uint32_t token, uint32_t seq) noexcept
+  {
+    m_shown.store((static_cast<uint64_t>(token) << 32) | seq, std::memory_order_release);
+  }
+
+  ShownMeta GetShown() const
   {
     std::lock_guard lock(m_lock);
-    return m_meta;
+    return ResolveLocked(m_shown.load(std::memory_order_acquire));
   }
 
 private:
   CAMLFrameMetadataStore() = default;
 
+  ShownMeta ResolveLocked(uint64_t shown) const
+  {
+    ShownMeta out;
+    out.log = m_log;
+    const uint32_t token = static_cast<uint32_t>(shown >> 32);
+    if (m_owner != 0 && token == m_owner)
+    {
+      auto it = m_bySeq.upper_bound(static_cast<uint32_t>(shown));
+      if (it != m_bySeq.begin())
+      {
+        --it;
+        out.meta = it->second;
+        out.token = token;
+        out.seq = it->first;
+        out.shownSeq = static_cast<uint32_t>(shown);
+        return out;
+      }
+    }
+    out.meta = m_streamMeta;
+    return out;
+  }
+
+  static constexpr size_t MAP_CAP = 256;
+  static_assert(std::atomic<uint64_t>::is_always_lock_free);
+
   mutable std::mutex m_lock;
-  AMLFrameMetadata m_meta;
   uint32_t m_owner{0};
   uint32_t m_nextToken{0};
+  bool m_log{false};
+  bool m_capLogged{false};
+  AMLFrameMetadataPtr m_streamMeta;
+  std::map<uint32_t, AMLFrameMetadataPtr> m_bySeq;
+  std::atomic<uint64_t> m_shown{0};
 };
 
-// Orders metadata by presentation: committed per pts at decode, released when
-// the drain target reaches their pts. All methods run on the VideoPlayerVideo
-// thread.
+// Maps decoded pictures back to their packets: committed per packet pts at
+// decode, consumed by the pts of each picture the decoder outputs. All methods
+// run on the VideoPlayerVideo thread.
 class CAMLFrameMetadataSequencer
 {
 public:
-  void Commit(double pts, const AMLFrameMetadata& meta)
+  void Commit(double pts, AMLFrameMetadataPtr meta)
   {
     // a pts far below the newest queued entry means the feed jumped backwards
     // without a flush, and the stranded entries would otherwise win eviction
     if (!m_queue.empty() && pts + BACKWARD_JUMP < m_queue.rbegin()->first)
       m_queue.clear();
-    m_queue[pts] = meta;
+    m_queue[pts] = {std::move(meta), m_nextOrdinal++};
     if (m_queue.size() > MAX_DEPTH)
       Compact();
     // the oldest entries are the next to be consumed, so overflow drops newest
@@ -172,23 +286,33 @@ public:
   }
 
   // newest entry at or before pts, consuming everything up to it. A miss keeps
-  // the queue intact so the caller can hold the last published values.
-  bool Consume(double pts, AMLFrameMetadata& meta)
+  // the queue and meta intact, so the picture carries the values before it.
+  // key and ordinal identify the entry taken, for the diagnostic log.
+  bool Consume(double pts, AMLFrameMetadataPtr& meta, double& key, uint64_t& ordinal)
   {
     auto it = m_queue.upper_bound(pts + PTS_TOLERANCE);
     if (it == m_queue.begin())
       return false;
     --it;
-    meta = it->second;
+    key = it->first;
+    ordinal = it->second.ordinal;
+    meta = std::move(it->second.meta);
     m_queue.erase(m_queue.begin(), std::next(it));
     return true;
   }
 
-  bool Empty() const { return m_queue.empty(); }
+  // the ordinal the next commit gets
+  uint64_t NextOrdinal() const { return m_nextOrdinal; }
 
   void Reset() { m_queue.clear(); }
 
 private:
+  struct Entry
+  {
+    AMLFrameMetadataPtr meta;
+    uint64_t ordinal{0};
+  };
+
   // an entry equal to its pts predecessor can go; the newest stay untouched
   // since a late reordered commit could still land between them
   void Compact()
@@ -198,7 +322,7 @@ private:
     const auto stop = std::prev(m_queue.end(), REORDER_MARGIN);
     for (auto it = std::next(m_queue.begin()); it != stop;)
     {
-      if (it->second == std::prev(it)->second)
+      if (it->second.meta == std::prev(it)->second.meta)
         it = m_queue.erase(it);
       else
         ++it;
@@ -211,21 +335,35 @@ private:
   static constexpr size_t MAX_DEPTH = 512;
   static constexpr size_t REORDER_MARGIN = 64;
 
-  std::map<double, AMLFrameMetadata> m_queue;
+  std::map<double, Entry> m_queue;
+  uint64_t m_nextOrdinal{0};
 };
 
 // one store snapshot per render pass so a consumer cannot mix payloads from
-// different video frames, and thread_local avoids a shared cache lock
+// different video frames, and thread_local avoids a shared cache lock. The
+// JSON is only rebuilt when the resolved value changes.
 inline const std::string& AMLGetCachedSideData()
 {
   thread_local std::string cached;
+  thread_local AMLFrameMetadataPtr cachedMeta;
   thread_local unsigned int cachedFrameTime = 0;
   thread_local bool cachedOnce = false;
 
   const unsigned int frameTime = CTimeUtils::GetFrameTime();
   if (!cachedOnce || frameTime != cachedFrameTime)
   {
-    cached = CAMLFrameMetadataStore::GetInstance().Get().ComposeSideData();
+    CAMLFrameMetadataStore::ShownMeta shown = CAMLFrameMetadataStore::GetInstance().GetShown();
+    if (!cachedOnce || shown.meta != cachedMeta)
+    {
+      cached = shown.meta ? shown.meta->ComposeSideData() : std::string();
+      cachedMeta = std::move(shown.meta);
+      if (shown.log)
+        CLog::Log(LOGINFO, "FRAMEMETA label token {} seq {} shown {} at {} ns", shown.token,
+                  shown.seq, shown.shownSeq,
+                  std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      std::chrono::steady_clock::now().time_since_epoch())
+                      .count());
+    }
     cachedFrameTime = frameTime;
     cachedOnce = true;
   }

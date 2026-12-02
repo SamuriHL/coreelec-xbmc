@@ -15,8 +15,8 @@
 #include "windowing/amlogic/GraphicsTick.h"
 #include "utils/PresentationTimeline.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
-#include "DVDClock.h"
 #include "DVDStreamInfo.h"
+#include "filesystem/File.h"
 #include "AMLCodec.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "ServiceBroker.h"
@@ -29,7 +29,6 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Thread.h"
-#include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
 #include <cstdint>
@@ -600,9 +599,16 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
   m_dualLayer = hints.dovi.el_present_flag;
 
   m_pendingMeta = m_streamMeta;
-  m_lastMeta = m_streamMeta;
-  m_metadataToken = CAMLFrameMetadataStore::GetInstance().Register();
-  CAMLFrameMetadataStore::GetInstance().Publish(m_metadataToken, m_streamMeta);
+  m_lastMeta = std::make_shared<const AMLFrameMetadata>(m_streamMeta);
+  m_frameMeta = nullptr;
+  m_lastInserted = nullptr;
+  m_frameSeq = 0;
+  m_seedPending = false;
+  m_metaLogOn = XFILE::CFile::Exists("special://profile/framemeta_log");
+  m_metaInserts = m_metaPrunes = m_metaNoptsSkipped = 0;
+  m_metaMaxMap = 0;
+  m_metadataToken = CAMLFrameMetadataStore::GetInstance().Register(m_metaLogOn);
+  CAMLFrameMetadataStore::GetInstance().SetStreamMeta(m_metadataToken, m_lastMeta);
 
   CLog::Log(LOGINFO, "{}: Opened Amlogic Codec", __MODULE_NAME__);
   return true;
@@ -624,6 +630,8 @@ void CDVDVideoCodecAmlogic::Close(void)
   // a successor codec may already own the store, so Unregister only clears our own values
   if (m_metadataToken)
   {
+    if (m_metaLogOn)
+      LogMetadataSummary();
     CAMLFrameMetadataStore::GetInstance().Unregister(m_metadataToken);
     m_metadataToken = 0;
   }
@@ -752,7 +760,6 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
   if (m_nonBlocking && m_Codec && m_Codec->InputBlocked())
     return false;
 
-  DrainMetadataToClock();
   PublishPairing();
   if (PRESENTATION::StallDiagLine())
     GRAPHICSTICK::GTLogF(LOGINFO,
@@ -1267,18 +1274,25 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
     PRESENTATION::StallDiag().decoderInPts.store(mergedPts, std::memory_order_relaxed);
   if (data_added && packet.pData)
   {
-    m_pendingMeta.Inherit(m_lastMeta);
-    m_lastMeta = m_pendingMeta;
+    m_pendingMeta.Inherit(*m_lastMeta);
+    // consecutive frames with equal values share one copy
+    if (!(m_pendingMeta == *m_lastMeta))
+      m_lastMeta = std::make_shared<const AMLFrameMetadata>(m_pendingMeta);
     // mergedPts, not packet.pts: when the EL completes a dual-layer pair,
     // packet is the EL, whose pts can be NOPTS or far stale while the BL's is
     // the timestamp the decoder was actually given (and the one the picture
     // will come out with).
-    if (m_hints.ptsinvalid || mergedPts == DVD_NOPTS_VALUE)
-      CAMLFrameMetadataStore::GetInstance().Publish(m_metadataToken, m_pendingMeta);
+    if (m_hints.ptsinvalid)
+      CAMLFrameMetadataStore::GetInstance().SetStreamMeta(m_metadataToken, m_lastMeta);
+    else if (mergedPts != DVD_NOPTS_VALUE)
+      m_metadataSequencer.Commit(mergedPts, m_lastMeta);
     else
     {
-      m_metadataSequencer.Commit(mergedPts, m_pendingMeta);
-      m_lastCommitPts = mergedPts;
+      // a lone NOPTS packet (a BD seam blanks the BL's timestamps) has no
+      // picture to key on; the next committed entry inherits its values
+      ++m_metaNoptsSkipped;
+      if (m_metaLogOn)
+        CLog::Log(LOGINFO, "FRAMEMETA nopts skip dts {:.3f}", mergedDts / DVD_TIME_BASE);
     }
     m_pendingMeta = m_streamMeta;
   }
@@ -1292,129 +1306,10 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
   return data_added;
 }
 
-// the latency the renderer adds when it schedules a frame for display,
-// see CRenderManager::PrepareNextRender and UpdateLatencyTweak
-double CDVDVideoCodecAmlogic::RenderDisplayLatency()
+void CDVDVideoCodecAmlogic::LogMetadataSummary()
 {
-  const auto winSystem = CServiceBroker::GetWinSystem();
-  const double videoDelay =
-      static_cast<double>(m_processInfo.GetVideoSettings().m_AudioDelay) * 1000.0;
-  // 5.V2-4b: the coordinator's composition, from the mode on the link (no GC read); the tweak
-  // always counts here
-  if (CRenderManager::ComposesTiming())
-  {
-    const auto state = DISPLAYSTATE::Get();
-    const CRenderManager::SComposedTiming timing = CRenderManager::ComposeTiming(
-        state.get(), m_hints.hdrType, AML_VD1_PRESENT_VBLANKS, false);
-    return DVD_MSEC_TO_TIME(timing.latencyMs - videoDelay -
-                            static_cast<double>(winSystem->GetFrameLatencyAdjustment()));
-  }
-  CGraphicContext& gfx = winSystem->GetGfxContext();
-
-  const bool hdrDisplay = winSystem->GetOSHDRStatus() == HDR_STATUS::HDR_ON;
-  bool isHDRUsed = hdrDisplay && m_hints.hdrType != StreamHdrType::HDR_TYPE_NONE;
-  float refresh = gfx.GetFPS();
-  const bool windowed = gfx.GetVideoResolution() == RES_WINDOW;
-  if (windowed)
-    refresh = 0;
-
-  const int height = gfx.GetResInfo().iScreenHeight;
-  const auto advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
-  double latencyTweak =
-      static_cast<double>(advancedSettings->GetLatencyTweak(refresh, isHDRUsed, height));
-
-  const float fps = gfx.GetFPS();
-  double display =
-      fps > 0.0f ? AML_VD1_PRESENT_VBLANKS * 1000.0 / static_cast<double>(fps) : 0.0;
-  // 5.B2-3: the committed mode's, after the shadow below compared today's
-  DISPLAYSTATE::ModeTiming committed;
-  const bool fromCommit = DISPLAYSTATE::CommitTimingOn() &&
-                          DISPLAYSTATE::CommittedTiming(committed, "mode@dvca-latency");
-  if (aml_displaystate_on())
-  {
-    const auto shadow = DISPLAYSTATE::BeginModeShadow();
-    const DISPLAYSTATE::DisplayState* state = shadow.state.get();
-    double stateLatency = 0.0;
-    if (state)
-      stateLatency = static_cast<double>(advancedSettings->GetLatencyTweak(
-                         state->windowed ? 0.0f : state->fps, isHDRUsed, state->screenHeight)) +
-                     AML_VD1_PRESENT_VBLANKS * 1000.0 / static_cast<double>(state->fps);
-    const bool fracHeld = DISPLAYSTATE::FracHeld(shadow, fps);
-    DISPLAYSTATE::CountMode(shadow, "fps@dvca-latency", fps, state ? state->fps : 0.0f, fracHeld);
-    DISPLAYSTATE::CountMode(shadow, "height@dvca-latency", height, state ? state->screenHeight : 0);
-    DISPLAYSTATE::CountMode(shadow, "windowed@dvca-latency", windowed, state && state->windowed);
-    DISPLAYSTATE::CountMode(shadow, "latency@dvca-latency", latencyTweak + display, stateLatency,
-                            fracHeld);
-  }
-  if (fromCommit)
-  {
-    if (!committed.todaysTweak)
-    {
-      isHDRUsed =
-          DISPLAYSTATE::HdrDisplay(hdrDisplay) && m_hints.hdrType != StreamHdrType::HDR_TYPE_NONE;
-      latencyTweak = static_cast<double>(advancedSettings->GetLatencyTweak(
-          committed.windowed ? 0.0f : committed.fps, isHDRUsed, committed.screenHeight));
-    }
-    display = AML_VD1_PRESENT_VBLANKS * 1000.0 / static_cast<double>(committed.fps);
-  }
-  return DVD_MSEC_TO_TIME(latencyTweak + display - videoDelay -
-                          static_cast<double>(winSystem->GetFrameLatencyAdjustment()));
-}
-
-// publishes every committed value whose frame the renderer has scheduled
-// for display. A miss keeps the last published values
-void CDVDVideoCodecAmlogic::DrainMetadataToClock()
-{
-  if (!m_hints.pClock || m_metadataSequencer.Empty())
-    return;
-
-  // the AML renderer keeps the display latency while paused, except during a
-  // display reset (CRenderManager::PrepareNextRender); this label-only target
-  // keeps it throughout. Before a start the clock has yet to make, the
-  // renderer selects by the clock on screen then, and so does this.
-  double target = m_hints.pClock->GetClock() + RenderDisplayLatency();
-  int64_t startNs = 0;
-  double startClock = 0.0;
-  if (m_hints.pClock->GetPendingStart(startNs, startClock))
-  {
-    target = startClock;
-    if (startNs)
-    {
-      struct timespec now = {};
-      clock_gettime(CLOCK_MONOTONIC, &now);
-      const double nowUs = static_cast<double>(now.tv_sec) * 1e6 + now.tv_nsec / 1e3;
-      target += std::max(0.0, nowUs + RenderDisplayLatency() - startNs / 1e3);
-    }
-    float fps;
-    DISPLAYSTATE::ModeTiming committed;
-    // 5.V2-4b: the last committed mode's (no GC read)
-    if (CRenderManager::ComposesTiming())
-    {
-      const auto state = DISPLAYSTATE::Get();
-      fps = state ? state->fps : 60.0f;
-    }
-    else
-    {
-      fps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS();
-      if (DISPLAYSTATE::CommitTimingOn() &&
-          DISPLAYSTATE::CommittedTiming(committed, "fps@dvca-meta"))
-        fps = committed.fps;
-    }
-    if (fps > 0.0f)
-      target += DVD_TIME_BASE / 2.0 / static_cast<double>(fps);
-  }
-
-  AMLFrameMetadata meta;
-  if (m_metadataSequencer.Consume(target, meta))
-  {
-    CAMLFrameMetadataStore::GetInstance().Publish(m_metadataToken, meta);
-    if (!m_metaLeadLogged)
-    {
-      m_metaLeadLogged = true;
-      CLog::Log(LOGDEBUG, "{}: frame metadata pts lead {:.3f}", __MODULE_NAME__,
-                (m_lastCommitPts - target) / DVD_TIME_BASE);
-    }
-  }
+  CLog::Log(LOGINFO, "FRAMEMETA inserts {} prunes {} max map {} nopts skipped {}", m_metaInserts,
+            m_metaPrunes, m_metaMaxMap, m_metaNoptsSkipped);
 }
 
 void CDVDVideoCodecAmlogic::PublishPairing()
@@ -1463,6 +1358,7 @@ void CDVDVideoCodecAmlogic::Reset(void)
   m_has_keyframe = false;
   m_metadataSequencer.Reset();
   m_pendingMeta = m_streamMeta;
+  m_seedPending = true;
   if (m_bitstream)
   {
     switch(m_hints.codec)
@@ -1489,8 +1385,9 @@ void CDVDVideoCodecAmlogic::Reset(void)
 
 void CDVDVideoCodecAmlogic::ResetSegmentState(void)
 {
-  // Seamless Blu-ray playitem boundary: drop the DV metadata sequencer's
-  // position in the clip that ended.
+  // Seamless Blu-ray playitem boundary. The metadata sequencer keeps its
+  // entries: the outgoing clip's pictures are still to come out and consume
+  // theirs, and a real backward jump clears it on the next commit.
   //
   // m_packages is deliberately NOT cleared. Where this message lands relative to
   // the packets depends on the seam: on a held seam it follows the packet that
@@ -1501,8 +1398,9 @@ void CDVDVideoCodecAmlogic::ResetSegmentState(void)
   // layers alternate which arrives first. Clearing here freed that layer (at a
   // held seam, the incoming keyframe) and left the next access unit to pair
   // blind, which is the stall this exists to stop.
-  m_metadataSequencer.Reset();
   m_pendingMeta = m_streamMeta;
+  if (m_metaLogOn)
+    CLog::Log(LOGINFO, "FRAMEMETA seam ord {}", m_metadataSequencer.NextOrdinal());
 
   // The decoder flush is NOT done here. This message cannot be ordered against
   // the keyframe it must not destroy - see the discontinuity test in AddData,
@@ -1532,6 +1430,9 @@ void CDVDVideoCodecAmlogic::Reopen(void)
 
   m_mpeg2_sequence_pts = 0;
   m_has_keyframe = false;
+  m_metadataSequencer.Reset();
+  m_pendingMeta = m_streamMeta;
+  m_seedPending = true;
   if (m_bitstream)
   {
     switch(m_hints.codec)
@@ -1555,10 +1456,40 @@ void CDVDVideoCodecAmlogic::Reopen(void)
   m_timeoutFlushCount = 0;
 }
 
+void CDVDVideoCodecAmlogic::NumberPicture()
+{
+  CAMLFrameMetadataStore& store = CAMLFrameMetadataStore::GetInstance();
+  if (m_seedPending)
+  {
+    // a Consume miss after a flush holds what is on screen, never a flushed
+    // entry decoded before it
+    m_seedPending = false;
+    m_frameMeta = store.Shown(m_metadataToken);
+    m_lastInserted = nullptr;
+  }
+  ++m_frameSeq;
+
+  const double pts = static_cast<double>(m_Codec->GetOMXPts());
+  double key = 0.0;
+  uint64_t ordinal = 0;
+  const bool hit = m_metadataSequencer.Consume(pts, m_frameMeta, key, ordinal);
+  if (m_metaLogOn)
+    CLog::Log(LOGINFO, "FRAMEMETA consume pts {:.3f} key {:.3f} ord {} hit {}",
+              pts / DVD_TIME_BASE, hit ? key / DVD_TIME_BASE : 0.0,
+              hit ? static_cast<int64_t>(ordinal) : -1, hit);
+
+  if (m_hints.ptsinvalid || !m_frameMeta || m_frameMeta == m_lastInserted)
+    return;
+
+  store.Insert(m_metadataToken, m_frameSeq, m_frameMeta);
+  m_lastInserted = m_frameMeta;
+  ++m_metaInserts;
+  if (m_metaLogOn)
+    CLog::Log(LOGINFO, "FRAMEMETA insert seq {} pts {:.3f}", m_frameSeq, pts / DVD_TIME_BASE);
+}
+
 CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoPicture)
 {
-  DrainMetadataToClock();
-
   if (!m_Codec)
     return VC_ERROR;
 
@@ -1616,10 +1547,16 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
     pVideoPicture->videoBuffer = nullptr;
     pVideoPicture->SetParams(m_videobuffer);
 
+    NumberPicture();
+
     pVideoPicture->videoBuffer = m_videoBufferPool->Get();
     static_cast<CAMLVideoBuffer*>(pVideoPicture->videoBuffer)->Set(this, m_Codec,
      m_Codec->GetOMXPts(), m_Codec->GetAmlDuration(), m_Codec->GetBufferIndex(),
-     m_Codec->GetSessionGeneration());
+     m_Codec->GetSessionGeneration(), m_metadataToken, m_frameSeq, m_metaLogOn);
+
+    size_t mapSize = 0;
+    m_metaPrunes += CAMLFrameMetadataStore::GetInstance().Prune(m_metadataToken, mapSize);
+    m_metaMaxMap = std::max(m_metaMaxMap, mapSize);
   }
 
   // check for mpeg2 aspect ratio changes
