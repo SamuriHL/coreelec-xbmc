@@ -14700,7 +14700,8 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
     }
 
     // purge any pending PLAYER_STARTED messages
-    m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
+    if (sync)
+      m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
 
     // we should now wait for init cache
     SetCaching(CACHESTATE_FLUSH);
