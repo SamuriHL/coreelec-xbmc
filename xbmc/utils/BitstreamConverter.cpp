@@ -643,7 +643,8 @@ static uint8_t hevc_layer_id(const uint8_t* nal)
   return ((nal[0] & 0x1) << 5) | (nal[1] >> 3);
 }
 
-static bool hevc_has_parameter_set(const uint8_t* data, int size)
+// baseLayerOnly: a kept non-base layer's VPS/SPS does not start the decoder
+static bool hevc_has_parameter_set(const uint8_t* data, int size, bool baseLayerOnly = false)
 {
   const uint8_t* const end = data + size;
   const uint8_t* nal = avc_find_startcode(data, end);
@@ -655,7 +656,8 @@ static bool hevc_has_parameter_set(const uint8_t* data, int size)
       break;
 
     const uint8_t unitType = (*nal >> 1) & 0x3f;
-    if (unitType == HEVC_NAL_VPS || unitType == HEVC_NAL_SPS)
+    if ((unitType == HEVC_NAL_VPS || unitType == HEVC_NAL_SPS) &&
+        (!baseLayerOnly || (end - nal >= 2 && hevc_layer_id(nal) == 0)))
       return true;
     nal = avc_find_startcode(nal, end);
   }
@@ -1013,7 +1015,7 @@ bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
         else
         {
           if (!m_start_decode && m_codec == AV_CODEC_ID_HEVC)
-            m_start_decode = hevc_has_parameter_set(pData, iSize);
+            m_start_decode = hevc_has_parameter_set(pData, iSize, m_keepHevcLayers);
 
           if (m_convert_dovi || m_process_dovi_rpu)
           {
