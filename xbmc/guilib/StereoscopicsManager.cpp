@@ -46,6 +46,26 @@
 #endif
 
 #include <stdlib.h>
+#include <utility>
+
+namespace
+{
+//! the reason the stereo mode setting is written on this thread, for the settings callback
+//! (ApplyStereoMode); unset: a user change (actions, the settings page, JSON-RPC)
+thread_local const char* t_stereoWhy = nullptr;
+
+class CStereoWhy
+{
+public:
+  explicit CStereoWhy(const char* why) : m_previous(std::exchange(t_stereoWhy, why)) {}
+  ~CStereoWhy() { t_stereoWhy = m_previous; }
+  CStereoWhy(const CStereoWhy&) = delete;
+  CStereoWhy& operator=(const CStereoWhy&) = delete;
+
+private:
+  const char* m_previous;
+};
+} // namespace
 
 struct StereoModeMap
 {
@@ -109,6 +129,7 @@ CStereoscopicsManager::~CStereoscopicsManager(void)
 void CStereoscopicsManager::Initialize()
 {
   // turn off stereo mode on XBMC startup
+  CStereoWhy why("3D init");
   SetStereoMode(RenderStereoMode::OFF);
 }
 
@@ -125,9 +146,13 @@ void CStereoscopicsManager::SetStereoModeByUser(const RenderStereoMode mode)
     m_lastStereoModeSetByUser = m_stereoModeSetByUser;
 
   m_stereoModeSetByUser = mode;
+  CStereoWhy why("user 3D");
+  const RenderStereoMode before = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
   SetStereoMode(mode);
 #if defined(HAS_LIBAMCODEC)
-  DISPLAYSTATE::PublishDecideInputsMidPlay("user 3D");
+  // a change of the GUI's mode is published where it is applied; the user mode alone is not
+  if (CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode() == before)
+    DISPLAYSTATE::PublishDecideInputsMidPlay("user 3D");
 #endif
 }
 
@@ -546,6 +571,10 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
     CServiceBroker::GetWinSystem()->GetGfxContext().SetStereoMode(mode);
     CLog::Log(LOGDEBUG, "StereoscopicsManager: stereo mode changed to {}",
               ConvertGuiStereoModeToString(mode));
+#if defined(HAS_LIBAMCODEC)
+    // after GC's set: the published inputs carry the mode just applied
+    DISPLAYSTATE::PublishDecideInputsMidPlay(t_stereoWhy ? t_stereoWhy : "user 3D");
+#endif
     {
       const auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
@@ -595,6 +624,7 @@ void CStereoscopicsManager::OnStreamChange()
 {
   STEREOSCOPIC_PLAYBACK_MODE playbackMode = static_cast<STEREOSCOPIC_PLAYBACK_MODE>(m_settings->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE));
   RenderStereoMode mode = GetStereoMode();
+  CStereoWhy why("3D stream");
 
   // early return if playback mode should be ignored and we're in no stereoscopic mode right now
   if ((playbackMode == STEREOSCOPIC_PLAYBACK_MODE_IGNORE && mode == RenderStereoMode::OFF) ||
@@ -699,13 +729,17 @@ void CStereoscopicsManager::OnPlaybackStopped(void)
 {
   RenderStereoMode mode = GetStereoMode();
 
-  if (m_settings->GetBool(CSettings::SETTING_VIDEOPLAYER_QUITSTEREOMODEONSTOP) &&
-      mode != RenderStereoMode::OFF)
-    SetStereoMode(RenderStereoMode::OFF);
-
   // reset user modes on playback end to start over new on next playback and not end up in a probably unwanted mode
+  // (before the set below, so its publish carries the reset user mode)
   if (m_stereoModeSetByUser != RenderStereoMode::OFF)
     m_lastStereoModeSetByUser = m_stereoModeSetByUser;
 
   m_stereoModeSetByUser = RenderStereoMode::UNDEFINED;
+
+  if (m_settings->GetBool(CSettings::SETTING_VIDEOPLAYER_QUITSTEREOMODEONSTOP) &&
+      mode != RenderStereoMode::OFF)
+  {
+    CStereoWhy why("3D stop");
+    SetStereoMode(RenderStereoMode::OFF);
+  }
 }
