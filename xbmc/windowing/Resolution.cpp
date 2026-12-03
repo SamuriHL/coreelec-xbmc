@@ -210,7 +210,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
         // them on playback start. Especially interlaced content is not properly detected
         // and this causes ugly double switching.
         // This won't allow 25p / 30p playback on native refreshrate by default
-        if ((info.fRefreshRate > 30) || (MathUtils::FloatEquals(info.fRefreshRate, 24.0f, 0.1f)))
+        if ((info.fRefreshRate > 30) || (MathUtils::FloatEquals(info.fRefreshRate, 24.0f, 0.1f)) ||
+            (dwFlags & D3DPRESENTFLAG_MODE3DFP))
           indexList.push_back(mapped);
       }
     }
