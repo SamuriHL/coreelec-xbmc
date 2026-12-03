@@ -342,7 +342,7 @@ SAmlAxisOut ComputeAmlAxis(const SAmlAxisIn& in)
   else if (in.stereoMode == RenderStereoMode::HARDWAREBASED)
   {
     // 3D frame packed output: the screen height from the graphic context (fullscreen only)
-    dst_rect.y2 = in.hwHeight * 2 + in.hwBlanking;
+    dst_rect.y2 = dst_rect.y1 + in.hwHeight * 2 + in.hwBlanking;
   }
   out.dest = dst_rect;
 

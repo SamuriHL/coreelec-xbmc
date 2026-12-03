@@ -4703,7 +4703,7 @@ VIDEOGEOMETRY::SAmlAxisOut CAMLCodec::ComputeAmlAxisHead(CRect dst_rect,
     // 3D frame packed output: get the screen height from the graphic context
     // (will work in fullscreen mode only)
     RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
-    dst_rect.y2 = info.iHeight * 2 + info.iBlanking;
+    dst_rect.y2 = dst_rect.y1 + info.iHeight * 2 + info.iBlanking;
   }
 
   VIDEOGEOMETRY::SAmlAxisOut out;
