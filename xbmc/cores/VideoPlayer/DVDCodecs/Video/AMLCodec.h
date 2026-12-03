@@ -107,6 +107,17 @@ public:
   void          WriteDrainPadding();
   void          SignalDecoderEos();
   void          ClearDecoderEos();
+  void          SetHevcMvPair(int doubleWriteMode, int pocOffset)
+  {
+    m_hevcMvPairDoubleWrite = doubleWriteMode;
+    m_hevcMvPairPocOffset = pocOffset;
+    m_hevcMvPairBaseLeft = true;
+  }
+  void          SetHevcMvPairBaseLeft(bool baseLeft) { m_hevcMvPairBaseLeft = baseLeft; }
+  //! the decoder packs the views of an MV-HEVC pair (set before OpenDecoder)
+  bool          HevcMvPair() const { return m_hevcMvPairDoubleWrite != 0; }
+  //! the pair's views are swapped: by the stream's eye order and the stereo invert setting
+  bool          HevcMvPairSwap() const;
   void          SetVideoRect(const CRect &SrcRect, const CRect &DestRect);
   //! SetVideoRect's geometry and picture adjustments only, for a GUI pass
   //! with no new frame (nothing about whether the layer is on). Without
@@ -142,6 +153,8 @@ public:
   {
     RenderStereoMode stereoMode = RenderStereoMode::OFF;
     FullStereoFp fullStereoFp = FullStereoFp::NONE;
+    bool mvHevcPair = false;
+    bool mvHevcSwap = false;
     bool support3d = false;
     bool nonLinear = false;
     bool operator==(const SFrameLockedIn&) const = default;
@@ -221,6 +234,11 @@ private:
   //! a full frame packing is on: written by Set3dMode only (C, or main off the path);
   //! CloseDecoder turns the mode off
   std::atomic<bool> m_fullStereoFramePacking{false};
+  std::atomic<int> m_hevcMvPairDoubleWrite{0};
+  int              m_hevcMvPairPocOffset{0};
+  //! main's last swap write, off the path
+  std::atomic<bool> m_hevcMvPairSwap{false};
+  std::atomic<bool> m_hevcMvPairBaseLeft{true};
 
   static const unsigned int STATE_PREFILLED  = 1;
   static const unsigned int STATE_HASPTS     = 2;

@@ -618,7 +618,9 @@ void CRendererAML::ShadowB(uint64_t request)
   mainViewMode.pixelRatio = CDisplaySettings::GetInstance().GetPixelRatio();
   mainViewMode.zoomAmount = CDisplaySettings::GetInstance().GetZoomAmount();
   mainViewMode.verticalShift = CDisplaySettings::GetInstance().GetVerticalShift();
-  const SOnC onC = ComputeOnC(facts, snap, *state, mainViewMode);
+  const auto shown = m_geometryCodec.lock();
+  const bool mvHevcPair = shown && shown->HevcMvPair();
+  const SOnC onC = ComputeOnC(facts, snap, *state, mainViewMode, mvHevcPair);
   using Mode = SOnC::Mode;
   const Mode mode = onC.mode;
   const bool fullScreen = onC.fullScreen;
@@ -628,7 +630,6 @@ void CRendererAML::ShadowB(uint64_t request)
   // main's VD1 axis inputs, as ApplyVideoGeometry reads them
   CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
   const int rotation = static_cast<int>(m_renderOrientation / 90) % 4;
-  const auto shown = m_geometryCodec.lock();
   const std::string liveStereo = shown ? shown->VideoStereoMode() : m_videoStereoMode;
   if (liveStereo != m_videoStereoMode)
     m_shadowB.stereoString++;
@@ -645,6 +646,7 @@ void CRendererAML::ShadowB(uint64_t request)
   mainAxisIn.overscanBottom = videoRow.Overscan.bottom;
   mainAxisIn.stereoMode = gfx.GetStereoMode();
   mainAxisIn.videoStereoMode = liveStereo;
+  mainAxisIn.mvHevcPair = mvHevcPair;
   const RESOLUTION_INFO resInfo = gfx.GetResInfo();
   mainAxisIn.hwHeight = resInfo.iHeight;
   mainAxisIn.hwBlanking = resInfo.iBlanking;
@@ -693,7 +695,8 @@ void CRendererAML::ShadowB(uint64_t request)
 CRendererAML::SOnC CRendererAML::ComputeOnC(const SGeometryIn& in,
                                             const GUISNAPSHOT::SSnapshot& snap,
                                             const DISPLAYSTATE::DisplayState& state,
-                                            const VIDEOGEOMETRY::SViewModeOut& viewMode)
+                                            const VIDEOGEOMETRY::SViewModeOut& viewMode,
+                                            bool mvHevcPair)
 {
   using namespace VIDEOGEOMETRY;
   SOnC out;
@@ -749,6 +752,7 @@ CRendererAML::SOnC CRendererAML::ComputeOnC(const SGeometryIn& in,
   out.axisIn.overscanBottom = rawRow.overscanBottom;
   out.axisIn.stereoMode = stereo;
   out.axisIn.videoStereoMode = in.videoStereoMode;
+  out.axisIn.mvHevcPair = mvHevcPair;
   out.axisIn.hwHeight = row.height;
   out.axisIn.hwBlanking = row.blanking;
   out.axis = ComputeAmlAxis(out.axisIn);
@@ -866,7 +870,7 @@ bool CRendererAML::ApplyGeometryOnC(CAMLCodec& codec)
     return false;
 
   const SGeometryIn& facts = *m_c.in;
-  SOnC onC = ComputeOnC(facts, m_c.snap, *state, m_c.viewMode);
+  SOnC onC = ComputeOnC(facts, m_c.snap, *state, m_c.viewMode, codec.HevcMvPair());
   // the view mode at main's SetViewMode moments (its request gen), with C's row
   // 5.V3-7: a newer file's request waits for that file's first frame (the screen still shows
   // the previous file's)
@@ -906,7 +910,7 @@ bool CRendererAML::ApplyGeometryOnC(CAMLCodec& codec)
     m_c.viewMode = ComputeViewMode(vm);
     m_c.viewModeGen = facts.viewMode.gen;
     m_c.haveViewMode = true;
-    onC = ComputeOnC(facts, m_c.snap, *state, m_c.viewMode);
+    onC = ComputeOnC(facts, m_c.snap, *state, m_c.viewMode, codec.HevcMvPair());
     std::unique_lock lock = LOCKWAIT::Take(m_rectMutex, LOCKWAIT::RECT);
     m_cViewModeValid = true;
     m_cViewModeGen = m_c.viewModeGen;
@@ -929,6 +933,8 @@ bool CRendererAML::ApplyGeometryOnC(CAMLCodec& codec)
   frameLocked.stereoMode = onC.axisIn.stereoMode;
   frameLocked.fullStereoFp = codec.FullStereoFramePacking(
       onC.axisIn.stereoMode, onC.row.flags, onC.row.screenHeight, facts.videoStereoMode);
+  frameLocked.mvHevcPair = codec.HevcMvPair();
+  frameLocked.mvHevcSwap = codec.HevcMvPairSwap();
   frameLocked.support3d = state->support3d;
   frameLocked.nonLinear = m_c.viewMode.nonLinearStretched;
   const bool same = m_c.applied && std::equal(std::begin(onC.axis.axis), std::end(onC.axis.axis),

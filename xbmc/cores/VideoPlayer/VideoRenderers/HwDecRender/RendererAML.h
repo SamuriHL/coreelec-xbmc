@@ -179,7 +179,8 @@ public:
   static SOnC ComputeOnC(const SGeometryIn& in,
                          const GUISNAPSHOT::SSnapshot& snap,
                          const DISPLAYSTATE::DisplayState& state,
-                         const VIDEOGEOMETRY::SViewModeOut& viewMode);
+                         const VIDEOGEOMETRY::SViewModeOut& viewMode,
+                         bool mvHevcPair);
   //! 5.V3-4 (C, under the RM locks): PresentFrame without the hand-off to main; the frame's
   //! decoder and whether it was queued to be shown
   //! startPicture (5.E2-6 D8): an engaged open's first release, not the after-Reset drop.

@@ -22,6 +22,11 @@
 namespace VIDEOGEOMETRY
 {
 
+//! vh265 packs the two views of an MV-HEVC pair as 1080p frame packing: eye, gap, eye. The
+//! left eye goes below, as in the MVC output; a 2D view shows only that eye
+constexpr float MVHEVC_EYE_HEIGHT{1080.0f};
+constexpr float MVHEVC_ABOVE_LOWER_EYE{1125.0f};
+
 //! CBaseRenderer::SetViewMode's inputs: the GUI row's facts, the source and the per-file custom
 //! values
 struct SViewModeIn
@@ -119,6 +124,7 @@ struct SAmlAxisIn
   int overscanBottom = 0;
   RenderStereoMode stereoMode = RenderStereoMode::OFF;
   std::string videoStereoMode; //!< read only for MONO
+  bool mvHevcPair = false; //!< the decoder packs an MV-HEVC pair (CAMLCodec::HevcMvPair)
   int hwHeight = 0; //!< GetResInfo().iHeight, read only for HARDWAREBASED
   int hwBlanking = 0; //!< GetResInfo().iBlanking, read only for HARDWAREBASED
 };

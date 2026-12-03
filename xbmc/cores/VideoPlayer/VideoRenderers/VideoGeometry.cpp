@@ -330,7 +330,11 @@ SAmlAxisOut ComputeAmlAxis(const SAmlAxisIn& in)
       dst_rect.x2 *= 2.0f;
     else if (in.videoStereoMode == "top_bottom" || in.videoStereoMode == "bottom_top")
       dst_rect.y2 *= 2.0f;
+    else if (in.mvHevcPair)
+      dst_rect.y1 -= dst_rect.Height() * MVHEVC_ABOVE_LOWER_EYE / MVHEVC_EYE_HEIGHT;
   }
+  else if (in.stereoMode == RenderStereoMode::OFF && in.mvHevcPair)
+    dst_rect.y1 -= dst_rect.Height() * MVHEVC_ABOVE_LOWER_EYE / MVHEVC_EYE_HEIGHT;
   else if (in.stereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
     dst_rect.x1 = in.overscanLeft * display.Width() / out.gui.Width();
@@ -340,6 +344,8 @@ SAmlAxisOut ComputeAmlAxis(const SAmlAxisIn& in)
   {
     dst_rect.y1 = in.overscanTop * display.Height() / out.gui.Height();
     dst_rect.y2 = in.overscanBottom * display.Height() / out.gui.Height();
+    if (in.mvHevcPair)
+      dst_rect.y1 -= dst_rect.Height() * MVHEVC_ABOVE_LOWER_EYE / MVHEVC_EYE_HEIGHT;
   }
   else if (in.stereoMode == RenderStereoMode::HARDWAREBASED)
   {

@@ -66,6 +66,8 @@
 namespace
 {
 
+constexpr const char* MVHEVC_SWAP_VIEWS{"/sys/module/amvdec_h265/parameters/mvhevc_swap_views"};
+
 std::mutex pollSyncMutex;
 
 // the DV layer switches: the sysfs node is the same kernel control as the CRTC property, without
@@ -2363,7 +2365,7 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
     am_private->video_format = VFORMAT_H264MVC;
   }
 
-  if (am_private->video_format != VFORMAT_H264MVC &&
+  if (am_private->video_format != VFORMAT_H264MVC && !m_hevcMvPairDoubleWrite &&
       (m_hints.stereo_mode == "block_lr" || m_hints.stereo_mode == "block_rl"))
     m_hints.stereo_mode = "mono";
 
@@ -2794,6 +2796,15 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   m_dll->codec_init_para(&am_private->gcodec, &am_private->vcodec);
 
   std::string config_data = GetHDRStaticMetadata(dv_enable);
+  if (m_hevcMvPairDoubleWrite)
+  {
+    config_data += StringUtils::Format("{}hevc_mv_pair:{};hevc_double_write_mode:{}",
+                                       config_data.empty() ? "" : ";", m_hevcMvPairPocOffset,
+                                       m_hevcMvPairDoubleWrite.load());
+    m_hevcMvPairSwap = HevcMvPairSwap();
+    CSysfsPath(MVHEVC_SWAP_VIEWS, m_hevcMvPairSwap ? 1 : 0);
+  }
+
   if (!config_data.empty())
   {
     am_private->vcodec.config_len = static_cast<int>(config_data.size());
@@ -4528,6 +4539,17 @@ void CAMLCodec::ApplyVideoGeometry(const CRect &SrcRect, const CRect &DestRect, 
     m_guiStereoMode = guiStereoMode;
     update = true;
   }
+
+  if (m_hevcMvPairDoubleWrite)
+  {
+    const bool swap = HevcMvPairSwap();
+    if (m_hevcMvPairSwap != swap)
+    {
+      m_hevcMvPairSwap = swap;
+      CSysfsPath(MVHEVC_SWAP_VIEWS, swap ? 1 : 0);
+    }
+  }
+
   MAINCOUPLING("GC GetStereoView");
   RenderStereoView guiStereoView = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoView();
   if (m_guiStereoView != guiStereoView)
@@ -4571,6 +4593,7 @@ void CAMLCodec::ApplyVideoGeometry(const CRect &SrcRect, const CRect &DestRect, 
   in.overscanRight = video_res_info.Overscan.right;
   in.overscanBottom = video_res_info.Overscan.bottom;
   in.stereoMode = m_guiStereoMode;
+  in.mvHevcPair = HevcMvPair();
   if (m_guiStereoMode == RenderStereoMode::MONO)
     in.videoStereoMode = m_processInfo.GetVideoStereoMode();
   else if (m_guiStereoMode == RenderStereoMode::HARDWAREBASED)
@@ -4586,6 +4609,12 @@ void CAMLCodec::ApplyVideoGeometry(const CRect &SrcRect, const CRect &DestRect, 
   ApplyFrameLocked(axis, FullStereoFramePacking(m_guiStereoMode, video_res_info.dwFlags,
                                                 video_res_info.iScreenHeight,
                                                 m_processInfo.GetVideoStereoMode()));
+}
+
+bool CAMLCodec::HevcMvPairSwap() const
+{
+  return HevcMvPair() &&
+         m_hevcMvPairBaseLeft != m_processInfo.GetVideoSettings().m_StereoInvert;
 }
 
 CAMLCodec::FullStereoFp CAMLCodec::FullStereoFramePacking(RenderStereoMode guiStereoMode,
@@ -4643,6 +4672,8 @@ void CAMLCodec::ApplyFrameLockedOnC(const VIDEOGEOMETRY::SAmlAxisOut& axis,
 {
   if (in.support3d)
     Set3dMode(in.stereoMode, in.fullStereoFp);
+  if (in.mvHevcPair)
+    CSysfsPath(MVHEVC_SWAP_VIEWS, in.mvHevcSwap ? 1 : 0);
   char video_axis[256] = {};
   sprintf(video_axis, "%d %d %d %d", axis.axis[0], axis.axis[1], axis.axis[2], axis.axis[3]);
   GRAPHICSTICK::GTLogF(LOGDEBUG, "CAMLCodec::ApplyFrameLockedOnC: axis {} screen_mode {}",
@@ -4725,7 +4756,13 @@ VIDEOGEOMETRY::SAmlAxisOut CAMLCodec::ComputeAmlAxisHead(CRect dst_rect,
       dst_rect.x2 *= 2.0f;
     else if (videoStereoMode == "top_bottom" || videoStereoMode == "bottom_top")
       dst_rect.y2 *= 2.0f;
+    else if (HevcMvPair())
+      dst_rect.y1 -= dst_rect.Height() * VIDEOGEOMETRY::MVHEVC_ABOVE_LOWER_EYE /
+                     VIDEOGEOMETRY::MVHEVC_EYE_HEIGHT;
   }
+  else if (m_guiStereoMode == RenderStereoMode::OFF && HevcMvPair())
+    dst_rect.y1 -= dst_rect.Height() * VIDEOGEOMETRY::MVHEVC_ABOVE_LOWER_EYE /
+                   VIDEOGEOMETRY::MVHEVC_EYE_HEIGHT;
   else if (m_guiStereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
     dst_rect.x1 = video_res_info.Overscan.left * display.Width() / gui.Width();
@@ -4735,6 +4772,9 @@ VIDEOGEOMETRY::SAmlAxisOut CAMLCodec::ComputeAmlAxisHead(CRect dst_rect,
   {
     dst_rect.y1 = video_res_info.Overscan.top * display.Height() / gui.Height();
     dst_rect.y2 = video_res_info.Overscan.bottom * display.Height() / gui.Height();
+    if (HevcMvPair())
+      dst_rect.y1 -= dst_rect.Height() * VIDEOGEOMETRY::MVHEVC_ABOVE_LOWER_EYE /
+                     VIDEOGEOMETRY::MVHEVC_EYE_HEIGHT;
   }
   else if (m_guiStereoMode == RenderStereoMode::HARDWAREBASED)
   {
