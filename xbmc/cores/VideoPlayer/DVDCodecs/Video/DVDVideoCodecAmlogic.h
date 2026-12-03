@@ -14,6 +14,7 @@
 #include "threads/CriticalSection.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/BitstreamConverter.h"
+#include "utils/HevcMultiviewRewriter.h"
 #include "utils/MVCFrameNumRewriter.h"
 #include "utils/MVCOffsetMetadata.h"
 
@@ -130,6 +131,7 @@ public:
 protected:
   void            Close(void);
   void            FrameRateTracking(uint8_t *pData, int iSize, double dts, double pts);
+  void            PlayHevcBaseView();
   // Read the CMv4.0 append settings (mode / Smart threshold / display peak) and
   // push them to m_bitstream. Called at stream open and again from AddData when
   // the settings generation moves, so changing them mid-playback takes effect.
@@ -174,6 +176,12 @@ protected:
   // MVC: avoid frame_num wrap-arounds in the MVC firmware
   std::unique_ptr<CMVCFrameNumRewriter> m_frameNumRewriter;
   std::vector<uint8_t> m_frameNumBuffer;
+  std::unique_ptr<CHevcMultiviewRewriter> m_mvRewriter;
+  std::vector<uint8_t> m_mvBuffer;
+  int m_hevcMvPairDoubleWrite{0};
+  FFmpegExtraData m_hevcBaseExtraData;
+  bool m_mvRewriterFailed{false};
+  bool m_mvStartRejected{false};
 private:
   std::shared_ptr<CAMLVideoBufferPool> m_videoBufferPool;
   static std::atomic<bool> m_InstanceGuard;

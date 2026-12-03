@@ -14,6 +14,8 @@
 #include <optional>
 #include <string>
 
+class CDVDStreamInfo;
+
 namespace DISPLAYSTATE
 {
 enum DvWriter : unsigned int;
@@ -89,6 +91,9 @@ bool aml_support_hevc_10bit();
 bool aml_support_h266();
 bool aml_support_h264mvc();
 bool aml_support_hevc_mv_pair();
+//! the vh265 double write mode that packs the two views of a block_lr MV-HEVC stream on a 3D
+//! display (1 at 1080p, 4 at 2160p); 0: not packed
+int aml_hevc_mv_pair_double_write(const CDVDStreamInfo& hints, bool support3d);
 AML_SUPPORT_H264_4K2K aml_support_h264_4k2k();
 bool aml_support_vp9();
 bool aml_support_av1();

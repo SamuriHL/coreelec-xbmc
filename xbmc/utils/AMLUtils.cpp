@@ -30,6 +30,7 @@
 #include "settings/SettingsComponent.h"
 #include "platform/linux/SysfsPath.h"
 #include "cores/DataCacheCore.h"
+#include "cores/VideoPlayer/DVDStreamInfo.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -286,6 +287,18 @@ bool aml_support_hevc_mv_pair()
     has_hevc_mv_pair = aml_support_vcodec_profile("\\bhevc_mv_pair:");
 
   return (has_hevc_mv_pair == 1);
+}
+
+int aml_hevc_mv_pair_double_write(const CDVDStreamInfo& hints, bool support3d)
+{
+  if (hints.codec != AV_CODEC_ID_HEVC || hints.cryptoSession || !support3d ||
+      hints.stereo_mode != "block_lr" || !aml_support_hevc_mv_pair())
+    return 0;
+  if (hints.width == 3840 && hints.height == 2160)
+    return 4;
+  if (hints.width == 1920 && (hints.height == 1080 || hints.height == 1088))
+    return 1;
+  return 0;
 }
 
 AML_SUPPORT_H264_4K2K aml_support_h264_4k2k()

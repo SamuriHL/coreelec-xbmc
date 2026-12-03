@@ -378,7 +378,11 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
         goto FAIL;
       }
       m_pFormatName = "am-h265";
+      if (m_hints.stereo_mode == "block_lr")
+        m_hevcMvPairDoubleWrite =
+            aml_hevc_mv_pair_double_write(m_hints, aml_display_support_3d());
       m_bitstream = new CBitstreamConverter();
+      m_bitstream->SetKeepHevcLayers(m_hevcMvPairDoubleWrite != 0);
       m_bitstream->Open(m_hints.codec, m_hints.extradata.GetData(), m_hints.extradata.GetSize(), true);
       if (!m_bitstream->NeedConvert())
         m_bitstream->ResetStartDecode();
@@ -465,6 +469,26 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
       m_hints.extradata = {};
       m_hints.extradata = FFmpegExtraData(m_bitstream->GetExtraSize());
       memcpy(m_hints.extradata.GetData(), m_bitstream->GetExtraData(), m_hints.extradata.GetSize());
+
+      if (m_hevcMvPairDoubleWrite)
+      {
+        m_hevcBaseExtraData = FFmpegExtraData(hints.extradata.GetData(), hints.extradata.GetSize());
+        m_mvRewriter = std::make_unique<CHevcMultiviewRewriter>();
+        if (m_mvRewriter->Open(m_hints.extradata.GetData(), m_hints.extradata.GetSize(),
+                               m_mvBuffer))
+        {
+          m_mvRewriter->ParseHvcC(hints.extradata.GetData(), hints.extradata.GetSize());
+          m_hints.extradata = FFmpegExtraData(m_mvBuffer.data(), m_mvBuffer.size());
+          CLog::Log(LOGINFO, "{}::{} - MV-HEVC views are packed as frame packing", __MODULE_NAME__,
+                    __FUNCTION__);
+        }
+        else
+        {
+          CLog::Log(LOGWARNING, "{}::{} - MV-HEVC stream not supported, playing the base view",
+                    __MODULE_NAME__, __FUNCTION__);
+          PlayHevcBaseView();
+        }
+      }
       break;
     case AV_CODEC_ID_VVC:
       if (!aml_support_h266())
@@ -492,6 +516,8 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
     CLog::Log(LOGERROR, "{}: Failed to create Amlogic Codec", __MODULE_NAME__);
     goto FAIL;
   }
+  m_Codec->SetHevcMvPair(m_hevcMvPairDoubleWrite,
+                         m_mvRewriter ? m_mvRewriter->GetViewPocOffset() : 0);
 
   // allocate a dummy VideoPicture buffer.
   m_videobuffer.Reset();
@@ -681,6 +707,11 @@ void CDVDVideoCodecAmlogic::Close(void)
 
   if (m_bitparser)
     delete m_bitparser, m_bitparser = NULL;
+
+  m_mvRewriter.reset();
+  m_mvRewriterFailed = false;
+  m_mvStartRejected = false;
+  m_hevcMvPairDoubleWrite = 0;
 
   m_opened = false;
 }
@@ -1168,6 +1199,48 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
       iSize = static_cast<int>(m_frameNumBuffer.size());
     }
 
+    if (m_mvRewriter)
+    {
+      if (!m_mvRewriter->ProcessAnnexB(pData, iSize, m_mvBuffer))
+      {
+        if (!m_opened)
+        {
+          if (m_mvRewriter->HasUnsupportedLayout() ||
+              (m_mvStartRejected && m_mvRewriter->LastAuIsIrap()))
+          {
+            CLog::Log(LOGWARNING, "CDVDVideoCodecAmlogic::{}: MV-HEVC stream not supported, playing the base view",
+                      __FUNCTION__);
+            PlayHevcBaseView();
+            m_Codec->SetHevcMvPair(0, 0);
+            return AddData(packet);
+          }
+          if (!m_mvStartRejected)
+            CLog::Log(LOGWARNING, "CDVDVideoCodecAmlogic::{}: MV-HEVC access unit not supported, waiting for the next keyframe",
+                      __FUNCTION__);
+          m_mvStartRejected = true;
+          m_mvRewriter->ResetState();
+          m_pendingMeta = m_streamMeta;
+          return true;
+        }
+        if (!m_mvRewriterFailed)
+          CLog::Log(LOGERROR, "CDVDVideoCodecAmlogic::{}: MV-HEVC access unit not supported",
+                    __FUNCTION__);
+        m_mvRewriterFailed = true;
+        m_pendingMeta = m_streamMeta;
+        return true;
+      }
+      if (!m_opened && m_mvStartRejected && !m_mvRewriter->LastAuIsIrap())
+      {
+        m_mvRewriter->ResetState();
+        m_pendingMeta = m_streamMeta;
+        return true;
+      }
+      if (const auto baseLeft = m_mvRewriter->BaseViewIsLeft())
+        m_Codec->SetHevcMvPairBaseLeft(*baseLeft);
+      pData = m_mvBuffer.data();
+      iSize = static_cast<int>(m_mvBuffer.size());
+    }
+
     FrameRateTracking( pData, iSize, packet.dts, packet.pts);
 
     if (!m_opened)
@@ -1384,6 +1457,20 @@ void CDVDVideoCodecAmlogic::Abort()
     m_Codec->Abort();
 }
 
+// drop the multiview rewrite and decode only the base view of the stream
+void CDVDVideoCodecAmlogic::PlayHevcBaseView()
+{
+  m_mvRewriter.reset();
+  m_hevcMvPairDoubleWrite = 0;
+  m_bitstream->Close();
+  m_bitstream->SetKeepHevcLayers(false);
+  m_bitstream->Open(m_hints.codec, m_hevcBaseExtraData.GetData(), m_hevcBaseExtraData.GetSize(),
+                    true);
+  if (!m_bitstream->NeedConvert())
+    m_bitstream->ResetStartDecode();
+  m_hints.extradata = FFmpegExtraData(m_bitstream->GetExtraData(), m_bitstream->GetExtraSize());
+}
+
 void CDVDVideoCodecAmlogic::Reset(void)
 {
   m_Codec->Reset();
@@ -1402,6 +1489,8 @@ void CDVDVideoCodecAmlogic::Reset(void)
     m_mvcOffsets->Reset();
   if (m_frameNumRewriter)
     m_frameNumRewriter->ResetState();
+  if (m_mvRewriter)
+    m_mvRewriter->ResetState();
   m_metadataSequencer.Reset();
   m_pendingMeta = m_streamMeta;
   m_seedPending = true;

@@ -5994,16 +5994,23 @@ CRenderManager::SStartFacts CVideoPlayer::TxDecideFromHints()
       stereoMode = hint.stereo_mode;
       break;
   }
-  // as AMLCodec's open: amcodec decodes a block_* stream that is not H.264 MVC in 2D, and its
-  // picture says "mono". The decoder was created on this thread at the stream's open
+  // as AMLCodec's open: amcodec decodes a block_* stream that is neither H.264 MVC nor a
+  // packed MV-HEVC pair in 2D, and its picture says "mono". The decoder was created on this
+  // thread at the stream's open
   const bool amlMvc =
       hint.codec == AV_CODEC_ID_H264 &&
       (hint.codec_tag == MKTAG('A', 'M', 'V', 'C') ||
        hint.codec_tag == MKTAG('M', 'V', 'C', '1')) &&
       !((hint.width > 1920 || hint.height > 1088) &&
         aml_support_h264_4k2k() == AML_HAS_H264_4K2K);
+  bool amlMvHevcPair = false;
+  if (hint.stereo_mode == "block_lr")
+  {
+    const auto state = DISPLAYSTATE::Get();
+    amlMvHevcPair = aml_hevc_mv_pair_double_write(hint, state && state->support3d) != 0;
+  }
   if ((hint.stereo_mode == "block_lr" || hint.stereo_mode == "block_rl") && !amlMvc &&
-      StringUtils::StartsWith(m_processInfo->GetVideoDecoderName(), "am-"))
+      !amlMvHevcPair && StringUtils::StartsWith(m_processInfo->GetVideoDecoderName(), "am-"))
     f.stereoMode = "mono";
   else if (stereoMode != "mono")
     f.stereoMode = stereoMode;
