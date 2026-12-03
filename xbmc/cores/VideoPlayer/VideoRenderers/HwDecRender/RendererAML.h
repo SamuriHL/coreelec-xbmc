@@ -9,6 +9,7 @@
 #pragma once
 
 #include "utils/AMLUtils.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/AMLCodec.h"
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
 #include "cores/VideoPlayer/VideoRenderers/VideoGeometry.h"
 #include "windowing/amlogic/GraphicsRegime.h"
@@ -20,7 +21,6 @@
 #include <memory>
 #include <mutex>
 
-class CAMLCodec;
 struct SGeometryIn;
 
 class CRendererAML : public CBaseRenderer
@@ -239,9 +239,7 @@ private:
     bool shownOnce = false; //!< this decoder session's first shown frame was queued
     bool applied = false;
     int axis[4] = {};
-    RenderStereoMode stereoMode = RenderStereoMode::OFF;
-    bool support3d = false;
-    bool nonLinear = false;
+    CAMLCodec::SFrameLockedIn frameLocked;
   } m_c;
   std::unique_ptr<SGeometryIn> m_cIn;
   //! C's results for main (m_rectMutex)

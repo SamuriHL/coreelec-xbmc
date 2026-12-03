@@ -279,6 +279,10 @@ public:
 #define MODE_3D_TO_2D_B         0x00000a02
 #define MODE_3D_OUT_TB          0x00010000
 #define MODE_3D_OUT_LR          0x00020000
+#define MODE_3D_IN_LR           0x00000004
+#define MODE_3D_IN_TB           0x00000008
+#define MODE_3D_FULL_LRTB       0x00000040
+#define MODE_3D_FP              0x04000000
 
 #define PTS_FREQ        90000
 #define UNIT_FREQ       96000
@@ -2210,6 +2214,8 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   m_brightness = -1;
   m_vadj1_enabled = false;
   m_hints = hints;
+  m_openWidth = m_hints.width;
+  m_openHeight = m_hints.height;
   m_state = 0;
   m_hints.pClock = hints.pClock;
   m_tp_last_frame = std::chrono::steady_clock::now();
@@ -2984,6 +2990,10 @@ void CAMLCodec::CloseDecoder()
       static_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem())->GetAmlDisplay();
 
   SetPollDevice(-1);
+
+  // a mid-play reopen's new session makes the frame-locked writer apply it again
+  if (m_fullStereoFramePacking)
+    aml_set_3d_video_mode(MODE_3D_DISABLE, false, 3);
 
   // never leave vcodec ff/rw or paused.
   if (m_speed != DVD_PLAYSPEED_NORMAL)
@@ -4569,10 +4579,23 @@ void CAMLCodec::ApplyVideoGeometry(const CRect &SrcRect, const CRect &DestRect, 
   if (aml_geometrytick_hooks().shadow)
     ShadowAxisCompare(in, ComputeAmlAxisHead(dst_rect, screen, video_res_info), axis);
 
-  ApplyFrameLocked(axis);
+  ApplyFrameLocked(axis, FullStereoFramePacking(m_guiStereoMode, video_res_info.dwFlags,
+                                                video_res_info.iScreenHeight,
+                                                m_processInfo.GetVideoStereoMode()));
 }
 
-void CAMLCodec::Set3dMode(RenderStereoMode guiStereoMode)
+CAMLCodec::FullStereoFp CAMLCodec::FullStereoFramePacking(RenderStereoMode guiStereoMode,
+                                                          uint32_t rowFlags,
+                                                          int rowScreenHeight,
+                                                          const std::string& videoStereoMode) const
+{
+  if (guiStereoMode != RenderStereoMode::HARDWAREBASED || !(rowFlags & D3DPRESENTFLAG_MODE3DFP) ||
+      aml_full_stereo_eye_height(videoStereoMode, m_openWidth, m_openHeight) != rowScreenHeight)
+    return FullStereoFp::NONE;
+  return videoStereoMode == "left_right" ? FullStereoFp::LR : FullStereoFp::TB;
+}
+
+void CAMLCodec::Set3dMode(RenderStereoMode guiStereoMode, FullStereoFp fullStereoFp)
 {
   int mvc_view_mode = 3;
   switch (am_private->video_format)
@@ -4598,8 +4621,16 @@ void CAMLCodec::Set3dMode(RenderStereoMode guiStereoMode)
         break;
       }
     default:
-      aml_set_3d_video_mode(MODE_3D_DISABLE, false, mvc_view_mode);
-      break;
+      {
+        unsigned int mode{MODE_3D_DISABLE};
+        if (fullStereoFp != FullStereoFp::NONE)
+          mode = MODE_3D_ENABLE | MODE_3D_FULL_LRTB | MODE_3D_FP |
+                 (fullStereoFp == FullStereoFp::LR ? MODE_3D_IN_LR : MODE_3D_IN_TB);
+
+        aml_set_3d_video_mode(mode, mode != MODE_3D_DISABLE, mvc_view_mode);
+        m_fullStereoFramePacking = mode != MODE_3D_DISABLE;
+        break;
+      }
   }
 }
 
@@ -4607,7 +4638,7 @@ void CAMLCodec::ApplyFrameLockedOnC(const VIDEOGEOMETRY::SAmlAxisOut& axis,
                                     const SFrameLockedIn& in)
 {
   if (in.support3d)
-    Set3dMode(in.stereoMode);
+    Set3dMode(in.stereoMode, in.fullStereoFp);
   char video_axis[256] = {};
   sprintf(video_axis, "%d %d %d %d", axis.axis[0], axis.axis[1], axis.axis[2], axis.axis[3]);
   GRAPHICSTICK::GTLogF(LOGDEBUG, "CAMLCodec::ApplyFrameLockedOnC: axis {} screen_mode {}",
@@ -4625,11 +4656,12 @@ void CAMLCodec::ShowFrameOnC()
     aml_set_frame_kept(false);
 }
 
-void CAMLCodec::ApplyFrameLocked(const VIDEOGEOMETRY::SAmlAxisOut& axis)
+void CAMLCodec::ApplyFrameLocked(const VIDEOGEOMETRY::SAmlAxisOut& axis,
+                                 FullStereoFp fullStereoFp)
 {
   MAINCOUPLING("CAMLDisplay aml_display_support_3d");
   if (static_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem())->GetAmlDisplay()->aml_display_support_3d())
-    Set3dMode(m_guiStereoMode);
+    Set3dMode(m_guiStereoMode, fullStereoFp);
 
 #if 1
   std::string s_dst_rect = StringUtils::Format("{:d},{:d},{:d},{:d}",

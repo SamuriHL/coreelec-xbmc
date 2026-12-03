@@ -121,13 +121,27 @@ public:
   void          ApplyDecoderSideOnV();
   void          ApplyDecoderSettings(bool vadj1);
   void          ApplyDecoderRate();
+  //! a full side-by-side or top-and-bottom picture sent as frame packing, by its input layout
+  enum class FullStereoFp
+  {
+    NONE,
+    LR,
+    TB,
+  };
+  //! a non-MVC stream's frame packing: the HARDWAREBASED GUI mode on a frame packed row whose
+  //! screen height is one full eye of the stream
+  FullStereoFp  FullStereoFramePacking(RenderStereoMode guiStereoMode,
+                                       uint32_t rowFlags,
+                                       int rowScreenHeight,
+                                       const std::string& videoStereoMode) const;
   //! ApplyVideoGeometry's frame-locked writes on a change: the 3D mode, axis and screen_mode
-  void          ApplyFrameLocked(const VIDEOGEOMETRY::SAmlAxisOut& axis);
+  void          ApplyFrameLocked(const VIDEOGEOMETRY::SAmlAxisOut& axis, FullStereoFp fullStereoFp);
   //! 5.V3-4: C's frame-locked writes, with its own inputs (the 3D call when supported, axis,
   //! screen_mode), and the layer-on, FEL step and kept clear of a shown frame
   struct SFrameLockedIn
   {
     RenderStereoMode stereoMode = RenderStereoMode::OFF;
+    FullStereoFp fullStereoFp = FullStereoFp::NONE;
     bool support3d = false;
     bool nonLinear = false;
     bool operator==(const SFrameLockedIn&) const = default;
@@ -135,8 +149,8 @@ public:
   void          ApplyFrameLockedOnC(const VIDEOGEOMETRY::SAmlAxisOut& axis, const SFrameLockedIn& in);
   void          ShowFrameOnC();
   uint32_t      SessionGen() const { return m_sessionGen.load(); }
-  //! the MVC 3D mode (both of HEAD's sites; unchanged)
-  void          Set3dMode(RenderStereoMode guiStereoMode);
+  //! the 3D mode: MVC's, or a full side-by-side or top-and-bottom frame packing
+  void          Set3dMode(RenderStereoMode guiStereoMode, FullStereoFp fullStereoFp);
   bool          IsOpened() const { return m_opened; }
   //! 5.V3-3 shadow B: the stereo string ApplyVideoGeometry reads
   std::string   VideoStereoMode() const { return m_processInfo.GetVideoStereoMode(); }
@@ -201,6 +215,12 @@ private:
   bool             m_vadj1_enabled = false;
   std::atomic_bool m_decoderSideOnV{false};
   RESOLUTION       m_video_res = RES_INVALID;
+  //! the stream size at OpenDecoder, for the frame packing test off V
+  std::atomic<int> m_openWidth{0};
+  std::atomic<int> m_openHeight{0};
+  //! a full frame packing is on: written by Set3dMode only (C, or main off the path);
+  //! CloseDecoder turns the mode off
+  std::atomic<bool> m_fullStereoFramePacking{false};
 
   static const unsigned int STATE_PREFILLED  = 1;
   static const unsigned int STATE_HASPTS     = 2;

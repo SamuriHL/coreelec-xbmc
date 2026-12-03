@@ -919,21 +919,19 @@ bool CRendererAML::ApplyGeometryOnC(CAMLCodec& codec)
 
   CAMLCodec::SFrameLockedIn frameLocked;
   frameLocked.stereoMode = onC.axisIn.stereoMode;
+  frameLocked.fullStereoFp = codec.FullStereoFramePacking(
+      onC.axisIn.stereoMode, onC.row.flags, onC.row.screenHeight, facts.videoStereoMode);
   frameLocked.support3d = state->support3d;
   frameLocked.nonLinear = m_c.viewMode.nonLinearStretched;
   const bool same = m_c.applied && std::equal(std::begin(onC.axis.axis), std::end(onC.axis.axis),
                                                std::begin(m_c.axis)) &&
-                    frameLocked.stereoMode == m_c.stereoMode &&
-                    frameLocked.support3d == m_c.support3d &&
-                    frameLocked.nonLinear == m_c.nonLinear;
+                    frameLocked == m_c.frameLocked;
   bool wrote = false;
   if (!same)
   {
     codec.ApplyFrameLockedOnC(onC.axis, frameLocked);
     std::copy(std::begin(onC.axis.axis), std::end(onC.axis.axis), std::begin(m_c.axis));
-    m_c.stereoMode = frameLocked.stereoMode;
-    m_c.support3d = frameLocked.support3d;
-    m_c.nonLinear = frameLocked.nonLinear;
+    m_c.frameLocked = frameLocked;
     m_c.applied = true;
     wrote = true;
   }
