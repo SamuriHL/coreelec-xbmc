@@ -2195,7 +2195,7 @@ bool CAMLDisplay::aml_probe_resolutions(std::vector<RESOLUTION_INFO>& resolution
       }
     }
     else
-      valstr = user_dcapfile_3d.Get<std::string>().value_or("");
+      valstr += "\n" + user_dcapfile_3d.Get<std::string>().value_or("");
   }
 
 
