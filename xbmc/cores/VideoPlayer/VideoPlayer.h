@@ -1219,7 +1219,7 @@ protected:
     std::string stream; //!< the video's stereo mode
     bool fp1080 = false; //!< a full SBS/TAB 1080 eye has a listed 1080p frame packed mode
   };
-  //! WinSystemAmlogicGLESContext::SupportsStereo, over RenderSystem.cpp:68-79
+  //! WinSystemAmlogicGLESContext::SupportsStereo, over CRenderSystemBase::SupportsStereo
   static bool TxSupportsStereo(RenderStereoMode m, const STxSupport& s);
   //! facts: the stream DECIDE reads (the hint's, or the configured picture's)
   STxStereo TxStereoTarget(const CRenderManager::SStartFacts& facts,

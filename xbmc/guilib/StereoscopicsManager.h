@@ -111,7 +111,7 @@ private:
 
   // Stereoscopic parameters
   RenderStereoMode m_stereoModeSetByUser;
-  //! bumped at each playback stop: a posted Notify for an earlier file is dropped
+  //! bumped at each playback stop: a Notify posted before the stop is dropped
   std::atomic<unsigned int> m_playbackEpoch{0};
   RenderStereoMode m_lastStereoModeSetByUser;
 };

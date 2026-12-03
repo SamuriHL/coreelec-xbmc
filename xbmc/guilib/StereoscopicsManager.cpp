@@ -170,7 +170,7 @@ void CStereoscopicsManager::SetStereoModeByUser(const RenderStereoMode mode)
   const RenderStereoMode before = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
   SetStereoMode(mode);
 #if defined(HAS_LIBAMCODEC)
-  // a change of the GUI's mode is published where it is applied; the user mode alone is not
+  // GC unchanged: ApplyStereoMode did not publish, so the user mode is published here
   if (CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode() == before)
     DISPLAYSTATE::PublishDecideInputsMidPlay("user 3D");
 #endif
@@ -630,7 +630,7 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
       const auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
       const bool playing = appPlayer && appPlayer->IsPlaying();
-      // a mode set during playback only for a 3D sink: W sets the mode on any stereo change
+      // trigger W only for a 3D sink: W does a full mode set on any stereo change
       const bool trigger = playing && !t_systemStereoSet && aml_display_support_3d();
       const auto messenger = CServiceBroker::GetAppMessenger();
       const bool onMain = messenger && messenger->IsProcessThread();
