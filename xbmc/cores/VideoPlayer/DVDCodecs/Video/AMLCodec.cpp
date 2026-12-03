@@ -4566,6 +4566,10 @@ void CAMLCodec::ApplyVideoGeometry(const CRect &SrcRect, const CRect &DestRect, 
   in.screen = screen;
   in.guiWidth = video_res_info.iWidth;
   in.guiHeight = video_res_info.iHeight;
+  in.overscanLeft = video_res_info.Overscan.left;
+  in.overscanTop = video_res_info.Overscan.top;
+  in.overscanRight = video_res_info.Overscan.right;
+  in.overscanBottom = video_res_info.Overscan.bottom;
   in.stereoMode = m_guiStereoMode;
   if (m_guiStereoMode == RenderStereoMode::MONO)
     in.videoStereoMode = m_processInfo.GetVideoStereoMode();
@@ -4724,11 +4728,13 @@ VIDEOGEOMETRY::SAmlAxisOut CAMLCodec::ComputeAmlAxisHead(CRect dst_rect,
   }
   else if (m_guiStereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
-    dst_rect.x2 *= 2.0f;
+    dst_rect.x1 = video_res_info.Overscan.left * display.Width() / gui.Width();
+    dst_rect.x2 = video_res_info.Overscan.right * display.Width() / gui.Width();
   }
   else if (m_guiStereoMode == RenderStereoMode::SPLIT_HORIZONTAL)
   {
-    dst_rect.y2 *= 2.0f;
+    dst_rect.y1 = video_res_info.Overscan.top * display.Height() / gui.Height();
+    dst_rect.y2 = video_res_info.Overscan.bottom * display.Height() / gui.Height();
   }
   else if (m_guiStereoMode == RenderStereoMode::HARDWAREBASED)
   {

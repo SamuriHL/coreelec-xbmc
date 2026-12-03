@@ -112,6 +112,11 @@ struct SAmlAxisIn
   CRect screen; //!< the video row's screen size
   int guiWidth = 0; //!< the video row's iWidth
   int guiHeight = 0;
+  //! the video row's overscan, read only for SPLIT_VERTICAL / SPLIT_HORIZONTAL
+  int overscanLeft = 0;
+  int overscanTop = 0;
+  int overscanRight = 0;
+  int overscanBottom = 0;
   RenderStereoMode stereoMode = RenderStereoMode::OFF;
   std::string videoStereoMode; //!< read only for MONO
   int hwHeight = 0; //!< GetResInfo().iHeight, read only for HARDWAREBASED

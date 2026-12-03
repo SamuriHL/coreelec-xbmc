@@ -639,6 +639,10 @@ void CRendererAML::ShadowB(uint64_t request)
   mainAxisIn.screen = CRect(0, 0, videoRow.iScreenWidth, videoRow.iScreenHeight);
   mainAxisIn.guiWidth = videoRow.iWidth;
   mainAxisIn.guiHeight = videoRow.iHeight;
+  mainAxisIn.overscanLeft = videoRow.Overscan.left;
+  mainAxisIn.overscanTop = videoRow.Overscan.top;
+  mainAxisIn.overscanRight = videoRow.Overscan.right;
+  mainAxisIn.overscanBottom = videoRow.Overscan.bottom;
   mainAxisIn.stereoMode = gfx.GetStereoMode();
   mainAxisIn.videoStereoMode = liveStereo;
   const RESOLUTION_INFO resInfo = gfx.GetResInfo();
@@ -739,6 +743,10 @@ CRendererAML::SOnC CRendererAML::ComputeOnC(const SGeometryIn& in,
   out.axisIn.screen = CRect(0, 0, state.screenWidth, state.screenHeight);
   out.axisIn.guiWidth = rawRow.width;
   out.axisIn.guiHeight = rawRow.height;
+  out.axisIn.overscanLeft = rawRow.overscanLeft;
+  out.axisIn.overscanTop = rawRow.overscanTop;
+  out.axisIn.overscanRight = rawRow.overscanRight;
+  out.axisIn.overscanBottom = rawRow.overscanBottom;
   out.axisIn.stereoMode = stereo;
   out.axisIn.videoStereoMode = in.videoStereoMode;
   out.axisIn.hwHeight = row.height;

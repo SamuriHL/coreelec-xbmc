@@ -333,11 +333,13 @@ SAmlAxisOut ComputeAmlAxis(const SAmlAxisIn& in)
   }
   else if (in.stereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
-    dst_rect.x2 *= 2.0f;
+    dst_rect.x1 = in.overscanLeft * display.Width() / out.gui.Width();
+    dst_rect.x2 = in.overscanRight * display.Width() / out.gui.Width();
   }
   else if (in.stereoMode == RenderStereoMode::SPLIT_HORIZONTAL)
   {
-    dst_rect.y2 *= 2.0f;
+    dst_rect.y1 = in.overscanTop * display.Height() / out.gui.Height();
+    dst_rect.y2 = in.overscanBottom * display.Height() / out.gui.Height();
   }
   else if (in.stereoMode == RenderStereoMode::HARDWAREBASED)
   {
