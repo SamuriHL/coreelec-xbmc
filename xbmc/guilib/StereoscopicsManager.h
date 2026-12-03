@@ -17,6 +17,7 @@
 #include "rendering/RenderSystemTypes.h"
 #include "settings/lib/ISettingCallback.h"
 
+#include <atomic>
 #include <functional>
 #include <stdlib.h>
 #include <string>
@@ -92,6 +93,8 @@ private:
   void SetStereoModeByUser(const RenderStereoMode mode);
 
   void Notify();
+  //! off main: publish, then Notify, on main (the publish off main waits for main's tick)
+  void PostNotify(const char* why);
   void ApplyStereoMode(const RenderStereoMode mode, bool notify = true);
   void OnPlaybackStopped(void);
 
@@ -108,5 +111,7 @@ private:
 
   // Stereoscopic parameters
   RenderStereoMode m_stereoModeSetByUser;
+  //! bumped at each playback stop: a posted Notify for an earlier file is dropped
+  std::atomic<unsigned int> m_playbackEpoch{0};
   RenderStereoMode m_lastStereoModeSetByUser;
 };

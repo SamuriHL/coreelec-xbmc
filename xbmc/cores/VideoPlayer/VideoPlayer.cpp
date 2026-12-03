@@ -6259,11 +6259,19 @@ bool CVideoPlayer::TxNoticeSame(const CRenderManager::STxNotice& notice, bool fi
   // code review A-M2: a live VS10 action changes W's output mode, an input of the job's set
   if (std::string_view(notice.kind) == "vs10")
     return false;
-  // a parameterless trigger (GC's, a settings change): root, fullscreen, stereo
+  // a parameterless trigger (GC's, a settings change): root, fullscreen, stereo. On a 3D sink
+  // also the GUI's stereo mode, which StereoscopicsManager triggers for there (the mirror takes
+  // the change before that trigger)
   if (std::string_view(notice.kind) == "trigger")
+  {
+    const auto state = DISPLAYSTATE::Get();
     return DISPLAYSTATE::FullScreenRoot() == m_txRootAtOpen &&
            CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() == m_txFullScreen &&
-           notice.stereoMode == m_txJobFacts.stereoMode;
+           notice.stereoMode == m_txJobFacts.stereoMode &&
+           (!state || !state->support3d ||
+            static_cast<RenderStereoMode>(OUTPUT::CSettingsMirror::Get().GetInt(
+                CSettings::SETTING_VIDEOSCREEN_STEREOSCOPICMODE)) == m_txJob->stereo);
+  }
   // 5.E2-9c D4 (r5 L1): a hint job's notices with RM's rules (f/2f, fpsInvalid)
   if (m_txHintJob)
   {

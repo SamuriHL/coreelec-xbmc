@@ -38,13 +38,13 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
-#include "windowing/amlogic/WinSystemAmlogic.h"
 #include "windowing/WinSystem.h"
 #if defined(HAS_LIBAMCODEC)
 #include "windowing/amlogic/DisplayState.h"
 #include "windowing/amlogic/OutputWorker.h"
 #endif
 
+#include <memory>
 #include <stdlib.h>
 #include <utility>
 
@@ -64,6 +64,26 @@ public:
 
 private:
   const char* m_previous;
+};
+
+//! set while the system writes the setting (startup, a playback stop): no trigger, so a late
+//! stop cannot reach the next file
+thread_local bool t_systemStereoSet = false;
+
+class CSystemStereoSet
+{
+public:
+  explicit CSystemStereoSet(const char* why)
+    : m_why(why), m_previous(std::exchange(t_systemStereoSet, true))
+  {
+  }
+  ~CSystemStereoSet() { t_systemStereoSet = m_previous; }
+  CSystemStereoSet(const CSystemStereoSet&) = delete;
+  CSystemStereoSet& operator=(const CSystemStereoSet&) = delete;
+
+private:
+  CStereoWhy m_why;
+  bool m_previous;
 };
 } // namespace
 
@@ -129,7 +149,7 @@ CStereoscopicsManager::~CStereoscopicsManager(void)
 void CStereoscopicsManager::Initialize()
 {
   // turn off stereo mode on XBMC startup
-  CStereoWhy why("3D init");
+  CSystemStereoSet system("3D init");
   SetStereoMode(RenderStereoMode::OFF);
 }
 
@@ -559,6 +579,34 @@ void CStereoscopicsManager::Notify()
   appPlayer->TriggerUpdateResolution();
 }
 
+void CStereoscopicsManager::PostNotify(const char* why)
+{
+  struct Callback
+  {
+    KODI::MESSAGING::ThreadMessageCallback message;
+    unsigned int epoch;
+    const char* why;
+  };
+  auto* callback = new Callback{{}, m_playbackEpoch.load(), why};
+  callback->message.userptr = callback;
+  callback->message.callback = [](void* data)
+  {
+    std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+#if defined(HAS_LIBAMCODEC)
+    DISPLAYSTATE::PublishDecideInputsMidPlay(callback->why);
+#endif
+    CStereoscopicsManager& self = CServiceBroker::GetGUI()->GetStereoscopicsManager();
+    const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+    // a stop dispatched before this callback ended the file the change was made for
+    if (self.m_playbackEpoch.load() == callback->epoch && appPlayer && appPlayer->IsPlaying())
+      self.Notify();
+    else
+      CLog::Log(LOGDEBUG, "CStereoscopicsManager::Notify: dropped, playback stopped since ({})",
+                callback->why);
+  };
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &callback->message);
+}
+
 void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool notify)
 {
   RenderStereoMode currentMode = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
@@ -571,14 +619,22 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
     CServiceBroker::GetWinSystem()->GetGfxContext().SetStereoMode(mode);
     CLog::Log(LOGDEBUG, "StereoscopicsManager: stereo mode changed to {}",
               ConvertGuiStereoModeToString(mode));
-#if defined(HAS_LIBAMCODEC)
-    // after GC's set: the published inputs carry the mode just applied
-    DISPLAYSTATE::PublishDecideInputsMidPlay(t_stereoWhy ? t_stereoWhy : "user 3D");
-#endif
+    const char* why = t_stereoWhy ? t_stereoWhy : "user 3D";
     {
       const auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-      if (appPlayer && !appPlayer->IsPlaying())
+      const bool playing = appPlayer && appPlayer->IsPlaying();
+      // a mode set during playback only for a 3D sink: W sets the mode on any stereo change
+      const bool trigger = playing && !t_systemStereoSet && aml_display_support_3d();
+      const auto messenger = CServiceBroker::GetAppMessenger();
+      const bool onMain = messenger && messenger->IsProcessThread();
+#if defined(HAS_LIBAMCODEC)
+      // after GC's set: the published inputs carry the mode just applied. Off main the
+      // publish waits for main's tick, so a trigger is posted to main to publish first
+      if (!trigger || onMain)
+        DISPLAYSTATE::PublishDecideInputsMidPlay(why);
+#endif
+      if (appPlayer && !playing)
       {
         const RESOLUTION_INFO curInfo =
             CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
@@ -590,8 +646,10 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
 #endif
         CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, true);
       }
-      else if (appPlayer)
+      else if (trigger && onMain)
         Notify();
+      else if (trigger && messenger)
+        PostNotify(why);
     }
 
     if (notify)
@@ -628,7 +686,7 @@ void CStereoscopicsManager::OnStreamChange()
 
   // early return if playback mode should be ignored and we're in no stereoscopic mode right now
   if ((playbackMode == STEREOSCOPIC_PLAYBACK_MODE_IGNORE && mode == RenderStereoMode::OFF) ||
-      !static_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem())->GetAmlDisplay()->aml_display_support_3d())
+      !aml_display_support_3d())
     return;
 
   if (!CStereoscopicsManager::IsVideoStereoscopic())
@@ -727,6 +785,7 @@ void CStereoscopicsManager::OnStreamChange()
 
 void CStereoscopicsManager::OnPlaybackStopped(void)
 {
+  ++m_playbackEpoch;
   RenderStereoMode mode = GetStereoMode();
 
   // reset user modes on playback end to start over new on next playback and not end up in a probably unwanted mode
@@ -739,7 +798,7 @@ void CStereoscopicsManager::OnPlaybackStopped(void)
   if (m_settings->GetBool(CSettings::SETTING_VIDEOPLAYER_QUITSTEREOMODEONSTOP) &&
       mode != RenderStereoMode::OFF)
   {
-    CStereoWhy why("3D stop");
+    CSystemStereoSet system("3D stop");
     SetStereoMode(RenderStereoMode::OFF);
   }
 }
