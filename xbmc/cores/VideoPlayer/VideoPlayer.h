@@ -544,6 +544,8 @@ protected:
   CacheInfo GetCachingTimes();
 
   void FlushBuffers(double pts, bool accurate, bool sync);
+  bool BdStopHasStreams() const;
+  void FlushStreamless(const char* why);
 
   void HandleMessages();
   void HandlePlaySpeed();

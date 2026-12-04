@@ -12093,8 +12093,14 @@ void CVideoPlayer::HandleMessages()
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_FLUSH))
     {
-      m_txFlushCaller = "GENERAL_FLUSH";
-      FlushBuffers(DVD_NOPTS_VALUE, true, true);
+      // a Blu-ray playlist stop handled by NextStream() is queued before the streams are closed
+      if (BdStopHasStreams())
+      {
+        m_txFlushCaller = "GENERAL_FLUSH";
+        FlushBuffers(DVD_NOPTS_VALUE, true, true);
+      }
+      else
+        FlushStreamless("queued");
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SETSPEED))
     {
@@ -14487,6 +14493,24 @@ void CVideoPlayer::CheckStreamPlayerAlive(CCurrentStream& current,
   m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
 }
 
+bool CVideoPlayer::BdStopHasStreams() const
+{
+  // without a demuxer the players hold nothing to flush: a KEEPALIVE boundary flushed the kept
+  // ones before its reopen
+  return m_pDemuxer && (m_CurrentAudio.id >= 0 || m_CurrentVideo.id >= 0);
+}
+
+void CVideoPlayer::FlushStreamless(const char* why)
+{
+  // the subtitle player is not closed on a stream change; menus are non-flushable and stay
+  m_VideoPlayerSubtitle->Flush();
+  // as FlushBuffers(): release held BD-J events and drop old-timeline stamps, or BD-J waits on
+  // a release that never comes
+  ApplyDiscTimelineEvents(true);
+  CLog::Log(LOGINFO, "CVideoPlayer: stream-less playlist stop ({}): subtitles and disc events "
+                     "flushed, players and start untouched", why);
+}
+
 void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
 {
   m_starveResumeArmed = false;
@@ -14887,7 +14911,12 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
     case BD_EVENT_PLAYLIST_STOP:
       m_dvd.state = DVDSTATE_NORMAL;
       m_dvd.iDVDStillTime = 0ms;
-      m_messenger.Put(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_FLUSH));
+      // while the demuxer is being opened a queued flush would only discard the first packets
+      // of the streams opened next
+      if (BdStopHasStreams())
+        m_messenger.Put(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_FLUSH));
+      else
+        FlushStreamless("event");
       break;
     case BD_EVENT_AUDIO_STREAM:
       m_dvd.iSelectedAudioStream = *static_cast<int*>(pData);
