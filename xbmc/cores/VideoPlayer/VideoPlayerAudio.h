@@ -131,6 +131,7 @@ protected:
   CDVDStreamInfo m_streaminfo;
 
   double m_audioClock;
+  bool m_hasAudioTimestamp{false};
 
   CAudioSinkAE m_audioSink; // audio output device
   // the last sink Create() failed; the next decoded frame retries it

@@ -187,6 +187,7 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
       m_pAudioCodec && !m_pAudioCodec->NeedPassthrough() && !m_processInfo.IsRealtimeStream();
 
   m_audioClock = 0;
+  m_hasAudioTimestamp = false;
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
 
   m_prevsynctype = -1;
@@ -531,6 +532,7 @@ void CVideoPlayerAudio::Process()
       m_audioSink.Flush();
       m_stalled = true;
       m_audioClock = 0;
+      m_hasAudioTimestamp = false;
       audioframe.nb_frames = 0;
       m_padPending = false;
       m_startOnPartial = false;
@@ -555,6 +557,7 @@ void CVideoPlayerAudio::Process()
       m_sinkCreateFailed = false;
       m_stalled = true;
       m_audioClock = 0;
+      m_hasAudioTimestamp = false;
       audioframe.nb_frames = 0;
       m_padPending = false;
       m_startOnPartial = false;
@@ -697,6 +700,7 @@ void CVideoPlayerAudio::Process()
           m_padPending = false;
           m_startOnPartial = false;
         }
+        m_hasAudioTimestamp = false;
         m_syncState = IDVDStreamPlayer::SYNC_STARTING;
         m_startFirstPts = DVD_NOPTS_VALUE;
         continue;
@@ -929,6 +933,7 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     else
     {
       m_audioClock = audioframe.pts;
+      m_hasAudioTimestamp = true;
     }
 
     // LAV PCM jitter tracking (non-passthrough only). Runs after baseline PTS
@@ -1278,7 +1283,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       msg.player = VideoPlayer_AUDIO;
       msg.cachetotal = m_audioSink.GetMaxDelay() * DVD_TIME_BASE;
       msg.cachetime = m_audioSink.GetDelay();
-      msg.timestamp = audioframe.hasTimestamp ? audioframe.pts : DVD_NOPTS_VALUE;
+      msg.timestamp =
+          (audioframe.hasTimestamp || m_hasAudioTimestamp) ? audioframe.pts : DVD_NOPTS_VALUE;
       msg.firstTimestamp = m_startFirstPts;
       m_messageParent.Put(std::make_shared<CDVDMsgType<SStartMsg>>(CDVDMsg::PLAYER_STARTED, msg));
 
@@ -1406,6 +1412,7 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
   }
 
   m_pAudioCodec = std::move(codec);
+  m_hasAudioTimestamp = false;
 
   // LAV Audio: configure sync on the freshly created codec (passthrough only)
   ConfigureLavAudioSync();
