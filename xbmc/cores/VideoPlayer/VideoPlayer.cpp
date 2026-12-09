@@ -5956,13 +5956,22 @@ CRenderManager::SStartFacts CVideoPlayer::TxDecideFromHints()
   f.fpsInvalid = !(hint.fpsrate && hint.fpsscale);
   if (!f.fpsInvalid)
   {
-    // r3 M8: VPV's OpenStream rate, not doubled for interlace (its first Configure's)
+    // r3 M8: VPV's OpenStream rate
     f.fps = static_cast<float>(
         DVD_TIME_BASE / CDVDCodecUtils::NormalizeFrameduration(static_cast<double>(DVD_TIME_BASE) *
                                                                hint.fpsscale / hint.fpsrate));
     // VPV's OpenStream forces 25 outside its range (code review L2)
     if (f.fps > 120.0f || f.fps < 5.0f)
       f.fps = 25.0f;
+    // the AML decoder publishes the hint's interlace at its open, so VPV's first Configure
+    // doubles the rate (PrepareOutput): decide on the same rate as the picture path
+    if (hint.interlaced && StringUtils::StartsWith(m_processInfo->GetVideoDecoderName(), "am-"))
+    {
+      if (MathUtils::FloatEquals(f.fps, 25.0f, 0.02f))
+        f.fps = 50.0f;
+      else if (MathUtils::FloatEquals(f.fps, 29.97f, 0.02f))
+        f.fps = 59.94f;
+    }
   }
   else
   {
