@@ -36,9 +36,15 @@ constexpr double ST2084_C1 = 3424.0 / 4096.0;
 constexpr double ST2084_C2 = (2413.0 / 4096.0) * 32.0;
 constexpr double ST2084_C3 = (2392.0 / 4096.0) * 32.0;
 
-// Clamp Values
+// L1 limits for CM v4.0 metadata, as libdovi and dovi_tool clamp them
+// (ExtMetadataBlockLevel1::clamp_values_cm_version(V40)); 819 was the CM v2.9
+// avg floor. dovi_generate_from_json does not clamp, so apply them here.
+constexpr std::uint16_t L1_MIN_PQ_MAX_VALUE = 12;
 constexpr std::uint16_t L1_MAX_PQ_MIN_VALUE = 2081;
-constexpr std::uint16_t L1_AVG_PQ_MIN_VALUE = 819;
+constexpr std::uint16_t L1_MAX_PQ_MAX_VALUE = 4095;
+constexpr std::uint16_t L1_AVG_PQ_MIN_VALUE = 1229;
+// libdovi rejects the whole RPU when a Level 6 luminance field exceeds this.
+constexpr std::uint32_t L6_LUMINANCE_MAX_VALUE = 10000;
 
 int max_pq_to_nits(int pq) {
   if (pq < 2055) return 96;
@@ -259,38 +265,48 @@ static Hdr10PlusPqValues last_pq = {};
 std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
   const Hdr10PlusMetadata& meta,
   const PeakBrightnessSource& peak_source,
-  const HDRStaticMetadataInfo& hdrStaticMetadataInfo)
+  const HDRStaticMetadataInfo& hdrStaticMetadataInfo,
+  bool capMaxPqAtSource)
 {
+  // Out-of-range mastering values make libdovi reject the RPU: treat them as
+  // absent (the minimum, in 0.0001 nit units, needs a valid peak).
+  const uint32_t maxLum =
+      hdrStaticMetadataInfo.max_lum <= L6_LUMINANCE_MAX_VALUE ? hdrStaticMetadataInfo.max_lum : 0;
+  const uint32_t minLum =
+      maxLum != 0 && hdrStaticMetadataInfo.min_lum <= L6_LUMINANCE_MAX_VALUE
+          ? hdrStaticMetadataInfo.min_lum
+          : 0;
+
   uint16_t min_pq = 0;
-  if (hdrStaticMetadataInfo.min_lum == 0)
+  if (minLum == 0)
     min_pq = 0;
-  else if (hdrStaticMetadataInfo.min_lum < 2)
+  else if (minLum < 2)
     min_pq = 7;
-  else if (hdrStaticMetadataInfo.min_lum < 5)
+  else if (minLum < 5)
     min_pq = 10;
-  else if (hdrStaticMetadataInfo.min_lum < 10)
+  else if (minLum < 10)
     min_pq = 17;
-  else if (hdrStaticMetadataInfo.min_lum < 20)
+  else if (minLum < 20)
     min_pq = 26;
-  else if (hdrStaticMetadataInfo.min_lum < 50)
+  else if (minLum < 50)
     min_pq = 38;
   else
     min_pq = 62;
 
   uint16_t source_min_pq = min_pq;
   uint16_t source_max_pq = 3079;
-  switch (hdrStaticMetadataInfo.max_lum) {
+  switch (maxLum) {
       case 0:     { source_max_pq = 3079; break; }
       case 1000:  { source_max_pq = 3079; break; }
       case 2000:  { source_max_pq = 3388; break; }
       case 4000:  { source_max_pq = 3696; break; }
       case 10000: { source_max_pq = 4095; break; }
-      default:    { source_max_pq = cast_pq(hdrStaticMetadataInfo.max_lum); break; }
+      default:    { source_max_pq = cast_pq(maxLum); break; }
   }
 
   uint16_t max_pq = maximum_pq(meta, peak_source);
   if (max_pq == 0) {
-    switch (hdrStaticMetadataInfo.max_lum) {
+    switch (maxLum) {
       case 1000:  { max_pq = 3079; break; }
       case 2000:  { max_pq = 3388; break; }
       case 4000:  { max_pq = 3696; break; }
@@ -304,16 +320,20 @@ std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
   Hdr10PlusPqValues pq = {};
   pq.source_min_pq = source_min_pq;
   pq.source_max_pq = source_max_pq;
-  pq.min_pq = min_pq;
-  // Cap the scene peak at the source peak: HDR10+ maxscl/histogram may legally
-  // exceed the mastering display luminance, but an RPU with L1 max_pq above
-  // source_max_pq breaks DV tone mapping (red screen on TV-led displays).
-  pq.max_pq = clamp16(max_pq, L1_MAX_PQ_MIN_VALUE, source_max_pq);
+  // source_min_pq keeps the mastering black; L1 min may carry at most 12
+  pq.min_pq = std::min(min_pq, L1_MIN_PQ_MAX_VALUE);
+  // HDR10+ maxscl/histogram may legally exceed the mastering peak. An L1 max_pq
+  // above source_max_pq breaks a TV's DV tone mapping (red screen on TV-led),
+  // so cap it there only; box-side tone mapping would lose those highlights.
+  pq.max_pq = clamp16(max_pq, L1_MAX_PQ_MIN_VALUE,
+                      capMaxPqAtSource ? source_max_pq : L1_MAX_PQ_MAX_VALUE);
   pq.avg_pq = clamp16(avg_pq, L1_AVG_PQ_MIN_VALUE, (pq.max_pq - 1));
-  pq.max_display_mastering_luminance = hdrStaticMetadataInfo.max_lum;
-  pq.min_display_mastering_luminance = hdrStaticMetadataInfo.min_lum;
-  pq.max_content_light_level = hdrStaticMetadataInfo.max_cll;
-  pq.max_frame_average_light_level = hdrStaticMetadataInfo.max_fall;
+  pq.max_display_mastering_luminance = static_cast<uint16_t>(maxLum);
+  pq.min_display_mastering_luminance = static_cast<uint16_t>(minLum);
+  pq.max_content_light_level =
+      hdrStaticMetadataInfo.max_cll <= L6_LUMINANCE_MAX_VALUE ? hdrStaticMetadataInfo.max_cll : 0;
+  pq.max_frame_average_light_level =
+      hdrStaticMetadataInfo.max_fall <= L6_LUMINANCE_MAX_VALUE ? hdrStaticMetadataInfo.max_fall : 0;
 
   if (pq == last_pq)
     return last_rpu;
@@ -333,18 +353,31 @@ std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
     pq.max_content_light_level, pq.max_frame_average_light_level,
     pq.min_pq, pq.max_pq, pq.avg_pq);
 
+  // On failure keep the last good RPU: TV-led DV needs one on every frame, and
+  // last_pq now holds the failed values, so this warns once per scene.
+  bool written = false;
   const DoviRpuOpaqueList* list = dovi_generate_from_json(json.c_str());
-  if (list && list->len > 0 && list->list)
+  if (list && list->len > 0 && list->list && list->list[0])
   {
     DoviRpuOpaque* rpu = list->list[0];
     const DoviData* data = dovi_write_unspec62_nalu(rpu);
-    if (data)
+    if (data && data->len > 0)
     {
       last_rpu.assign(data->data, data->data + data->len);
-      dovi_data_free(data);
+      written = true;
     }
+    if (data)
+      dovi_data_free(data);
   }
-  if (list) dovi_rpu_list_free(list);
+  if (!written)
+    CLog::Log(LOGWARNING, "HDR10PlusConvert: libdovi made no RPU ({}), keeping the last one",
+              list && list->error ? list->error : "no data");
+  // libdovi 3.4.0 rebuilds a Vec from list even when empty, and its error
+  // results carry a null one: hand it a valid empty slot before freeing.
+  DoviRpuOpaque* emptyList = nullptr;
+  if (list && list->len == 0 && !list->list)
+    const_cast<DoviRpuOpaqueList*>(list)->list = &emptyList;
+  dovi_rpu_list_free(list);
 #endif
 
   CLog::Log(LOGINFO, "HDR10PlusConvert::create_rpu_nalu_for_hdr10plus min_pq [{}] max_pq [{}] avg_pq [{}] mdml max [{}] mdml min [{}] cll [{}] fall [{}]",

@@ -17,6 +17,9 @@
 #include "BitstreamConverter.h"
 #include "utils/StringUtils.h"
 #include "HevcSei.h"
+#if defined(HAS_LIBAMCODEC)
+#include "utils/AMLUtils.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +29,20 @@ extern "C"
 {
 #include <libavutil/intreadwrite.h>
 }
+
+namespace
+{
+// HDR10+ -> DV: cap the L1 scene peak at the mastering peak only where the TV
+// parses the RPU (TV-led DV out); box-side tone mapping keeps the highlights.
+bool CapHdr10PlusPeakAtSource()
+{
+#if defined(HAS_LIBAMCODEC)
+  return aml_dv_tvled_output_active();
+#else
+  return true;
+#endif
+}
+} // namespace
 
 enum
 {
@@ -2046,7 +2063,7 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
   {
     auto rpu = create_rpu_nalu_for_hdr10plus(hdr10plus_meta,
                                              m_convert_Hdr10Plus_peak_brightness_source,
-                                             m_hdrStaticMetadataInfo);
+                                             m_hdrStaticMetadataInfo, CapHdr10PlusPeakAtSource());
     if (!rpu.empty())
     {
       BitstreamAllocAndCopy(poutbuf, poutbuf_size, NULL, 0, rpu.data(), rpu.size(),
@@ -2062,7 +2079,7 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
   {
     auto rpu = create_rpu_nalu_for_hdr10plus(m_lastHdr10PlusMeta,
                                              m_convert_Hdr10Plus_peak_brightness_source,
-                                             m_hdrStaticMetadataInfo);
+                                             m_hdrStaticMetadataInfo, CapHdr10PlusPeakAtSource());
     if (!rpu.empty())
       BitstreamAllocAndCopy(poutbuf, poutbuf_size, NULL, 0, rpu.data(), rpu.size(),
                             HEVC_NAL_UNSPEC62);
