@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
 
 class TestFileCache;
@@ -118,6 +119,7 @@ public:
     std::atomic<int64_t> m_fileSize;
     unsigned int m_flags;
     CCriticalSection m_sync;
+    std::function<bool()> m_readInterrupt;
     std::chrono::milliseconds m_processWait{100ms};
   };
 

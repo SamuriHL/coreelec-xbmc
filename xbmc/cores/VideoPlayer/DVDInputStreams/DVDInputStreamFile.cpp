@@ -68,6 +68,10 @@ bool CDVDInputStreamFile::Open()
     return false;
   }
 
+  // A read that waits for data ends when the player closes the stream (Abort).
+  std::function<bool()> aborted = [this] { return m_aborted.load(); };
+  m_pFile->IoControl(IOControl::READ_INTERRUPT, &aborted);
+
   if (m_pFile->GetImplementation() && (content.empty() || content == "application/octet-stream"))
     m_content = m_pFile->GetImplementation()->GetProperty(XFILE::FileProperty::CONTENT_TYPE);
 

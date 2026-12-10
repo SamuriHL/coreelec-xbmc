@@ -15,6 +15,7 @@
 #include "URL.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/SystemClock.h"
 #include "threads/Thread.h"
 #include "utils/log.h"
 
@@ -248,6 +249,11 @@ bool CFileCache::Open(const CURL& url)
   m_seekEvent.Reset();
   m_seekEnded.Reset();
 
+  // A source read that waits for the network ends when the cache thread is told to stop, so
+  // StopThread() does not wait for the network timeout of a stalled source.
+  std::function<bool()> stopRequested = [this] { return m_bStop.load(); };
+  m_source->IoControl(IOControl::READ_INTERRUPT, &stopRequested);
+
   CThread::Create(false);
 
   return true;
@@ -411,6 +417,10 @@ void CFileCache::Process()
       iRead = m_source->Read(buffer.get(), maxSourceRead);
     if (iRead <= 0)
     {
+      // A read interrupted by StopThread() is no end of file and no source error.
+      if (m_bStop)
+        break;
+
       // Check for actual EOF and retry as long as we still have data in our cache
       if (m_writePos < m_fileSize && m_pCache->WaitForData(0, 0ms) > 0)
       {
@@ -565,8 +575,20 @@ retry:
       return -1;
     }
 
-    // just wait for some data to show up
-    iRc = m_pCache->WaitForData(1, 10s);
+    // just wait for some data to show up; in slices when the reader can interrupt the wait
+    if (m_readInterrupt)
+    {
+      XbmcThreads::EndTime<> deadline{10s};
+      do
+      {
+        if (m_readInterrupt())
+          return -1;
+        iRc = m_pCache->WaitForData(1, std::min<std::chrono::milliseconds>(
+                                           deadline.GetTimeLeft(), 100ms));
+      } while (iRc == CACHE_RC_TIMEOUT && !deadline.IsTimePast());
+    }
+    else
+      iRc = m_pCache->WaitForData(1, 10s);
     if (iRc > 0)
       goto retry;
     if (!m_sourcePositionValid)
@@ -718,6 +740,14 @@ const std::string CFileCache::GetProperty(XFILE::FileProperty type, const std::s
 
 int CFileCache::IoControl(IOControl request, void* param)
 {
+  if (request == IOControl::READ_INTERRUPT)
+  {
+    std::unique_lock<CCriticalSection> lock(m_sync);
+    m_readInterrupt =
+        param ? *static_cast<std::function<bool()>*>(param) : std::function<bool()>{};
+    return 0;
+  }
+
   if (request == IOControl::CACHE_STATUS)
   {
     SCacheStatus* status = (SCacheStatus*)param;
