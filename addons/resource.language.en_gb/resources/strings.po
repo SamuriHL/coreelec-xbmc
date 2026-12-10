@@ -22664,7 +22664,12 @@ msgctxt "#36454"
 msgid "Restart Kodi to apply"
 msgstr ""
 
-#empty strings from id 36455 to 36459
+#: xbmc/settings/DisplaySettings.cpp
+msgctxt "#36455"
+msgid "Kodi restarts to apply this. Restart now?"
+msgstr ""
+
+#empty strings from id 36456 to 36459
 
 #. Description of settings with label #14112 "Enable event logging"
 #: system/settings/settings.xml

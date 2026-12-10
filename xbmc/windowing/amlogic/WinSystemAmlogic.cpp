@@ -2230,6 +2230,15 @@ bool CWinSystemAmlogic::InitWindowSystem()
     settings->SetBool(CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK, false);
   }
 
+  // the experimental opt-in only matters where the presentation work is not
+  // validated: on S6/G12B it is always on, so the toggle is hidden there
+  setting = settings->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_PRESENTATION_EXPERIMENTAL);
+  if (setting)
+  {
+    const int id = aml_get_cpufamily_id();
+    setting->SetVisible(id != AML_S6 && id != AML_G12B);
+  }
+
   // Close the OpenVFD splash and switch the display into time mode.
   CSysfsPath("/tmp/openvfd_service", 0);
 

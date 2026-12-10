@@ -725,9 +725,19 @@ void CDisplaySettings::OnSettingChanged(const std::shared_ptr<const CSetting>& s
     }
     else
       XFILE::CFile::Delete(flag);
-    auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(36452),
-                                          strings.Get(36454));
+    // read once per Kodi start: offer the restart here, so nobody needs a shell
+    if (KODI::MESSAGING::HELPERS::ShowYesNoDialogText(CVariant{36452}, CVariant{36455}) ==
+        KODI::MESSAGING::HELPERS::DialogResponse::CHOICE_YES)
+    {
+      CServiceBroker::GetSettingsComponent()->GetSettings()->Save();
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_RESTARTAPP);
+    }
+    else
+    {
+      auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+      CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(36452),
+                                            strings.Get(36454));
+    }
   }
 #endif
 }

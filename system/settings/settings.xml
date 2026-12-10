@@ -3073,7 +3073,7 @@
           <control type="toggle" />
         </setting>
         <setting id="coreelec.amlogic.presentation.experimental" type="boolean" parent="videoscreen.screen" label="36452" help="36453">
-          <level>2</level>
+          <level>0</level>
           <default>false</default>
           <control type="toggle" />
         </setting>
