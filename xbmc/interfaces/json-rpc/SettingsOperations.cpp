@@ -12,6 +12,7 @@
 #include "addons/Addon.h"
 #include "addons/Skin.h"
 #include "addons/addoninfo/AddonInfo.h"
+#include "guilib/GUIComponent.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/SettingAddon.h"
@@ -918,6 +919,10 @@ JSONRPC_STATUS CSettingsOperations::SetSkinSettingValue(const std::string& metho
   {
     return InvalidParams;
   }
+
+  // a direct write schedules no save; without one the change is lost on exit
+  if (const auto skin = CServiceBroker::GetGUI()->GetSkinInfo())
+    skin->SettingChanged();
 
   return OK;
 }

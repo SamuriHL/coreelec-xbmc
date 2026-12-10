@@ -202,6 +202,14 @@ public:
    */
   void Unload();
 
+  /*! \brief Saves the settings now and cancels a scheduled save.
+   */
+  bool FlushSettings();
+
+  /*! \brief Schedules a save after a setting's value was changed directly.
+   */
+  void SettingChanged();
+
   void ToggleDebug();
   const INFO::CSkinVariableString* CreateSkinVariable(const std::string& name, int context);
 

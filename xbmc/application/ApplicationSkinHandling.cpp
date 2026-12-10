@@ -243,11 +243,6 @@ void CApplicationSkinHandling::UnloadSkin()
     return;
 
   std::shared_ptr<ADDON::CSkinInfo> skin = gui->GetSkinInfo();
-  if (skin && m_saveSkinOnUnloading)
-    skin->SaveSettings();
-  else if (!m_saveSkinOnUnloading)
-    m_saveSkinOnUnloading = true;
-
   if (skin)
   {
     skin->Unload();
@@ -278,6 +273,12 @@ void CApplicationSkinHandling::UnloadSkin()
   gui->GetColorManager().Clear();
 
   gui->GetInfoManager().Clear();
+
+  // after the windows' onunload actions, which may still change skin settings
+  if (skin && m_saveSkinOnUnloading)
+    skin->FlushSettings();
+  else if (!m_saveSkinOnUnloading)
+    m_saveSkinOnUnloading = true;
 
   gui->UnloadSkin();
   CLog::Log(LOGINFO, "Unloaded skin");

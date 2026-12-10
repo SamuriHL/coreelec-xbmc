@@ -38,6 +38,7 @@
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <map>
@@ -77,10 +78,14 @@ public:
 
   void OnTimeout() override;
   void TriggerSave();
+  bool Flush();
 private:
   CAddon &m_addon;
-  CTimer m_timer;
+  // declared before the timer so they outlive its thread
   CCriticalSection m_critical;
+  // a change not saved yet; the timer callback and Flush() take it
+  std::atomic<bool> m_pending{false};
+  CTimer m_timer;
 };
 
 bool CSkinSetting::Serialize(TiXmlElement* parent) const
@@ -465,6 +470,16 @@ void CSkinInfo::OnPostInstall(bool update, bool modal)
 void CSkinInfo::Unload()
 {
   m_skinTimerManager->Stop();
+}
+
+bool CSkinInfo::FlushSettings()
+{
+  return m_settingsUpdateHandler->Flush();
+}
+
+void CSkinInfo::SettingChanged()
+{
+  m_settingsUpdateHandler->TriggerSave();
 }
 
 bool CSkinInfo::TimerIsRunning(const std::string& timer) const
@@ -972,16 +987,28 @@ bool CSkinInfo::SettingsToXML(CXBMCTinyXML& doc, AddonInstanceId id /* = ADDON_S
 
 void CSkinSettingUpdateHandler::OnTimeout()
 {
-  m_addon.SaveSettings();
+  // a failed save stays pending, so the next timer or Flush() retries it
+  if (m_pending.exchange(false) && !m_addon.SaveSettings())
+    m_pending = true;
 }
 
 void CSkinSettingUpdateHandler::TriggerSave()
 {
   std::unique_lock lock(m_critical);
-  if (m_timer.IsRunning())
-    m_timer.Restart();
-  else
+  m_pending = true;
+  // Restart() fails when the timer is not running (or just finished)
+  if (!m_timer.Restart())
     m_timer.Start(DELAY);
+}
+
+bool CSkinSettingUpdateHandler::Flush()
+{
+  // No armed timer may outlive the skin's unload: it would save after the
+  // add-on manager it notifies is gone (exit crash in CAddonMgr::ReloadSettings).
+  // Not under m_critical: Stop(true) waits for a save that is running.
+  m_timer.Stop(true);
+  m_pending = false;
+  return m_addon.SaveSettings();
 }
 
 } // namespace ADDON
