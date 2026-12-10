@@ -122,6 +122,14 @@ bool aml_presentation_validated()
   return !unvalidated && (id == AML_S6 || id == AML_G12B || optIn);
 }
 
+bool aml_graphics_plane_validated()
+{
+  // A311D2 (T7, Fire TV Cube 3) with the opt-in drew the GUI on the plane but
+  // showed only the boot splash; graphicsplane 0 brought it back (2026-12-10)
+  const int id = aml_get_cpufamily_id();
+  return aml_presentation_validated() && (id == AML_S6 || id == AML_G12B);
+}
+
 static std::atomic<bool> s_knobForceProcess{false};
 
 void aml_knob_force_process_init()

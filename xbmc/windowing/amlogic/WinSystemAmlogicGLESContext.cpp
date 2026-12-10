@@ -525,14 +525,14 @@ bool CWinSystemAmlogicGLESContext::InitWindowSystem()
   KeepBootSlot(m_coordinator != nullptr);
 
   // 5.G2 GT-1 (D-G2-4, user ruling Q2 2026-11-21): the plane is on by default
-  // where the presentation work is validated, since 5.G2 draws on it; elsewhere
-  // it stays off as before. An explicit advancedsettings.xml value always wins
-  // (graphicsplane 0 is the exit).
+  // on the SoCs it is validated on (not by the experimental opt-in), since 5.G2
+  // draws on it; elsewhere it stays off as before. An explicit
+  // advancedsettings.xml value always wins (graphicsplane 0 is the exit).
   const int configuredPlane =
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoGraphicsPlane;
   const bool planeFromFile = configuredPlane >= 0;
   const int graphicsPlane =
-      planeFromFile ? configuredPlane : (aml_presentation_validated() ? 1 : 0);
+      planeFromFile ? configuredPlane : (aml_graphics_plane_validated() ? 1 : 0);
   CLog::Log(LOGINFO, "GPLANE graphicsplane={} ({})", graphicsPlane,
             planeFromFile ? "advancedsettings" : "default");
   if (graphicsPlane > 0 && !m_coordinator)

@@ -72,6 +72,9 @@ int  aml_get_cpufamily_id();
 // the SoCs the presentation timeline work is validated on (S6, G12B): elsewhere
 // the player keeps today's behaviour
 bool aml_presentation_validated();
+// the SoCs the GUI graphics plane route is validated on (S6, G12B), by SoC id
+// only: the experimental opt-in does not turn it on (its planes differ per SoC)
+bool aml_graphics_plane_validated();
 // 5.K (D-G2-7): kernel patch 0029's aml_media.knob_force_process. Written once at init
 // (before W starts): 1 on a validated SoC, 0 with special://profile/knobforce_off or elsewhere
 // (the kernel then behaves as unpatched). aml_knob_force_process(): the patch is present and 1
