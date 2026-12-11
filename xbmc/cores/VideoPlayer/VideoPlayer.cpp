@@ -9940,7 +9940,7 @@ void CVideoPlayer::HandlePlaySpeed()
 
       // a scheduled start keeps the audio before an accurate seek's target
       // (FlushBuffers), so it can report first; the video's packets up to the
-      // target count as dropped although its keyframe is the first picture
+      // target count as dropped, and so do the pictures decoded from them
       const bool videoPictured = m_CurrentVideo.starttime != DVD_NOPTS_VALUE &&
                                  (m_CurrentVideo.packets > 0 || m_scheduledStart);
       std::optional<unsigned int> heldDecisions;
@@ -14633,8 +14633,11 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   ApplyDiscTimelineEvents(true);
 
   m_CurrentAudio.dts         = DVD_NOPTS_VALUE;
-  // a scheduled start lands the audio with the first picture, which is the
-  // keyframe before an accurate seek's target: the audio between them plays
+  // a scheduled start lands the audio with the first picture shown, and
+  // ActiveAE drops the audio before it; on Amlogic that picture is the first
+  // at or past an accurate seek's target (the decoder wrapper drops the ones
+  // decoded under the drop request since D1, upstream 6cdc04715e; before, the
+  // keyframe before the target showed and the audio from it played)
   const bool landAudio = m_scheduledStart && m_CurrentVideo.id >= 0 && m_pInputStream &&
                          !m_pInputStream->IsRealtime();
   m_CurrentAudio.startpts    = landAudio ? DVD_NOPTS_VALUE : startpts;

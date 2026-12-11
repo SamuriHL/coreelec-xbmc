@@ -204,6 +204,13 @@ private:
   AMLFrameMetadata m_pendingMeta;
   AMLFrameMetadataPtr m_lastMeta;
   CAMLFrameMetadataSequencer m_metadataSequencer;
+  struct DropRange
+  {
+    double startDts{DVD_NOPTS_VALUE};
+    double endDts{DVD_NOPTS_VALUE};
+  };
+  // the dts range of each run of packets added under a drop request, open while the run lasts
+  std::vector<DropRange> m_dropRanges;
   // output pictures numbered from Open, the metadata of the last one, and the
   // last value put in the store's map
   uint32_t m_frameSeq{0};
