@@ -145,6 +145,9 @@ AMLHdmiAudioCaps aml_get_hdmi_audio_caps();
 // Dolby Vision VS10 engine.
 unsigned int aml_vs10_by_setting(const std::string& setting);
 unsigned int aml_vs10_by_hdrtype(StreamHdrType hdrType, unsigned int bitDepth);
+// the highest refresh a frame-rate multiple may reach for a stream of this HDR type: 60 when it
+// is predicted to leave the box as Dolby Vision, else 0 (no cap); REL21-2
+float aml_dv_refresh_multiples_limit(StreamHdrType hdrType);
 // Carries the VS10 output mode resolved at stream-open (from the real source
 // hdrType, before VideoPlayer fakes it to DOLBYVISION) down to CAMLCodec, which
 // applies it. BYPASS means "no VS10 conversion for this stream".

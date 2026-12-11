@@ -1149,6 +1149,53 @@ unsigned int aml_vs10_by_hdrtype(StreamHdrType hdrType, unsigned int bitDepth)
   }
 }
 
+float aml_dv_refresh_multiples_limit(StreamHdrType hdrType)
+{
+  // REL21-2 (upstream 7aa144da85, redesigned for P's DECIDE): Dolby Vision is not carried above
+  // 60 Hz (the sink's DV list stops at 2160p60), so a stream that will leave the box as DV may not
+  // take a refresh-rate multiple above it. Predicted from the stream's HDR type as the decision
+  // sees it (the hint's, after the open's VS10 rewrite, or the picture's): the start decides
+  // before the decoder resolves its output mode. Every decide site calls this with the type
+  // alone, so P's decision and main's shadow agree. A wrong "DV" only drops a >60 Hz multiple to
+  // the exact rate; a wrong "not DV" is today's choice.
+  if (!aml_dolby_vision_enabled())
+    return 0.0f;
+  const auto intoDv = [](unsigned int vs10)
+  { return vs10 == DOLBY_VISION_OUTPUT_MODE_IPT || vs10 == DOLBY_VISION_OUTPUT_MODE_IPT_TUNNEL; };
+  const auto intoOther = [](unsigned int vs10)
+  {
+    return vs10 == DOLBY_VISION_OUTPUT_MODE_HDR10 || vs10 == DOLBY_VISION_OUTPUT_MODE_SDR10 ||
+           vs10 == DOLBY_VISION_OUTPUT_MODE_SDR8;
+  };
+  bool dv;
+  if (hdrType == StreamHdrType::HDR_TYPE_NONE)
+  {
+    // SDR: the VS10 mapping depends on the bit depth (SDR8/SDR10); capped if either goes into DV
+    const unsigned int sdr8 = aml_vs10_by_hdrtype(hdrType, 8);
+    const unsigned int sdr10 = aml_vs10_by_hdrtype(hdrType, 10);
+    dv = intoDv(sdr8) || intoDv(sdr10) ||
+         ((!intoOther(sdr8) || !intoOther(sdr10)) && aml_convert_to_dv_by_vs_engine(hdrType));
+  }
+  else
+  {
+    const unsigned int vs10 = aml_vs10_by_hdrtype(hdrType, 10);
+    if (intoDv(vs10))
+      dv = true;
+    else if (intoOther(vs10))
+      dv = false; // VS10 into HDR10 or SDR: no DV on the wire (the user's output choice wins)
+    else if (hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION ||
+             aml_convert_to_dv_by_vs_engine(hdrType))
+      dv = true;
+    else
+      // HDR10/HDR10+ under the HDR10+ -> DV 8.1 conversion: its first keyframe decides; cap it
+      dv = (hdrType == StreamHdrType::HDR_TYPE_HDR10 ||
+            hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS) &&
+           OUTPUT::CSettingsMirror::Get().GetBool(
+               CSettings::SETTING_COREELEC_AMLOGIC_DV_HDR10PLUS_CONVERT);
+  }
+  return dv ? 60.0f : 0.0f;
+}
+
 unsigned int aml_dv_dolby_vision_mode()
 {
   CSysfsPath dolby_vision_mode{"/sys/module/aml_media/parameters/dolby_vision_mode"};

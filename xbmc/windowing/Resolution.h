@@ -147,6 +147,10 @@ struct ResolutionInputs
   bool wholeNumber = false;
   bool pulldown = false;
   std::vector<Override> overrides;
+  //! the highest refresh rate a frame-rate multiple (double, whole-number repeat, 2.5x pulldown)
+  //! may reach, 0 for none: set per decision by its caller (60 for a stream that leaves as Dolby
+  //! Vision); Take() leaves it 0
+  float multiplesLimit = 0.0f;
 
   //! main thread: reads the graphics context, the display settings and the settings
   static ResolutionInputs Take();
@@ -156,7 +160,12 @@ struct ResolutionInputs
 class CResolutionUtils
 {
 public:
-  static RESOLUTION ChooseBestResolution(float fps, int width, int height, bool is3D);
+  //! multiplesLimit: ResolutionInputs::multiplesLimit for this choice (0 = none)
+  static RESOLUTION ChooseBestResolution(float fps,
+                                         int width,
+                                         int height,
+                                         bool is3D,
+                                         float multiplesLimit = 0.0f);
   //! from inputs taken earlier; reads nothing else. log: the "Display resolution ADJUST" line
   //! (5.E2-5: P's shadow choice logs none, so no log reader counts it as a decision)
   static RESOLUTION ChooseBestResolution(const ResolutionInputs& in,

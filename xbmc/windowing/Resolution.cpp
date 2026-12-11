@@ -67,9 +67,12 @@ float RESOLUTION_INFO::DisplayRatio() const
   return iWidth * fPixelRatio / iHeight;
 }
 
-RESOLUTION CResolutionUtils::ChooseBestResolution(float fps, int width, int height, bool is3D)
+RESOLUTION CResolutionUtils::ChooseBestResolution(
+    float fps, int width, int height, bool is3D, float multiplesLimit)
 {
-  return ChooseBestResolution(ResolutionInputs::Take(), fps, width, height, is3D);
+  ResolutionInputs in = ResolutionInputs::Take();
+  in.multiplesLimit = multiplesLimit;
+  return ChooseBestResolution(in, fps, width, height, is3D);
 }
 
 ResolutionInputs ResolutionInputs::Take()
@@ -169,6 +172,14 @@ void CResolutionUtils::FindResolutionFromWhitelist(
   std::vector<RESOLUTION> indexList = in.whitelist;
 
   bool noWhiteList = indexList.empty();
+  // a refresh-rate multiple may not go past what the output can carry (Dolby Vision stops at
+  // 60 Hz); a capped multiple falls through to the exact rate (REL21-2, upstream 7aa144da85)
+  const float multiplesLimit = in.multiplesLimit;
+  const auto multipleAllowed = [multiplesLimit](float refresh)
+  { return multiplesLimit <= 0.0f || refresh <= multiplesLimit + 0.01f; };
+  if (multiplesLimit > 0.0f)
+    RES_LOG(LOGINFO, "[WHITELIST] Refresh rate multiples are capped at {:.0f} Hz for this output",
+            multiplesLimit);
 
   RES_LOG(LOGINFO,
             "[WHITELIST] Searching the whitelist for: width: {}, height: {}, fps: {:0.3f}, 3D: {}:(0x{:x}), stereo mode: {:d}",
@@ -232,7 +243,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
       // allow resolutions that are exact and have double the refresh rate
       if (MatchesMode(width, height, info) &&
           ModeFlagsMatch(info.dwFlags, dwFlags) &&
-          MathUtils::FloatEquals(info.fRefreshRate, fps * 2, 0.01f))
+          MathUtils::FloatEquals(info.fRefreshRate, fps * 2, 0.01f) &&
+          multipleAllowed(info.fRefreshRate))
       {
         RES_LOG(LOGDEBUG,
                   "[WHITELIST] Matched an exact resolution with double the refresh rate {} ({})",
@@ -267,7 +279,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
       if (MatchesMode(width, height, info) &&
           ModeFlagsMatch(info.dwFlags, dwFlags) &&
           (MathUtils::FloatEquals(info.fRefreshRate, fps * 4.0f, 0.01f) ||
-           MathUtils::FloatEquals(info.fRefreshRate, fps * 5.0f, 0.01f)))
+           MathUtils::FloatEquals(info.fRefreshRate, fps * 5.0f, 0.01f)) &&
+          multipleAllowed(info.fRefreshRate))
       {
         RES_LOG(LOGDEBUG,
                   "[WHITELIST] Matched an exact resolution with a whole-number repeat refresh rate "
@@ -332,7 +345,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
       // allow resolutions that are exact and have 2.5 times the refresh rate
       if (MatchesMode(width, height, info) &&
           ModeFlagsMatch(info.dwFlags, dwFlags) &&
-          MathUtils::FloatEquals(info.fRefreshRate, fps * 2.5f, 0.01f))
+          MathUtils::FloatEquals(info.fRefreshRate, fps * 2.5f, 0.01f) &&
+          multipleAllowed(info.fRefreshRate))
       {
         RES_LOG(
             LOGDEBUG,
@@ -390,7 +404,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
 
       // allow resolutions that are closest resolutions but have double refresh rate
       if (ModeFlagsMatch(info.dwFlags, dwFlags) &&
-          MathUtils::FloatEquals(info.fRefreshRate, fps * 2, 0.01f))
+          MathUtils::FloatEquals(info.fRefreshRate, fps * 2, 0.01f) &&
+          multipleAllowed(info.fRefreshRate))
       {
         unsigned int pen = abs(info.iScreenHeight - height) + abs(info.iScreenWidth - width);
         if (pen <= penalty)
@@ -441,7 +456,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
 
       // allow resolutions that are desktop resolution but have double the refresh rate
       if (info.iScreenWidth == desktop_info.iScreenWidth && ModeFlagsMatch(info.dwFlags, dwFlags) &&
-          MathUtils::FloatEquals(info.fRefreshRate, fps * 2, 0.01f))
+          MathUtils::FloatEquals(info.fRefreshRate, fps * 2, 0.01f) &&
+          multipleAllowed(info.fRefreshRate))
       {
         RES_LOG(LOGDEBUG,
                   "[WHITELIST] Matched a desktop resolution with double the refresh rate {} ({})",
@@ -467,7 +483,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
 
       // allow resolutions that are desktop resolution but have 2.5 times the refresh rate
       if (info.iScreenWidth == desktop_info.iScreenWidth && ModeFlagsMatch(info.dwFlags, dwFlags) &&
-          MathUtils::FloatEquals(info.fRefreshRate, fps * 2.5f, 0.01f))
+          MathUtils::FloatEquals(info.fRefreshRate, fps * 2.5f, 0.01f) &&
+          multipleAllowed(info.fRefreshRate))
       {
         RES_LOG(
             LOGDEBUG,
@@ -495,7 +512,8 @@ void CResolutionUtils::FindResolutionFromWhitelist(
       // allow resolutions that are desktop resolution but have whole-number refresh rate
       if (info.iScreenWidth == desktop_info.iScreenWidth && ModeFlagsMatch(info.dwFlags, dwFlags) &&
           (MathUtils::FloatEquals(info.fRefreshRate, fps * 4.0f, 0.01f) ||
-           MathUtils::FloatEquals(info.fRefreshRate, fps * 5.0f, 0.01f)))
+           MathUtils::FloatEquals(info.fRefreshRate, fps * 5.0f, 0.01f)) &&
+          multipleAllowed(info.fRefreshRate))
       {
         RES_LOG(LOGDEBUG,
                   "[WHITELIST] Matched a desktop resolution with a whole-number repeat refresh "

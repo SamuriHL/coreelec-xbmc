@@ -441,7 +441,8 @@ void LogGuiEncoding(const char* trigger,
 // content fps is unknown, or when no same-resolution mode matches the content
 // rate (refresh whitelist) - so the hold can never itself cause a resolution
 // re-clock, the strict-sink protection it exists for.
-RESOLUTION ChooseHeldResolution(float fps, RESOLUTION incumbent, bool is3D, int width, int height)
+RESOLUTION ChooseHeldResolution(
+    float fps, RESOLUTION incumbent, bool is3D, int width, int height, float multiplesLimit)
 {
   if (fps <= 0.0f)
     return incumbent;
@@ -474,7 +475,8 @@ RESOLUTION ChooseHeldResolution(float fps, RESOLUTION incumbent, bool is3D, int 
     if (width <= 0 || height <= 0)
       return incumbent; // dimensions not known yet - do not anchor on a guess
     aml_set_disc_mode_anchored(true);
-    const RESOLUTION anchored = CResolutionUtils::ChooseBestResolution(fps, width, height, is3D);
+    const RESOLUTION anchored =
+        CResolutionUtils::ChooseBestResolution(fps, width, height, is3D, multiplesLimit);
     CLog::Log(LOGINFO, "ChooseHeldResolution - disc session mode hold: anchoring the session on "
                        "the first segment's own resolution ({}x{})", width, height);
     return anchored;
@@ -485,7 +487,8 @@ RESOLUTION ChooseHeldResolution(float fps, RESOLUTION incumbent, bool is3D, int 
   auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
   const RESOLUTION_INFO cur = gfx.GetResInfo(incumbent);
   const RESOLUTION best =
-      CResolutionUtils::ChooseBestResolution(fps, cur.iScreenWidth, cur.iScreenHeight, is3D);
+      CResolutionUtils::ChooseBestResolution(fps, cur.iScreenWidth, cur.iScreenHeight, is3D,
+                                             multiplesLimit);
   const RESOLUTION_INFO bestInfo = gfx.GetResInfo(best);
   if (bestInfo.iScreenWidth == cur.iScreenWidth && bestInfo.iScreenHeight == cur.iScreenHeight)
     return best;
@@ -4364,6 +4367,8 @@ void CRenderManager::UpdateResolution()
           // REFRESH so 23.976 bumpers play at native cadence. See
           // ChooseHeldResolution for the session anchor.
           const bool held = mayChooseMode && aml_disc_mode_hold();
+          // REL21-2: a stream that leaves as Dolby Vision takes no refresh multiple above 60 Hz
+          const float multiplesLimit = aml_dv_refresh_multiples_limit(hdrType);
           RESOLUTION res =
               !mayChooseMode
                   ? CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution()
@@ -4371,9 +4376,9 @@ void CRenderManager::UpdateResolution()
                          ? ChooseHeldResolution(
                                fps,
                                CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution(),
-                               !stereoMode.empty(), width, height)
+                               !stereoMode.empty(), width, height, multiplesLimit)
                          : CResolutionUtils::ChooseBestResolution(
-                               fps, width, height, !stereoMode.empty()));
+                               fps, width, height, !stereoMode.empty(), multiplesLimit));
           // A segment that chose its own resolution - the feature, when the
           // disc started there (a resume, or a title started directly) - is
           // the session's anchor too: otherwise the first menu opened later
@@ -4708,7 +4713,9 @@ void CRenderManager::DecideShadowPlayer(unsigned int gen,
       fps > 0.0f;
   const bool held = mayChooseMode && aml_disc_mode_hold();
   const bool is3D = !stereoMode.empty();
-  const ResolutionInputs& in = latest.res;
+  // REL21-2: as main's pass, from the same HDR type
+  ResolutionInputs in = latest.res;
+  in.multiplesLimit = aml_dv_refresh_multiples_limit(facts.hdrType);
   RESOLUTION res;
   if (!mayChooseMode)
     res = in.videoResolution;
@@ -4801,6 +4808,8 @@ CRenderManager::SStartResolve CRenderManager::ResolveStart(unsigned int gen,
   ResolutionInputs in = latest.res;
   if (stereo)
     in.stereoMode = stereo->target;
+  // REL21-2: a stream that leaves as Dolby Vision takes no refresh multiple above 60 Hz
+  in.multiplesLimit = aml_dv_refresh_multiples_limit(r.hdrType);
   const bool is3D = stereo && !stereoMode.empty();
   RESOLUTION res;
   if (!r.mayChooseMode)
