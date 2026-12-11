@@ -1376,6 +1376,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   {
     if (m_syncState == IDVDStreamPlayer::SYNC_STARTING)
     {
+      m_syncState = IDVDStreamPlayer::SYNC_WAITSYNC;
       SStartMsg msg;
       msg.player = VideoPlayer_VIDEO;
       msg.cachetime = DVD_MSEC_TO_TIME(50);
