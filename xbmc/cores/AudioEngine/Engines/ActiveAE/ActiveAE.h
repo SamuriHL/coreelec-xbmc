@@ -376,6 +376,9 @@ protected:
   bool HasWork();
   CSampleBuffer* SyncStream(CActiveAEStream *stream);
   void TakeBackParkJump(CActiveAEStream* stream, const char* why);
+  // restarts the start-sync of the running streams before a sink reopen drops their audio;
+  // keepScheduled leaves a stream landing a scheduled start to the sink
+  void RestartSyncForSinkReopen(bool keepScheduled);
   bool SplitRawPad(CActiveAEStream* stream, CSampleBuffer* buffer);
 
   void ResampleSounds();

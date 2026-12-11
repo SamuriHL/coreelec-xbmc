@@ -880,6 +880,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             return;
           }
           m_extLastDeviceChange.push(now);
+          RestartSyncForSinkReopen(true);
           UnconfigureSink();
           m_controlPort.PurgeOut(CActiveAEControlProtocol::DEVICECHANGE);
           m_sink.EnumerateSinkList(true, "");
@@ -1201,33 +1202,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             LoadSettings();
             ValidateOutputDevices(false);
           }
-          // The sink was closed while suspended and Configure() discards every
-          // stream's queued audio, so the running streams have lost their sync
-          // exactly as a pause does: restart their start-sync, landing at the
-          // epoch park like a resume (see PAUSESTREAM). Left SYNC_INSYNC, the
-          // first measurement mixes pre-suspend and post-reset samples.
-          for (CActiveAEStream* stream : m_streams)
-          {
-            if (stream->m_paused || stream->m_syncState == CAESyncInfo::AESyncState::SYNC_OFF)
-              continue;
-            if (m_mode == MODE_RAW &&
-                stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC &&
-                stream->m_resumeSyncTargetValid)
-            {
-              TakeBackParkJump(stream, "sink reopen");
-              stream->m_useResumeSyncTarget = true;
-              stream->m_resumeSyncChecks = 2;
-              CLog::Log(LOGDEBUG,
-                        "CActiveAE - sink reopen with parked sync error {:f} ms, restart will "
-                        "land there",
-                        stream->m_resumeSyncTarget);
-            }
-            else if (m_mode == MODE_RAW && !stream->m_resumeSyncTargetValid)
-            {
-              stream->m_captureAfterSinkReopen = true;
-            }
-            stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
-          }
+          RestartSyncForSinkReopen(false);
           Configure();
           if (!displayReset)
             msg->Reply(CActiveAEControlProtocol::ACC);
@@ -3381,6 +3356,35 @@ bool CActiveAE::SplitRawPad(CActiveAEStream* stream, CSampleBuffer* buffer)
 // P5-97: a park jump less than a second before a pause or a sink reopen came from the window
 // that led to it (a clock running on a dark link the player did not know about yet), not from
 // an alignment the viewer watched: the resume lands at the park before the jump
+void CActiveAE::RestartSyncForSinkReopen(bool keepScheduled)
+{
+  // The sink reopen and Configure() discard every stream's queued audio, so the running streams
+  // have lost their sync exactly as a pause does: restart their start-sync, landing at the epoch
+  // park like a resume (see PAUSESTREAM). Left SYNC_INSYNC, the first measurement mixes the old
+  // and the new sink's samples.
+  for (CActiveAEStream* stream : m_streams)
+  {
+    if (stream->m_paused || stream->m_syncState == CAESyncInfo::AESyncState::SYNC_OFF ||
+        (keepScheduled && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_SCHEDULED))
+      continue;
+    if (m_mode == MODE_RAW && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC &&
+        stream->m_resumeSyncTargetValid)
+    {
+      TakeBackParkJump(stream, "sink reopen");
+      stream->m_useResumeSyncTarget = true;
+      stream->m_resumeSyncChecks = 2;
+      CLog::Log(LOGDEBUG,
+                "CActiveAE - sink reopen with parked sync error {:f} ms, restart will land there",
+                stream->m_resumeSyncTarget);
+    }
+    else if (m_mode == MODE_RAW && !stream->m_resumeSyncTargetValid)
+    {
+      stream->m_captureAfterSinkReopen = true;
+    }
+    stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+  }
+}
+
 void CActiveAE::TakeBackParkJump(CActiveAEStream* stream, const char* why)
 {
   if (stream->m_resumeSyncTargetJumpAt == std::chrono::steady_clock::time_point{})
