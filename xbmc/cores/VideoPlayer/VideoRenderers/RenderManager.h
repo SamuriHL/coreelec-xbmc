@@ -402,6 +402,9 @@ public:
     bool frac = false; //!< reclockEligible && !fpsInvalid (ResolveStart adds its own terms)
     bool fpsInvalid = false;
     bool interlaceHint = false; //!< hint.interlaced, logged only
+    //! REL21-2: ResolutionInputs::multiplesLimit for hdrType (60: leaves as Dolby Vision), taken
+    //! where hdrType is set so P reads no DV state of its own
+    float multiplesLimit = 0.0f;
   };
   //! 5.E2-9c D3/D4: a picture against a hint decision. On the gen's first configure 2f is f for
   //! a 25 / 29.97 fact (E29A-6: fps2x set), and fps is left out with fpsInvalid
@@ -865,6 +868,9 @@ protected:
   std::vector<SShadowCount> m_vtimingCounts;
   //! V's picture fact for the shadow: m_picture.hdrType, stored with it
   std::atomic<StreamHdrType> m_pictureHdrType{StreamHdrType::HDR_TYPE_NONE};
+  //! REL21-2: aml_dv_refresh_multiples_limit(m_picture.hdrType), taken on V at its configure (the
+  //! decisions on main and P read it under m_statelock: one prediction for both)
+  float m_pictureMultiplesLimit = 0.0f;
 
   //! test (vconfigure_mainstall): main stalls here when the hook's event is armed (or immediate)
   void TestStall(const char* event, bool immediate = false);
@@ -978,6 +984,7 @@ protected:
     StreamHdrType hdrType = StreamHdrType::HDR_TYPE_NONE;
     bool armed = false;
     std::chrono::steady_clock::time_point armedAt;
+    float multiplesLimit = 0.0f; //!< REL21-2: m_pictureMultiplesLimit
   } m_decideFacts;
   //! 5.G-2: main's decision on the path session: facts, arm and inputs at its consume
   struct SMidShadow

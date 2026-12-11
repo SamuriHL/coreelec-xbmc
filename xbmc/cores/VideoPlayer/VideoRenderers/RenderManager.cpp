@@ -1224,11 +1224,14 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
   }
 #endif
 
+  // REL21-2: before the lock (it reads the display's DV caps and the settings mirror)
+  const float multiplesLimit = aml_dv_refresh_multiples_limit(picture.hdrType);
   {
     MAINCOUPLING_ACCESSOR("RM m_statelock");
     std::unique_lock lock(m_statelock);
     m_picture.SetParams(picture);
     m_pictureHdrType = picture.hdrType;
+    m_pictureMultiplesLimit = multiplesLimit;
     m_fps = fps;
     m_pictureDuration = 0.0;
     m_orientation = orientation;
@@ -1452,6 +1455,8 @@ bool CRenderManager::ConfigureOnV(const VideoPicture& picture,
   renderer->SetBufferSize(queueSize);
   renderer->Update();
   const int64_t builtNs = SteadyNs();
+  // REL21-2: before the locks (it reads the display's DV caps and the settings mirror)
+  const float multiplesLimit = aml_dv_refresh_multiples_limit(picture.hdrType);
 
   std::shared_ptr<CBaseRenderer> old;
   std::vector<std::shared_ptr<CBaseRenderer>> cReleased; // reset after the locks, as old
@@ -1485,6 +1490,7 @@ bool CRenderManager::ConfigureOnV(const VideoPicture& picture,
 
       m_picture.SetParams(picture);
       m_pictureHdrType = picture.hdrType;
+      m_pictureMultiplesLimit = multiplesLimit;
       m_fps = fps;
       m_pictureDuration = 0.0;
       m_orientation = orientation;
@@ -2327,6 +2333,7 @@ void CRenderManager::UnInit()
     m_renderState = STATE_UNCONFIGURED;
     m_picture.Reset();
     m_pictureHdrType = m_picture.hdrType;
+    m_pictureMultiplesLimit = 0.0f;
     m_bRenderGUI = false;
     if (!v22)
     {
@@ -3561,7 +3568,8 @@ void CRenderManager::TagModeFirstConfigure()
                      m_picture.stereoMode,
                      m_picture.hdrType,
                      m_reclockArmed,
-                     m_reclockArmedAt};
+                     m_reclockArmedAt,
+                     m_pictureMultiplesLimit};
   // 5.E2-5 (shadow): main makes no decision for this set
   if (!m_bTriggerUpdateResolution && DISPLAYSTATE::DecideShadowOn())
   {
@@ -4245,6 +4253,7 @@ void CRenderManager::UpdateResolution()
         int width, height;
         std::string stereoMode;
         StreamHdrType hdrType;
+        float multiplesLimit; // REL21-2: the prediction V took with the picture
         bool fracArmed;
         unsigned int modeFirstGen;
 #if defined(HAS_LIBAMCODEC)
@@ -4294,6 +4303,7 @@ void CRenderManager::UpdateResolution()
           height = m_picture.iHeight;
           stereoMode = m_picture.stereoMode;
           hdrType = m_picture.hdrType;
+          multiplesLimit = m_pictureMultiplesLimit;
           m_bTriggerUpdateResolution = false;
           // E2-8b (code review A-L3): a hand-back's trigger is consumed here; TxFileEnded drops
           // only one still owed
@@ -4320,6 +4330,7 @@ void CRenderManager::UpdateResolution()
             m.facts.height = height;
             m.facts.stereoMode = stereoMode;
             m.facts.hdrType = hdrType;
+            m.facts.multiplesLimit = multiplesLimit;
             m.facts.frac = fracArmed;
             m.live = std::move(midLive);
             m.published = std::move(midPublished);
@@ -4367,8 +4378,8 @@ void CRenderManager::UpdateResolution()
           // REFRESH so 23.976 bumpers play at native cadence. See
           // ChooseHeldResolution for the session anchor.
           const bool held = mayChooseMode && aml_disc_mode_hold();
-          // REL21-2: a stream that leaves as Dolby Vision takes no refresh multiple above 60 Hz
-          const float multiplesLimit = aml_dv_refresh_multiples_limit(hdrType);
+          // REL21-2: multiplesLimit: a stream that leaves as Dolby Vision takes no refresh
+          // multiple above 60 Hz
           RESOLUTION res =
               !mayChooseMode
                   ? CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution()
@@ -4658,7 +4669,8 @@ void CRenderManager::DecideShadowPlayer(unsigned int gen,
                m_picture.stereoMode,
                m_picture.hdrType,
                m_reclockArmed,
-               m_reclockArmedAt};
+               m_reclockArmedAt,
+               m_pictureMultiplesLimit};
     // main consumed the trigger or counted the set: its inputs and output are in what P reads
     mainTook = m_modeFirstInFlight || m_modeFirstDecidedGen == gen;
   }
@@ -4713,9 +4725,9 @@ void CRenderManager::DecideShadowPlayer(unsigned int gen,
       fps > 0.0f;
   const bool held = mayChooseMode && aml_disc_mode_hold();
   const bool is3D = !stereoMode.empty();
-  // REL21-2: as main's pass, from the same HDR type
+  // REL21-2: as main's pass, the prediction V took with the picture
   ResolutionInputs in = latest.res;
-  in.multiplesLimit = aml_dv_refresh_multiples_limit(facts.hdrType);
+  in.multiplesLimit = facts.multiplesLimit;
   RESOLUTION res;
   if (!mayChooseMode)
     res = in.videoResolution;
@@ -4743,6 +4755,7 @@ CRenderManager::SStartResolve CRenderManager::ResolveStart(unsigned int gen,
   float fps;
   int width, height;
   std::string stereoMode;
+  float multiplesLimit; // REL21-2
   bool armed;
   std::chrono::steady_clock::time_point armedAt;
   SStartResolve r;
@@ -4754,6 +4767,7 @@ CRenderManager::SStartResolve CRenderManager::ResolveStart(unsigned int gen,
     height = static_cast<int>(m_picture.iHeight);
     stereoMode = m_picture.stereoMode;
     r.hdrType = m_picture.hdrType;
+    multiplesLimit = m_pictureMultiplesLimit;
     armed = m_reclockArmed;
     armedAt = m_reclockArmedAt;
   }
@@ -4765,6 +4779,7 @@ CRenderManager::SStartResolve CRenderManager::ResolveStart(unsigned int gen,
     height = facts->height;
     stereoMode = facts->stereoMode;
     r.hdrType = facts->hdrType;
+    multiplesLimit = facts->multiplesLimit;
   }
   // 5.E2-10 9d: the stream P's target was computed for (a later picture is a notice)
   if (stereo)
@@ -4808,8 +4823,9 @@ CRenderManager::SStartResolve CRenderManager::ResolveStart(unsigned int gen,
   ResolutionInputs in = latest.res;
   if (stereo)
     in.stereoMode = stereo->target;
-  // REL21-2: a stream that leaves as Dolby Vision takes no refresh multiple above 60 Hz
-  in.multiplesLimit = aml_dv_refresh_multiples_limit(r.hdrType);
+  // REL21-2: a stream that leaves as Dolby Vision takes no refresh multiple above 60 Hz (the
+  // prediction taken with the hint's or the picture's HDR type, not read here on P)
+  in.multiplesLimit = multiplesLimit;
   const bool is3D = stereo && !stereoMode.empty();
   RESOLUTION res;
   if (!r.mayChooseMode)

@@ -6039,6 +6039,8 @@ CRenderManager::SStartFacts CVideoPlayer::TxDecideFromHints()
   }
   f.frac = hint.reclockEligible && !f.fpsInvalid;
   f.interlaceHint = hint.interlaced;
+  // REL21-2: for the type the decision reads (DV after the rewrite above)
+  f.multiplesLimit = aml_dv_refresh_multiples_limit(f.hdrType);
   return f;
 }
 
