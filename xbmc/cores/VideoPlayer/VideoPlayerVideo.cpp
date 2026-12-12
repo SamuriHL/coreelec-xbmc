@@ -254,11 +254,20 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint,
   if (m_pVideoCodec && m_pVideoCodec->Reconfigure(hint))
   {
     // reuse old decoder
+    std::unique_lock lock(m_codecSwapLock);
     codec = std::move(m_pVideoCodec);
     hwDecoder = m_streamHwDecoder;
   }
 
-  m_pVideoCodec.reset();
+  {
+    std::unique_ptr<CDVDVideoCodec> previous;
+    {
+      std::unique_lock lock(m_codecSwapLock);
+      previous = std::move(m_pVideoCodec);
+    }
+    // closes the decoder outside the lock: P's Flush never waits on it
+    previous.reset();
+  }
 
   if (!codec)
   {
@@ -274,7 +283,10 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint,
     }
   }
 
-  m_pVideoCodec = std::move(codec);
+  {
+    std::unique_lock lock(m_codecSwapLock);
+    m_pVideoCodec = std::move(codec);
+  }
   // the progressive retry judges this stream on its own HW reading: nothing of the previous
   // stream's (a stale "progressive" with a stale interlace flag halved the next file's rate)
   m_streamHwDecoder = m_pVideoCodec && hwDecoder;
@@ -1816,8 +1828,11 @@ void CVideoPlayerVideo::Flush(bool sync)
   // Before the message, which queues behind whatever the video thread is already
   // doing - a hardware decoder can be deep into retrying a write of a packet
   // this flush will discard.
-  if (m_pVideoCodec)
-    m_pVideoCodec->Abort();
+  {
+    std::unique_lock lock(m_codecSwapLock);
+    if (m_pVideoCodec)
+      m_pVideoCodec->Abort();
+  }
 
   // The flush discards the stream a drain is playing out. A drain in progress
   // holds while the clock is paused, and a seek or the next file keeps the clock

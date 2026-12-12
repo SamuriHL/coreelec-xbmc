@@ -21,6 +21,7 @@
 #include "utils/BitstreamStats.h"
 
 #include <atomic>
+#include <mutex>
 
 #define DROP_DROPPED 1
 #define DROP_VERYLATE 2
@@ -193,7 +194,8 @@ protected:
   std::atomic_bool m_drainFlushed{false}; //!< a flush is queued: the drained stream is gone
   int m_vcNoneRun = 0; //!< E1/phase 0: consecutive VC_NONE from the decoder
 
-  bool m_worker = false;
+  // written by V at a codec change, read by P's Flush
+  std::atomic<bool> m_worker{false};
   //! 5.V3-4: V applies the decoder side (its worker, the renderer on the path)
   bool m_decoderSideOnV = false;
   unsigned int m_decoderSettingsSeen = 0;
@@ -255,6 +257,9 @@ protected:
   CDVDMessageQueue& m_messageParent;
   CDVDStreamInfo m_hints;
   std::unique_ptr<CDVDVideoCodec> m_pVideoCodec;
+  // P's Flush aborts the codec while V may swap it at a codec change: the swap and the
+  // abort hold this; the old decoder is destroyed (its long close) outside it
+  std::mutex m_codecSwapLock;
   CPtsTracker m_ptsTracker;
   // A container with millisecond timestamps (Matroska) rounds each frame's pts
   // to the ms: 23.976 frames read 41/42 ms apart and the picture wanders up to
