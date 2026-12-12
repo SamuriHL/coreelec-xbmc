@@ -584,6 +584,14 @@ bool CDVDAudioCodecPassthrough::CollectBurst(DVDAudioFrame& frame)
     if (frame.padBefore != 0.0 || jump ||
         m_burstFrame.format.m_streamInfo.m_repeat != info.m_repeat)
     {
+      // measurement (12-12 review audio #1): a burst closed early still goes out as a
+      // full IEC burst, so the output runs (repeat - parts) blocks past its label
+      CLog::Log(LOGDEBUG,
+                "CDVDAudioCodecPassthrough: EARLYBURST parts {}/{} reason {} pad {:.3f} ms "
+                "jump {:.3f} ms",
+                m_burstUnits, m_burstFrame.format.m_streamInfo.m_repeat,
+                frame.padBefore != 0.0 ? "pad" : jump ? "jump" : "repeat", frame.padBefore / 1000.0,
+                jump ? (frame.pts - expected) / 1000.0 : 0.0);
       const DVDAudioFrame part = frame;
       emit(frame);
       add(part);
