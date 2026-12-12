@@ -4355,6 +4355,8 @@ void CActiveAE::HandleDeviceCountChange(const std::string& driver, bool defaultD
   if (!INTERNAL::ShouldReconfigure(decision))
     return;
 
+  // the reopen discards the queued audio as a DEVICECHANGE does
+  RestartSyncForSinkReopen(true);
   UnconfigureSink();
   LoadSettings();
   ValidateOutputDevices(false);
