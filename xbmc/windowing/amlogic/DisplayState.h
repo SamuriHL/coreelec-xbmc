@@ -349,22 +349,27 @@ void PublishDecideInputsMidPlay(const char* why, bool deferred = false);
 //! 5.G-2 (§4.2, r2 N1): main, the end of GC's set: forced with midplaytx on, a player word open
 //! and no start open
 void PublishDecideInputsGcSet();
-//! 5.G-5 (docs/phase5_g0_design.md §4.5, S12, S13): main or the JSON thread, a pick (clear: the
-//! keep dialog's revert) while P's path session plays the open file: posted to P's inbox
-//! (its id), else 0: today's direct set. waited: the caller waits for the pick's outcome
-uint64_t PostMidPlayPick(int res, bool clear, const char* site, bool waited = false);
-//! a waited pick's outcome
+//! a followed pick's outcome
 enum class PickOutcome
 {
   WAITING,
   TAKEN, //!< its set adopted, or no change needed
   NOT_TAKEN, //!< its set failed, or the player dropped it
   BEHIND, //!< another set was applied after it: GC's row tells
-  TO_MAIN, //!< the player hands it back: the waiter sets it
-  CANCELLED, //!< the waiter gave up
+  TO_MAIN, //!< the player hands it back: the follower sets it
+  CANCELLED, //!< another id: a later followed pick replaced it
 };
+//! display #11 (12-12): a followed pick's outcome, once, on the thread that decides it (never
+//! under the slot's lock); nobody waits for it
+using PickOutcomeFn = std::function<void(uint64_t id, PickOutcome outcome)>;
+//! 5.G-5 (docs/phase5_g0_design.md §4.5, S12, S13): main or the JSON thread, a pick (clear: the
+//! keep dialog's revert) while P's path session plays the open file: posted to P's inbox
+//! (its id), else 0: today's direct set. onOutcome (not for a clear): the pick is followed, and
+//! onOutcome gets its outcome; a later followed pick drops it uncalled
+uint64_t PostMidPlayPick(int res, bool clear, const char* site, PickOutcomeFn onOutcome = {});
 const char* PickOutcomeName(PickOutcome outcome);
-//! the waited pick's outcome; false for another id, or once it is no longer WAITING
+//! the followed pick's outcome (its onOutcome runs); false for another id, or once it is no
+//! longer WAITING
 bool SetMidPlayPickOutcome(uint64_t id, PickOutcome outcome);
 PickOutcome MidPlayPickOutcome(uint64_t id);
 //! 5.G-5 (§4.5, T10): the VSVDB setting callback, a DV stream decoding (the caller's test): P's
@@ -578,6 +583,9 @@ struct STxInboxEntry
 };
 void PostTxInbox(STxInboxEntry entry);
 std::vector<STxInboxEntry> TakeTxInbox();
+//! display #11 (12-12): P, at the path's end: the picks still queued, taken out (the rest stays),
+//! so each is answered there and none waits for a pass that never comes (the stop)
+std::vector<STxInboxEntry> TakeTxInboxPicks();
 //! 5.E2-12a D2.2: the open job old -> amend (false: old is not the open job)
 bool ReplaceTxOpenJob(const std::shared_ptr<SStartJob>& old,
                       const std::shared_ptr<SStartJob>& amend);

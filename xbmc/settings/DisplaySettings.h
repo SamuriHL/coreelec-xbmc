@@ -14,6 +14,7 @@
 #include "utils/Observer.h"
 #include "windowing/Resolution.h"
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <utility>
@@ -167,4 +168,10 @@ private:
 
   bool m_resolutionChangeAborted{false};
   mutable CCriticalSection m_critical;
+
+#if defined(HAS_LIBAMCODEC)
+  //! display #11 (12-12): main, a followed screenmode pick's outcome (a DISPLAYSTATE::PickOutcome):
+  //! the direct set it is handed back, the keep dialog, or the revert
+  void KeepMidPlayPick(uint64_t id, int outcome, RESOLUTION oldRes, RESOLUTION newRes);
+#endif
 };

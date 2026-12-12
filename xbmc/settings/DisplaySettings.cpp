@@ -51,6 +51,8 @@
 #include <cstdlib>
 #include <float.h>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -141,48 +143,26 @@ struct CScreenModeScope
   ~CScreenModeScope() { --s_screenModeDepth; }
 };
 
-// polls a mid-play pick's outcome until it is decided, cancelling it after 10 s
-DISPLAYSTATE::PickOutcome PollMidPlayPick(uint64_t id, std::chrono::steady_clock::time_point start)
+// display #11 (12-12): fn on main, at its next message pump (posted from any thread, main too)
+bool PostToMain(std::function<void()> fn)
 {
-  using DISPLAYSTATE::PickOutcome;
-  PickOutcome outcome;
-  while ((outcome = DISPLAYSTATE::MidPlayPickOutcome(id)) == PickOutcome::WAITING)
+  const auto messenger = CServiceBroker::GetAppMessenger();
+  if (!messenger)
+    return false;
+  struct SCallback
   {
-    if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(10) &&
-        DISPLAYSTATE::SetMidPlayPickOutcome(id, PickOutcome::CANCELLED))
-      return PickOutcome::CANCELLED;
-    KODI::TIME::Sleep(std::chrono::milliseconds(1));
-  }
-  return outcome;
-}
-
-// a mid-play pick is set by the player: wait for its outcome (bounded). On main the busy
-// dialog's wait keeps the render loop running, which applies the pick's reply.
-DISPLAYSTATE::PickOutcome WaitMidPlayPick(uint64_t id)
-{
-  using DISPLAYSTATE::PickOutcome;
-  const auto start = std::chrono::steady_clock::now();
-  PickOutcome outcome;
-  if (CServiceBroker::GetAppMessenger()->IsProcessThread())
+    KODI::MESSAGING::ThreadMessageCallback message;
+    std::function<void()> fn;
+  };
+  auto* callback = new SCallback{{}, std::move(fn)};
+  callback->message.userptr = callback;
+  callback->message.callback = [](void* data)
   {
-    CEvent decided;
-    std::thread poller(
-        [&]
-        {
-          outcome = PollMidPlayPick(id, start);
-          decided.Set();
-        });
-    CGUIDialogBusy::WaitOnEvent(decided, 0, false);
-    poller.join();
-  }
-  else
-    outcome = PollMidPlayPick(id, start);
-  CLog::Log(LOGINFO, "MIDPLAY pick id={} outcome {} after {} ms", id,
-            DISPLAYSTATE::PickOutcomeName(outcome),
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - start)
-                .count());
-  return outcome;
+    std::unique_ptr<SCallback> owned(static_cast<SCallback*>(data));
+    owned->fn();
+  };
+  messenger->PostMsg(TMSG_CALLBACK, -1, -1, &callback->message);
+  return true;
 }
 #endif
 
@@ -497,21 +477,30 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
       const auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
       waitPick = winSystem && !winSystem->ApplyingReply() && DISPLAYSTATE::GcSetDepth() == 0;
     }
+    // display #11 (12-12): the pick is followed, not waited for. Its outcome reaches main as a
+    // message, and main does there what this call did after its wait: the direct set it is
+    // handed back, the keep dialog, or the revert (KeepMidPlayPick). Nothing waits on a timer
+    DISPLAYSTATE::PickOutcomeFn follow;
+    if (waitPick)
+      follow = [oldRes, newRes](uint64_t id, DISPLAYSTATE::PickOutcome outcome)
+      {
+        if (!PostToMain([id, outcome, oldRes, newRes]
+                        {
+                          CDisplaySettings::GetInstance().KeepMidPlayPick(
+                              id, static_cast<int>(outcome), oldRes, newRes);
+                        }))
+          CLog::Log(LOGWARNING, "MIDPLAY pick id={} outcome {}: no messenger, not kept", id,
+                    DISPLAYSTATE::PickOutcomeName(outcome));
+      };
     if (const uint64_t pickId = DISPLAYSTATE::PostMidPlayPick(newRes, m_resolutionChangeAborted,
-                                                              "screenmode", waitPick))
+                                                              "screenmode", std::move(follow)))
     {
       direct = false;
       if (waitPick)
       {
-        using DISPLAYSTATE::PickOutcome;
-        const PickOutcome outcome = WaitMidPlayPick(pickId);
-        if (outcome == PickOutcome::TO_MAIN)
-          direct = true;
-        else if (outcome == PickOutcome::NOT_TAKEN || outcome == PickOutcome::CANCELLED)
-        {
-          m_resolutionChangeAborted = true;
-          return false;
-        }
+        CLog::Log(LOGINFO, "MIDPLAY pick id={} followed: kept or reverted on its outcome",
+                  pickId);
+        return true;
       }
     }
 #endif
@@ -693,6 +682,70 @@ bool CDisplaySettings::OnSettingUpdate(const std::shared_ptr<CSetting>& setting,
 
   return false;
 }
+
+#if defined(HAS_LIBAMCODEC)
+void CDisplaySettings::KeepMidPlayPick(uint64_t id,
+                                       int outcomeValue,
+                                       RESOLUTION oldRes,
+                                       RESOLUTION newRes)
+{
+  using DISPLAYSTATE::PickOutcome;
+  const auto outcome = static_cast<PickOutcome>(outcomeValue);
+  // a later pick, or any later screenmode change, replaced this one: its own path decides
+  if (DISPLAYSTATE::MidPlayPickOutcome(id) != outcome || GetCurrentResolution() != newRes)
+  {
+    CLog::Log(LOGINFO, "MIDPLAY pick id={} outcome {}: replaced since, nothing to keep", id,
+              DISPLAYSTATE::PickOutcomeName(outcome));
+    return;
+  }
+  CLog::Log(LOGINFO, "MIDPLAY pick id={} outcome {} (main)", id,
+            DISPLAYSTATE::PickOutcomeName(outcome));
+  // today's refusal: Kodi stored the value and calls the callbacks again with the old one; here
+  // the old value is set again, which takes the same re-entry (the keep dialog's clear)
+  const auto revert = [this, oldRes]
+  {
+    m_resolutionChangeAborted = true;
+    CServiceBroker::GetSettingsComponent()->GetSettings()->SetString(
+        CSettings::SETTING_VIDEOSCREEN_SCREENMODE, GetStringFromResolution(oldRes));
+    // the re-entry consumed it; never left set for the next change
+    m_resolutionChangeAborted = false;
+  };
+  if (outcome == PickOutcome::NOT_TAKEN)
+  {
+    revert();
+    return;
+  }
+  // the kernel boots the hint's mode: written once the set took, or on "Yes" (as today)
+  bool hinted = false;
+  if (outcome == PickOutcome::TO_MAIN)
+  {
+    OUTPUT::CRequestOrigin requestOrigin("user-pick");
+    const uint64_t failedBefore = FailedModeSets();
+    CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+    gfx.SetVideoResolution(newRes, false);
+    if (FailedModeSets() != failedBefore)
+    {
+      revert();
+      return;
+    }
+    if (gfx.GetVideoResolution() == newRes && oldRes != newRes)
+    {
+      hinted = true;
+      write_resolution_ini(boot_hint_resolution(*this));
+    }
+  }
+  if (oldRes != RES_WINDOW && newRes != RES_WINDOW && oldRes != newRes &&
+      HELPERS::ShowYesNoDialogText(CVariant{13110}, CVariant{13111}, CVariant{""}, CVariant{""},
+                                   15000) != DialogResponse::CHOICE_YES)
+  {
+    revert();
+    return;
+  }
+  // kept: the hint follows the setting
+  if (!hinted && oldRes != newRes)
+    write_resolution_ini(boot_hint_resolution(*this));
+}
+#endif
 
 void CDisplaySettings::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
 {

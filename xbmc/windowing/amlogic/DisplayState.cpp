@@ -32,6 +32,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <exception>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -1493,6 +1494,38 @@ std::vector<STxInboxEntry> TakeTxInbox()
   return std::exchange(s_txInbox, {});
 }
 
+namespace
+{
+bool IsPickEntry(const STxInboxEntry& e)
+{
+  return e.kind == STxInboxEntry::Kind::MIDPLAY_PICK ||
+         e.kind == STxInboxEntry::Kind::MIDPLAY_PICK_CLEAR;
+}
+
+//! the pick id's entry taken back out of the inbox; false once P has taken it
+bool TakeBackPick(uint64_t id)
+{
+  std::unique_lock lock(s_txInboxMutex);
+  const auto it = std::find_if(s_txInbox.begin(), s_txInbox.end(), [id](const STxInboxEntry& e)
+                               { return IsPickEntry(e) && e.reqId == id; });
+  if (it == s_txInbox.end())
+    return false;
+  s_txInbox.erase(it);
+  return true;
+}
+} // namespace
+
+std::vector<STxInboxEntry> TakeTxInboxPicks()
+{
+  std::vector<STxInboxEntry> picks;
+  std::unique_lock lock(s_txInboxMutex);
+  const auto rest = std::stable_partition(s_txInbox.begin(), s_txInbox.end(),
+                                          [](const STxInboxEntry& e) { return !IsPickEntry(e); });
+  std::move(rest, s_txInbox.end(), std::back_inserter(picks));
+  s_txInbox.erase(rest, s_txInbox.end());
+  return picks;
+}
+
 bool ClearTxOpenJob(const std::shared_ptr<SStartJob>& job)
 {
   std::unique_lock lock(s_txOpenJobMutex);
@@ -2017,6 +2050,7 @@ namespace
 std::mutex s_pickMutex;
 uint64_t s_pickSlotId = 0;
 PickOutcome s_pickSlot = PickOutcome::CANCELLED;
+PickOutcomeFn s_pickOnOutcome;
 } // namespace
 
 const char* PickOutcomeName(PickOutcome outcome)
@@ -2041,11 +2075,18 @@ const char* PickOutcomeName(PickOutcome outcome)
 
 bool SetMidPlayPickOutcome(uint64_t id, PickOutcome outcome)
 {
-  std::unique_lock lock(s_pickMutex);
-  if (!id || id != s_pickSlotId || s_pickSlot != PickOutcome::WAITING)
-    return false;
-  s_pickSlot = outcome;
+  PickOutcomeFn onOutcome;
+  {
+    std::unique_lock lock(s_pickMutex);
+    if (!id || id != s_pickSlotId || s_pickSlot != PickOutcome::WAITING)
+      return false;
+    s_pickSlot = outcome;
+    onOutcome = std::exchange(s_pickOnOutcome, nullptr);
+  }
   CLog::Log(LOGINFO, "MIDPLAY pick id={} slot {}", id, PickOutcomeName(outcome));
+  // display #11: the follower is told (it posts to main); outside the lock
+  if (onOutcome)
+    onOutcome(id, outcome);
   return true;
 }
 
@@ -2055,8 +2096,9 @@ PickOutcome MidPlayPickOutcome(uint64_t id)
   return id == s_pickSlotId ? s_pickSlot : PickOutcome::CANCELLED;
 }
 
-uint64_t PostMidPlayPick(int res, bool clear, const char* site, bool waited)
+uint64_t PostMidPlayPick(int res, bool clear, const char* site, PickOutcomeFn onOutcome)
 {
+  const bool waited = static_cast<bool>(onOutcome);
   if (!aml_midplaytx_on() || res < RES_DESKTOP)
     return 0;
   const MidPlayPathState path = MidPlayPath();
@@ -2072,15 +2114,32 @@ uint64_t PostMidPlayPick(int res, bool clear, const char* site, bool waited)
   e.resIndex = res;
   CLog::Log(LOGINFO, "MIDPLAY pick{} id={} res={} ({}) F={} from {}: to P{}",
             clear ? " clear (keep dialog no)" : "", e.reqId, res, e.res.strMode, e.f, site,
-            waited && !clear ? ", waited" : "");
+            waited && !clear ? ", followed" : "");
   const uint64_t id = e.reqId;
   if (waited && !clear)
   {
     std::unique_lock lock(s_pickMutex);
     s_pickSlotId = id;
     s_pickSlot = PickOutcome::WAITING;
+    s_pickOnOutcome = std::move(onOutcome);
   }
   PostTxInbox(std::move(e));
+  // display #11 (12-12): the path ended between the read above and the post, after P's end took
+  // the queued picks: nobody would answer this one. Taken back, it is today's direct set
+  const MidPlayPathState after = MidPlayPath();
+  if ((!after.on || after.f != path.f) && TakeBackPick(id))
+  {
+    {
+      std::unique_lock lock(s_pickMutex);
+      if (s_pickSlotId == id)
+      {
+        s_pickSlot = PickOutcome::CANCELLED;
+        s_pickOnOutcome = nullptr;
+      }
+    }
+    CLog::Log(LOGINFO, "MIDPLAY pick id={} taken back: the path ended (today's direct set)", id);
+    return 0;
+  }
   return id;
 }
 

@@ -3891,6 +3891,14 @@ void CVideoPlayer::TxMidPlayEnd(const char* why)
     }
   }
   m_midTx.pickFresh = false;
+  // display #11 (12-12): picks still queued are answered now, today's way after the path (a
+  // followed pick's outcome reaches main): the stop runs no later pass that would read them
+  {
+    const uint32_t wordF =
+        OUTPUT::COutputWorker::UnpackWord(OUTPUT::COutputWorker::Get().LoadWord()).f;
+    for (const DISPLAYSTATE::STxInboxEntry& e : DISPLAYSTATE::TakeTxInboxPicks())
+      TxMidPick(e, wordF);
+  }
   // a setting not yet run: today's job (its body does nothing once DV is off)
   if (std::exchange(m_midTx.settingDue, false))
     TxMidSettingToday(m_midTx.settingName, "after the path");
@@ -4448,7 +4456,7 @@ void CVideoPlayer::TxMidPick(const DISPLAYSTATE::STxInboxEntry& e, uint32_t word
 void CVideoPlayer::TxMidPickToMain(int res, uint64_t id, const char* why)
 {
   CLog::Log(LOGINFO, "MIDPLAY pick id={} res={} {}: to main", id, res, why);
-  // main waits for it: main sets it itself
+  // a followed pick: main sets it itself, on the outcome (display #11)
   if (DISPLAYSTATE::SetMidPlayPickOutcome(id, DISPLAYSTATE::PickOutcome::TO_MAIN))
     return;
   if (res < RES_DESKTOP)
