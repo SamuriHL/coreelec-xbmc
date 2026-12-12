@@ -200,6 +200,33 @@ CBlurayIsoCache::PagePtr CBlurayIsoCache::LoadPage(int64_t pageIndex, bool prefe
   if (!IsValidPageIndex(pageIndex) || !m_readCallback)
     return nullptr;
 
+  // One read per page. A miss on a page another thread is already reading
+  // takes that read's result: reading it again behind it (both serialise on
+  // the stream lock) would cost the caller two page latencies for one page.
+  {
+    std::unique_lock<std::mutex> lock(m_cacheMutex);
+    m_pageLoaded.wait(lock, [this, pageIndex] { return !m_inFlight.contains(pageIndex); });
+    if (auto it = m_pages.find(pageIndex); it != m_pages.end())
+    {
+      TouchPageUnlocked(it);
+      return it->second.page;
+    }
+    m_inFlight.insert(pageIndex);
+  }
+  struct InFlightDone
+  {
+    CBlurayIsoCache& cache;
+    int64_t pageIndex;
+    ~InFlightDone()
+    {
+      {
+        std::lock_guard<std::mutex> lock(cache.m_cacheMutex);
+        cache.m_inFlight.erase(pageIndex);
+      }
+      cache.m_pageLoaded.notify_all();
+    }
+  } inFlightDone{*this, pageIndex};
+
   auto page = std::make_shared<Page>();
   page->data.resize(m_config.pageSize);
 

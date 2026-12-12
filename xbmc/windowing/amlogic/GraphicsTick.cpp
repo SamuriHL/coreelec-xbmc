@@ -54,6 +54,9 @@ bool s_released = false;
 SReleased s_last;
 SFloor s_floor;
 std::function<void()> s_wake;
+// held across the callback, so SetWake(nullptr) returns only once no Wake() is inside it (its
+// owner is freed right after); a leaf: the callback only sets G's event
+std::mutex s_wakeMutex;
 std::atomic<uint64_t> s_processed{0};
 SSide s_gSide;
 uint64_t s_pickedSession = 0; //!< under s_mutex: C's picked serial and its route session
@@ -100,13 +103,9 @@ bool Exists(const char* file)
 
 void Wake()
 {
-  std::function<void()> wake;
-  {
-    std::unique_lock lock = LOCKWAIT::Take(s_mutex, LOCKWAIT::ROUTE);
-    wake = s_wake;
-  }
-  if (wake)
-    wake();
+  std::lock_guard lock(s_wakeMutex);
+  if (s_wake)
+    s_wake();
 }
 } // namespace
 
@@ -317,7 +316,7 @@ void PostReleased(const SReleased& released)
 
 void SetWake(std::function<void()> wake)
 {
-  std::unique_lock lock = LOCKWAIT::Take(s_mutex, LOCKWAIT::ROUTE);
+  std::lock_guard lock(s_wakeMutex);
   s_wake = std::move(wake);
 }
 

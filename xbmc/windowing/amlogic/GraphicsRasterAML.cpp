@@ -468,7 +468,10 @@ void CGraphicsRasterAML::ClearCache()
 bool CGraphicsRasterAML::SetRegime(const SRegime& regime)
 {
   bool cold = false;
-  if (!m_regimeSet || regime.epoch != m_cacheEpoch)
+  // the textures are f(image, encoding, limited, peak); the route (G's counter), ShadowDraw (W's
+  // epoch) and the self-test number their epochs apart, so one number can name two regimes
+  if (!m_regimeSet || regime.epoch != m_cacheEpoch || regime.encoding != m_regime.encoding ||
+      regime.limited != m_regime.limited || regime.peak != m_regime.peak)
   {
     // the atlases hold coverage only, which no regime changes
     for (auto& [key, cached] : m_textures)
@@ -480,11 +483,13 @@ bool CGraphicsRasterAML::SetRegime(const SRegime& regime)
   }
   if (regime.peak != m_lutPeak)
   {
-    // CreateLUTs keeps the previous LUTs on a failure; without a peak to trust, Composite
-    // draws no composited item until a rebuild succeeds (Draw retries per composition)
+    // CreateLUTs keeps the previous LUTs on a failure, and InitComposite built a set for this
+    // raster: Composite draws with those (the old peak's white) until a rebuild succeeds (Draw
+    // retries per composition), never drops its items under the Composite tag C commits
     m_compositeFailed = !BuildLUTs(regime.peak);
     if (m_compositeFailed)
-      CLog::Log(LOGERROR, "GPROG composite luts failed at peak {:.4f}", regime.peak);
+      CLog::Log(LOGERROR, "GPROG composite luts failed at peak {:.4f}: drawn with the last built",
+                regime.peak);
     cold = true;
   }
   m_regime = regime;
@@ -925,7 +930,7 @@ void CGraphicsRasterAML::Draw(const std::vector<SImage>& images,
     const bool srgb =
         !glyphs.empty() || std::any_of(images.begin(), images.end(), [](const SImage& image)
                                        { return image.texture && image.texture->encode.composited; });
-    if (srgb && !m_compositeFailed)
+    if (srgb)
     {
       glBindFramebuffer(GL_FRAMEBUFFER, m_preFbo);
       glViewport(0, 0, m_width, m_height);

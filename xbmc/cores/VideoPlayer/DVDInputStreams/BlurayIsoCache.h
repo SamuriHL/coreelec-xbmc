@@ -104,6 +104,10 @@ private:
   std::mutex m_cacheMutex;
   std::list<int64_t> m_lruOrder;
   std::unordered_map<int64_t, CacheSlot> m_pages;
+  // pages a LoadPage is reading now (under m_cacheMutex); m_pageLoaded is
+  // notified as each read ends, whatever its outcome
+  std::unordered_set<int64_t> m_inFlight;
+  std::condition_variable m_pageLoaded;
 
   std::mutex m_queueMutex;
   std::condition_variable m_queueChanged;

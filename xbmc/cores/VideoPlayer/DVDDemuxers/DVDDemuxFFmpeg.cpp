@@ -952,12 +952,13 @@ void CDVDDemuxFFmpeg::Flush()
     if (m_pFormatContext->pb)
     {
       avio_flush(m_pFormatContext->pb);
-      // A non-seekable input (a disc) moves without ffmpeg: what follows
+      // A Blu-ray input (non-seekable) moves without ffmpeg: what follows
       // doesn't continue the last read. The mpegts demuxer drops the PES it
       // holds only when the position moved, which a drained buffer doesn't
       // show; a multiple of every TS packet size (188, 192, 204) keeps the
       // packet alignment.
-      if (m_pFormatContext->pb == m_ioContext && !m_ioContext->seekable)
+      if (m_pFormatContext->pb == m_ioContext && !m_ioContext->seekable && m_pInput &&
+          m_pInput->IsStreamType(DVDSTREAM_TYPE_BLURAY))
         m_ioContext->pos += 153408;
     }
     avformat_flush(m_pFormatContext);
@@ -1557,6 +1558,15 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
         stream->codec != m_pFormatContext->streams[pPacket->iStreamId]->codecpar->codec_id)
     {
       // content has changed, or stream did not yet exist
+      if (stream && m_pInput->IsStreamType(DVDSTREAM_TYPE_BLURAY))
+        CLog::Log(LOGWARNING,
+                  "CDVDDemuxFFmpeg::Read - BDCHG stream {} pid {:#06x} re-added: codec {} -> {}, "
+                  "private {}",
+                  pPacket->iStreamId, stream->dvdNavId, static_cast<int>(stream->codec),
+                  static_cast<int>(
+                      m_pFormatContext->streams[pPacket->iStreamId]->codecpar->codec_id),
+                  stream->pPrivate == m_pFormatContext->streams[pPacket->iStreamId] ? "same"
+                                                                                     : "new");
       stream = AddStream(pPacket->iStreamId);
     }
     // we already check for a valid m_streams[pPacket->iStreamId] above
@@ -1581,6 +1591,17 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
           static_cast<unsigned int>(m_pFormatContext->streams[pPacket->iStreamId]->codecpar->extradata_size)))
       {
         // content has changed
+        if (m_pInput->IsStreamType(DVDSTREAM_TYPE_BLURAY))
+          CLog::Log(LOGWARNING,
+                    "CDVDDemuxFFmpeg::Read - BDCHG video stream {} pid {:#06x} re-added: {}x{} -> "
+                    "{}x{}, dual {} el {}",
+                    pPacket->iStreamId, stream->dvdNavId,
+                    static_cast<CDemuxStreamVideo*>(stream)->iWidth,
+                    static_cast<CDemuxStreamVideo*>(stream)->iHeight,
+                    m_pFormatContext->streams[pPacket->iStreamId]->codecpar->width,
+                    m_pFormatContext->streams[pPacket->iStreamId]->codecpar->height,
+                    static_cast<CDemuxStreamVideo*>(stream)->isDualStream,
+                    static_cast<CDemuxStreamVideo*>(stream)->isELStream);
         stream = AddStream(pPacket->iStreamId);
       }
       if (stream && stream->codec == AV_CODEC_ID_H264)

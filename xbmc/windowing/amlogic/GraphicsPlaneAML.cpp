@@ -205,7 +205,12 @@ void CGraphicsPlaneAML::Show(SHdrGraphics graphics)
 void CGraphicsPlaneAML::Stop()
 {
   if (!IsRunning())
+  {
+    // G returned on its own (gl init): the wake Start installed goes all the same (the owner
+    // frees this next)
+    GRAPHICSTICK::SetWake(nullptr);
     return;
+  }
   m_bStop = true;
   m_wake.Set();
   StopThread(true);
@@ -1164,7 +1169,7 @@ void CGraphicsPlaneAML::ShadowDraw()
   const int64_t start = MonotonicNs();
   CGraphicsRasterAML::SRegime regime;
   regime.epoch = published.epoch;
-  regime.encoding = published.encoding;
+  regime.encoding = DISPLAYSTATE::TagEncoding(DISPLAYSTATE::RegimeTag(published));
   regime.limited = published.limited;
   regime.peak = published.peak;
   m_raster->ResetCounters();
@@ -1779,8 +1784,12 @@ bool CGraphicsPlaneAML::RouteStep()
         current = i;
     m_routeDrawn.erase(m_routeDrawn.begin(), m_routeDrawn.begin() + current);
     if (moved)
+    {
       for (SComposition& comp : m_routeDrawn)
         comp.redraw = true;
+      // the one held for a buffer was rendered for the old area
+      m_routePending.assStale = true;
+    }
     // GT-5 (item 5): the page gate moves to C's release. A page of this segment waiting in the
     // container becomes current now; G drew it ahead with the segment's frames, and C commits it
     // with the first of them (that frame's slot is the next tick's)
@@ -1840,6 +1849,7 @@ bool CGraphicsPlaneAML::RouteStep()
     for (SComposition& comp : m_routeDrawn)
       if (!comp.glyphs.empty())
         comp.redraw = true;
+    m_routePending.assStale = true;
   }
   // GT-5: the newest state is taken before the timed draws, so a frame drawn now carries it
   // (item 5 (c)); its re-draws wait for the timed work (RedrawUntimed, below)
@@ -1975,6 +1985,14 @@ bool CGraphicsPlaneAML::RouteStep()
     // waiting page that arrived meanwhile, review rB M3)
     if (m_untimedOnG)
       AssignPage(m_routePending);
+    // its glyphs for the area and layout it is drawn with (DrawComposition maps them with C's
+    // newest view), as the m_routeDrawn redraws above
+    if (m_routePending.assStale)
+    {
+      if (!m_routePending.glyphs.empty())
+        RenderLibass(m_routePending);
+      m_routePending.assStale = false;
+    }
     if (!DrawTimed(m_routePending))
     {
       timedWaits = true;

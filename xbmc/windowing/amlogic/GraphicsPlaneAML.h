@@ -135,6 +135,7 @@ private:
     std::vector<const CDVDOverlay*> untimedIds;
     bool untimedStale = false; //!< submitted with an older state: item 5 (d)'s re-draw is owed
     int64_t assUs = -1; //!< GT-D15 measurement: its last libass render
+    bool assStale = false; //!< held for a buffer across an area or layout change: render again
   };
   //! GT-5: an untimed state as G holds it: the current composition or a segment's waiting page
   struct SUntimedPage
