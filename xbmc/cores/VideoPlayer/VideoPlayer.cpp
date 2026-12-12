@@ -2872,6 +2872,8 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   // comes with this segment's own start
   ArmBdjStartForSegment();
   EBdTransition transition = ClassifyBdTransition(glided);
+  if (m_pInputBluray)
+    m_pInputBluray->NoteSeamlessHoldTaken();
   // gate hook transaction_keepalive <reuse|novideo> (E210-4, plan E2-0 R2/R3): the first HDMV
   // segment transition after the file's first set is a KEEPALIVE, once
   if (transition != EBdTransition::DISCARD_KEEPALIVE && m_pInputBluray && m_txGateSetSeen &&
@@ -8827,6 +8829,7 @@ void CVideoPlayer::Process()
             ClassifyBdTransition(true) != EBdTransition::SEAMLESS)
         {
           CLog::Log(LOGDEBUG, "VideoPlayer: glided seam no longer seamless - ignored");
+          m_pInputBluray->NoteSeamlessHoldTaken();
         }
         else
         {

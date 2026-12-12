@@ -345,6 +345,11 @@ public:
    * angle), so playlist changes and seeks still take the full reopen. */
   bool IsSeamlessStreamChange() const { return m_seamlessHold; }
 
+  /* The player has run the transition for the current hold. The hold itself stays
+   * (BD_EVENT_DISCONTINUITY reads it until a playlist-scope event voids it); only
+   * the re-cue gate stops treating it as a seam still in flight. */
+  void NoteSeamlessHoldTaken() { m_seamlessHoldTaken = true; }
+
   /* The player took the SEAMLESS path at a held boundary: nothing was rebuilt.
    * Until the next segment's first byte arrives (m_hold == HOLD_DATA), Read()
    * does not hold on playlist events, so a playlist change landing in that
@@ -613,6 +618,8 @@ protected:
   std::chrono::milliseconds ChapterPosDemux(int ch) const;
   bool m_menuAtHold = false;
   bool m_seamlessHold = false;
+  // the player ran the transition for m_seamlessHold (see NoteSeamlessHoldTaken)
+  bool m_seamlessHoldTaken = false;
   bool m_seamlessCarry = false;
   // the carry state in force when the current bd_read_ext() call was made (see Read)
   bool m_carryAtRead = false;

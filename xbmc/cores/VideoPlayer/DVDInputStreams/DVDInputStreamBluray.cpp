@@ -1750,6 +1750,7 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
   // backward timeline jump, which CheckContinuity resolves. Without
   // this the loop wrap tears down and reopens the video stream
   // every iteration (visible glitch + a window that eats input).
+  m_seamlessHoldTaken = false;
   m_seamlessHold =
       (m_event.event == BD_EVENT_PLAYITEM) ||
       (m_event.event == BD_EVENT_PLAYLIST && m_event.param == m_playlist);
@@ -2896,7 +2897,11 @@ bool CDVDInputStreamBluray::CanRecueFrom(int64_t pos)
     why = "aborted";
   else if (m_hold != HOLD_NONE)
     why = "read held";
-  else if (m_seamlessHold || m_seamlessCarry || m_pendingSeamlessTransition)
+  // a hold the player already ran its transition for is not pending: it stays set
+  // until a playlist-scope event, so without this every switch after a title's
+  // first seam took the full seek
+  else if ((m_seamlessHold && !m_seamlessHoldTaken) || m_seamlessCarry ||
+           m_pendingSeamlessTransition)
     why = "seamless transition pending";
   else if (pos < 0 || m_playItem >= m_titleInfo->clip_count)
     why = "no position";
