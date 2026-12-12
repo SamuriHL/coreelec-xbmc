@@ -613,7 +613,8 @@ namespace
 // A lock-free stack the producers push onto (one CAS, never a wait: a starved low-priority
 // writer only lets it grow up to the cap, then lines are dropped and counted); the writer takes
 // the whole stack with one exchange and reverses it, which is push order
-constexpr int64_t GTLOG_CAP = 4096;
+// every line of every video-path thread comes here (CLog's route), debug included
+constexpr int64_t GTLOG_CAP = 16384;
 struct SLogLine
 {
   int level;
@@ -624,6 +625,8 @@ struct SLogLine
   std::chrono::system_clock::time_point time;
   size_t threadId;
   SLogLine* next = nullptr;
+  //! a routed line (CLog's route): its logger, and level is spdlog's; null: a GTLog line
+  std::shared_ptr<void> logger;
 };
 std::atomic<SLogLine*> s_logHead{nullptr};
 std::atomic<int64_t> s_logQueued{0};
@@ -634,6 +637,9 @@ std::atomic<bool> s_logWriting{false};
 //! a coordinator every line is written at once)
 std::atomic<std::thread*> s_logThread{nullptr};
 std::atomic<bool> s_logOn{false};
+//! producers between their s_logOn read and their push: GTLogStop waits for none, so no line
+//! lands on the stack after its final drain (and sits there until the next start)
+std::atomic<int> s_logInFlight{0};
 std::atomic<uint64_t> s_logPushed{0}; //!< lines queued so far, and written so far
 std::atomic<uint64_t> s_logWritten{0};
 int64_t s_logDroppedMarked = 0; //!< writer only: the drop total its last marker line reached
@@ -647,6 +653,11 @@ int64_t s_logMaxUs = 0;
 
 void WriteLine(SLogLine& entry)
 {
+  if (entry.logger)
+  {
+    CLog::WriteRouted(entry.logger, entry.level, entry.line, entry.time, entry.threadId);
+    return;
+  }
   CLog::LogFormattedAt(entry.level, entry.component, std::move(entry.line), entry.time,
                        entry.threadId);
 }
@@ -734,31 +745,55 @@ void GTLog(int level, std::string line)
   GTLog(level, 0, std::move(line));
 }
 
-void GTLog(int level, uint32_t component, std::string line)
+namespace
 {
-  const auto now = std::chrono::system_clock::now();
-  // no writer (no coordinator, or after its stop): at once
+// false: no writer (no coordinator, or after its stop), the caller writes the line at once
+bool Push(SLogLine&& line)
+{
+  s_logInFlight.fetch_add(1, std::memory_order_acq_rel);
   if (!s_logOn.load(std::memory_order_acquire))
   {
-    SLogLine entry{level, component, std::move(line), now, CLog::ThreadIdForLog()};
-    WriteLine(entry);
-    return;
+    s_logInFlight.fetch_sub(1, std::memory_order_release);
+    return false;
   }
   if (s_logQueued.fetch_add(1) >= GTLOG_CAP)
   {
     s_logQueued.fetch_sub(1);
     s_logDropped++;
-    return;
+    s_logInFlight.fetch_sub(1, std::memory_order_release);
+    return true;
   }
-  auto* entry = new SLogLine{level, component, std::move(line), now, CLog::ThreadIdForLog()};
+  auto* entry = new SLogLine(std::move(line));
   s_logPushed.fetch_add(1);
   SLogLine* head = s_logHead.load(std::memory_order_relaxed);
   do
     entry->next = head;
   while (!s_logHead.compare_exchange_weak(head, entry, std::memory_order_release,
                                           std::memory_order_relaxed));
+  s_logInFlight.fetch_sub(1, std::memory_order_release);
   // no lock: a wake the writer misses is caught by its 10 ms wait
   s_logCond.notify_one();
+  return true;
+}
+} // namespace
+
+void GTLog(int level, uint32_t component, std::string line)
+{
+  SLogLine entry{level, component, std::move(line), std::chrono::system_clock::now(),
+                 CLog::ThreadIdForLog()};
+  if (!Push(std::move(entry)))
+    WriteLine(entry);
+}
+
+bool GTLogRoute(std::shared_ptr<void> logger,
+                int spdLevel,
+                std::string_view payload,
+                std::chrono::system_clock::time_point time,
+                size_t threadId)
+{
+  // the writer's own lines never come here (it has no route); a line pushed is final
+  return Push(SLogLine{spdLevel, 0, std::string(payload), time, threadId, nullptr,
+                       std::move(logger)});
 }
 
 void GTLogStart()
@@ -785,6 +820,9 @@ void GTLogStop()
 {
   // new lines go out at once from here; the writer drains what is queued, then ends
   s_logOn.store(false, std::memory_order_release);
+  // a producer that read s_logOn true is finishing its push (a CAS): after it, nothing lands
+  while (s_logInFlight.load(std::memory_order_acquire) != 0)
+    std::this_thread::yield();
   s_logStop = true;
   s_logCond.notify_all();
   if (std::thread* writer = s_logThread.exchange(nullptr))

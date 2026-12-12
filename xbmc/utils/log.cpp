@@ -84,6 +84,30 @@ constexpr auto componentMap = make_map<int, ComponentInfo>({
 
 } // unnamed namespace
 
+namespace
+{
+thread_local CLog::LineRoute t_lineRoute = nullptr;
+
+// Every CLog logger: a routed thread's line leaves here, before any sink (and its mutex)
+class CRoutedLogger : public spdlog::logger, public std::enable_shared_from_this<CRoutedLogger>
+{
+public:
+  using spdlog::logger::logger;
+  void SinkNow(const spdlog::details::log_msg& msg) { spdlog::logger::sink_it_(msg); }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg& msg) override
+  {
+    if (t_lineRoute &&
+        t_lineRoute(std::static_pointer_cast<void>(shared_from_this()), static_cast<int>(msg.level),
+                    std::string_view(msg.payload.data(), msg.payload.size()), msg.time,
+                    msg.thread_id))
+      return;
+    spdlog::logger::sink_it_(msg);
+  }
+};
+} // namespace
+
 CLog::CLog()
   : m_platform(IPlatformLog::CreatePlatformLog()),
     m_sinks(std::make_shared<spdlog::sinks::dist_sink_mt>()),
@@ -394,6 +418,25 @@ void CLog::LogFormattedAt(int level,
   }
 }
 
+void CLog::SetThreadRoute(LineRoute route)
+{
+  t_lineRoute = route;
+}
+
+void CLog::WriteRouted(const std::shared_ptr<void>& logger,
+                       int spdLevel,
+                       std::string_view payload,
+                       std::chrono::system_clock::time_point time,
+                       size_t threadId)
+{
+  auto* routed = static_cast<CRoutedLogger*>(logger.get());
+  spdlog::details::log_msg msg(time, spdlog::source_loc{}, routed->name(),
+                               static_cast<spdlog::level::level_enum>(spdLevel),
+                               spdlog::string_view_t(payload.data(), payload.size()));
+  msg.thread_id = threadId;
+  routed->SinkNow(msg);
+}
+
 size_t CLog::ThreadIdForLog()
 {
   return spdlog::details::os::thread_id();
@@ -415,7 +458,7 @@ void CLog::FormatAndLogInternal(const std::string& loggerName,
 Logger CLog::CreateLogger(const std::string& loggerName)
 {
   // create the logger
-  auto logger = std::make_shared<spdlog::logger>(loggerName, m_sinks);
+  auto logger = std::make_shared<CRoutedLogger>(loggerName, m_sinks);
 
   // initialize the logger
   spdlog::initialize_logger(logger);

@@ -9,6 +9,7 @@
 #include "ThreadRole.h"
 
 #include "utils/log.h"
+#include "windowing/amlogic/GraphicsTick.h"
 
 #include <cstdint>
 #include <cstring>
@@ -32,7 +33,13 @@ void SetThreadRole(const char* role)
     if (std::strcmp(ROLE_NAMES[i], role) == 0)
     {
       threadRole = i;
-      CLog::Log(LOGINFO, "THREADROLE {} tid {}", role, gettid());
+      // logging never blocks the video path (ruling 2026-11-22): every line these threads log,
+      // from any code, goes through the GTLOG writer; P, W and main write theirs at once
+      bool routed = false;
+      for (const char* name : {"V", "C", "RefClock", "G", "A", "timekeeper"})
+        routed = routed || std::strcmp(role, name) == 0;
+      CLog::SetThreadRoute(routed ? &GRAPHICSTICK::GTLogRoute : nullptr);
+      CLog::Log(LOGINFO, "THREADROLE {} tid {}{}", role, gettid(), routed ? " (log routed)" : "");
       return;
     }
   }

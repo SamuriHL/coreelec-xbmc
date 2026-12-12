@@ -11,6 +11,7 @@
 #include "filesystem/File.h"
 #include "utils/AMLUtils.h"
 #include "utils/PresentationTimeline.h"
+#include "windowing/amlogic/GraphicsTick.h"
 #include "utils/log.h"
 
 #include <algorithm>
@@ -199,6 +200,8 @@ void CAudioFollower::Stop()
 void CAudioFollower::Run()
 {
   pthread_setname_np(pthread_self(), "AudioFollower");
+  // a clock trim: never behind log I/O
+  CLog::SetThreadRoute(&GRAPHICSTICK::GTLogRoute);
 
   CTrimControl control;
   // default on validated SoCs, off with special://profile/audio_follower_off

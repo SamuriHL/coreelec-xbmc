@@ -11,6 +11,7 @@
 #include "cores/VideoPlayer/VideoRenderers/OverlayRenderer.h"
 #include "utils/Geometry.h"
 
+#include <chrono>
 #include <cstdint>
 #include <source_location>
 #include <utility>
@@ -19,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class CDVDOverlay;
@@ -72,6 +74,13 @@ void GTLogFC(int level, uint32_t component, fmt::format_string<Args...> format, 
 void GTLogFlush(int timeoutMs);
 //! C's start: the writer starts; until then (and with no coordinator) lines are written at once
 void GTLogStart();
+//! CLog's line route (CLog::SetThreadRoute) for a video-path thread: every line it logs, from
+//! any code, goes to this queue while the writer runs, and is written at once otherwise
+bool GTLogRoute(std::shared_ptr<void> logger,
+                int spdLevel,
+                std::string_view payload,
+                std::chrono::system_clock::time_point time,
+                size_t threadId);
 //! C's stop: new lines are written at once, the writer drains the queue and is joined
 void GTLogStop();
 //! lines, drops, writes over 5 ms and the slowest write since the last call with reset

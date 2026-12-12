@@ -31,6 +31,7 @@
 #include "utils/logtypes.h"
 
 #include <chrono>
+#include <memory>
 #include <source_location>
 #include <string>
 #include <vector>
@@ -140,6 +141,26 @@ public:
                              size_t threadId);
   //! spdlog's id of the calling thread, as the pattern's T: prints it
   static size_t ThreadIdForLog();
+
+  /*!
+   * \brief A thread that must never wait on log I/O (the Amlogic video path) hands every line
+   * of every logger - CLog::Log from any code, named loggers, direct spdlog calls - to its route
+   * instead of the sinks (whose dist_sink mutex a writer holds through the file write). The
+   * route returns false to have the line written at once (no writer running). Per thread;
+   * nullptr ends it. The line is final: formatted, with its time, level and thread.
+   */
+  using LineRoute = bool (*)(std::shared_ptr<void> logger,
+                             int spdLevel,
+                             std::string_view payload,
+                             std::chrono::system_clock::time_point time,
+                             size_t threadId);
+  static void SetThreadRoute(LineRoute route);
+  //! the route's writer: the line to its logger's sinks, as the producer's log would have done
+  static void WriteRouted(const std::shared_ptr<void>& logger,
+                          int spdLevel,
+                          std::string_view payload,
+                          std::chrono::system_clock::time_point time,
+                          size_t threadId);
 
   template<typename... Args>
   static void Log(const std::string& loggerName,

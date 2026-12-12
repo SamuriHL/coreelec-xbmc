@@ -20,6 +20,9 @@
 #include "utils/MemUtils.h"
 #include <time.h>
 #include "utils/PresentationTimeline.h"
+#if defined(HAS_LIBAMCODEC)
+#include "windowing/amlogic/GraphicsTick.h"
+#endif
 #include "utils/log.h"
 
 #include <algorithm>
@@ -708,6 +711,10 @@ void CActiveAESink::OnStartup()
 
 void CActiveAESink::Process()
 {
+#if defined(HAS_LIBAMCODEC)
+  // the device write: never behind log I/O (its lines go through the GTLOG writer while it runs)
+  CLog::SetThreadRoute(&GRAPHICSTICK::GTLogRoute);
+#endif
   Message *msg = nullptr;
   Protocol *port = nullptr;
   bool gotMsg;
