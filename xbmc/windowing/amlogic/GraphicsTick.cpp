@@ -779,7 +779,7 @@ bool Push(SLogLine&& line)
 void GTLog(int level, uint32_t component, std::string line)
 {
   SLogLine entry{level, component, std::move(line), std::chrono::system_clock::now(),
-                 CLog::ThreadIdForLog()};
+                 CLog::ThreadIdForLog(), nullptr, nullptr};
   if (!Push(std::move(entry)))
     WriteLine(entry);
 }
