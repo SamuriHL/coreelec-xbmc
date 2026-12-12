@@ -557,13 +557,7 @@ bool CDVDClock::ScheduleJoin(double lead, int64_t& startNs, double& startClock)
 bool CDVDClock::GetScheduledStart(int64_t& startNs, double& startClock, unsigned int& epoch) const
 {
   std::unique_lock lock(m_critSection);
-  if (!m_scheduleValid)
-    return false;
-  // a start well past its instant landed or was abandoned: a stream starting
-  // later (a reopened sink, a join that did not land) does not take it
-  struct timespec mono = {};
-  clock_gettime(CLOCK_MONOTONIC, &mono);
-  if (static_cast<int64_t>(mono.tv_sec) * 1000000000 + mono.tv_nsec > m_scheduleNs + 2000000000LL)
+  if (!IsScheduleCurrentLocked())
     return false;
   startNs = m_scheduleNs;
   startClock = m_scheduleClock;
@@ -605,12 +599,21 @@ void CDVDClock::ScheduledStartDone(unsigned int epoch)
 bool CDVDClock::IsScheduledStartOpen() const
 {
   std::unique_lock lock(m_critSection);
-  if (!m_scheduleValid || m_scheduleDoneEpoch == m_scheduleEpoch)
+  // open while ActiveAE can still take it and has not reported it: the one rule GetScheduledStart
+  // answers ActiveAE by, so P never treats as closed a start a sink is still landing
+  return m_scheduleDoneEpoch != m_scheduleEpoch && IsScheduleCurrentLocked();
+}
+
+bool CDVDClock::IsScheduleCurrentLocked() const
+{
+  if (!m_scheduleValid)
     return false;
+  // a start well past its instant landed or was abandoned: a stream starting
+  // later (a reopened sink, a join that did not land) does not take it
   struct timespec mono = {};
   clock_gettime(CLOCK_MONOTONIC, &mono);
   return static_cast<int64_t>(mono.tv_sec) * 1000000000 + mono.tv_nsec <=
-         m_scheduleNs + 1200000000LL;
+         m_scheduleNs + 2000000000LL;
 }
 
 void CDVDClock::ApplyScheduledResume(int64_t current)
@@ -752,6 +755,11 @@ double CDVDClock::GetSpeedAdjust() const
 double CDVDClock::ErrorAdjust(double error, const char* log)
 {
   std::unique_lock lock(m_critSection);
+
+  // a starvation freeze owns the clock until P ends it (EndStarveFreeze pauses it where the
+  // freeze holds it): a rebase from the capped reading would move that point
+  if (m_starveToken.load())
+    return 0;
 
   double clock, absolute, adjustment;
   clock = GetClock(absolute);

@@ -344,6 +344,8 @@ private:
     VerdictFn onVerdict;
     bool replayed = false;
     bool folded = false;
+    //! Run's synchronous job: its fn may use the caller's locals, so it is never deferred/held
+    bool mustRun = false;
   };
 
   struct TimedJob

@@ -1986,7 +1986,11 @@ void CRenderManager::BeginFile()
   m_dvdClock.ClearVsyncAdjust(true);
   m_sessionModeDecided = false;
   m_startHeld = false;
-  m_startGate = false;
+  {
+    // C's selection state (PrepareNextRender, under m_presentlock on C and on main)
+    std::unique_lock lock(m_presentlock);
+    m_startGate = false;
+  }
   m_closed = false;
   LogLead(m_fileGen);
   ++m_fileGen;
@@ -2256,6 +2260,8 @@ void CRenderManager::UnInit()
       cRenderer = std::move(m_cRenderer);
       cReleased.swap(m_cReleased);
     }
+    // a decoder C's wake tail parked (m_wakeCodecHeld): C is detached, so no tail moves it now
+    ReleaseCodecFromC(nullptr);
     DrainCodecsFromC();
   }
 

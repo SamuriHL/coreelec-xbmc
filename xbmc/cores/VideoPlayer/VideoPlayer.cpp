@@ -1164,6 +1164,73 @@ CVideoPlayer::~CVideoPlayer()
   }
 }
 
+SPlayerFileFlags CVideoPlayer::ReadFileFlags(const CPlayerOptions& options)
+{
+  SPlayerFileFlags f;
+  // real_player: a start is held until the output mode is final (disc session
+  // design 3); the debug flag turns it off for A/B runs
+  // validated SoCs only: elsewhere a start is not held, as in stock (unvalidated audit step 2)
+  f.heldStart = options.fullscreen && aml_presentation_validated();
+  const bool heldStartOff = XFILE::CFile::Exists("special://profile/heldstart_off");
+  if (heldStartOff)
+  {
+    f.heldStart = false;
+    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG held start disabled");
+  }
+  // start order design §3: a start that needs a mode change opens no audio output
+  // until the mode is set (A/B flag)
+  f.startGate = aml_presentation_validated() && !heldStartOff;
+  if (f.startGate && XFILE::CFile::Exists("special://profile/startgate_off"))
+  {
+    f.startGate = false;
+    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG start gate disabled");
+  }
+  // design §15 step 2.2: a held start resumes at a scheduled instant on the
+  // timeline (A/B flag)
+  f.scheduledStart = (aml_presentation_validated() && PRESENTATION::TimelineClockActive() &&
+                      !XFILE::CFile::Exists("special://profile/scheduled_start_off")) ||
+                     XFILE::CFile::Exists("special://profile/scheduled_start");
+  // design §15.33: glided seams crossed per stream by byte position (A/B flag)
+  f.seamByPos =
+      aml_presentation_validated() && !XFILE::CFile::Exists("special://profile/seamstep_off");
+  // P5-13: a seamless seam read before the start completes glides too (A/B flag)
+  f.earlyGlide = f.seamByPos && !XFILE::CFile::Exists("special://profile/earlyglide_off");
+  // design 15.34: an audio track switch re-cues the audio alone (A/B flag)
+  f.recue = f.seamByPos && !XFILE::CFile::Exists("special://profile/recue_off");
+  // a subtitle switch on a Matroska file re-reads with the demuxer alone (A/B
+  // flag); the trace and the two fault hooks are for its gate
+  f.subrereadOff = XFILE::CFile::Exists("special://profile/subreread_off");
+  f.subrereadTrace = XFILE::CFile::Exists("special://profile/subreread_trace");
+  f.subrereadFaultLand = XFILE::CFile::Exists("special://profile/subreread_fault_land");
+  f.subrereadFaultFlush = XFILE::CFile::Exists("special://profile/subreread_fault_flush");
+  // design 4.3: a disc join keeps the last picture; the debug flag turns it off
+  f.keepFrame = !XFILE::CFile::Exists("special://profile/keepframe_off");
+  if (!f.keepFrame)
+    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG kept picture across disc reinits disabled");
+  f.bdjKeepAlive = XFILE::CFile::Exists("special://profile/bdj_keepalive");
+  if (f.bdjKeepAlive)
+    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG BD-J keep-alive transitions enabled");
+  return f;
+}
+
+void CVideoPlayer::ApplyFileFlags(const SPlayerFileFlags& f)
+{
+  aml_dv_detect_set_file(f.path);
+  m_testReopenDone = false;
+  m_heldStartEnabled = f.heldStart;
+  m_startGateEnabled = f.startGate;
+  m_scheduledStart = f.scheduledStart;
+  m_seamByPos = f.seamByPos;
+  m_earlyGlide = f.earlyGlide;
+  m_recueEnabled = f.recue;
+  m_subrereadOff = f.subrereadOff;
+  m_subrereadTrace = f.subrereadTrace;
+  m_subrereadFaultLand = f.subrereadFaultLand;
+  m_subrereadFaultFlush = f.subrereadFaultFlush;
+  m_keepFrameEnabled = f.keepFrame;
+  m_bdjKeepAliveDebug = f.bdjKeepAlive;
+}
+
 bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options)
 {
   CLog::Log(LOGINFO, "VideoPlayer::OpenFile: {}", CURL::GetRedacted(file.GetPath()));
@@ -1171,10 +1238,6 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
 
   BDSTAGE::Play();
 
-  // Stash the path for the Amlogic DV L5 active-area detector, which runs on the
-  // codec thread where g_application.CurrentFile() is not yet set.
-  aml_dv_detect_set_file(file.GetPath());
-  m_testReopenDone = false;
   // 5.E2-8b D2 (r4 L4): GC's fullscreen-exit counter at the open, so a Back between here and the
   // engage counts
   const uint64_t txExits = DISPLAYSTATE::FullScreenExits();
@@ -1188,42 +1251,12 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
     txInputsSeq = DISPLAYSTATE::GetDecideInputs().seq;
   }
 
-  // real_player: a start is held until the output mode is final (disc session
-  // design 3); the debug flag turns it off for A/B runs
-  // validated SoCs only: elsewhere a start is not held, as in stock (unvalidated audit step 2)
-  m_heldStartEnabled = options.fullscreen && aml_presentation_validated();
-  const bool heldStartOff = XFILE::CFile::Exists("special://profile/heldstart_off");
-  if (heldStartOff)
-  {
-    m_heldStartEnabled = false;
-    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG held start disabled");
-  }
-  // start order design §3: a start that needs a mode change opens no audio output
-  // until the mode is set (A/B flag)
-  m_startGateEnabled = aml_presentation_validated() && !heldStartOff;
-  if (m_startGateEnabled && XFILE::CFile::Exists("special://profile/startgate_off"))
-  {
-    m_startGateEnabled = false;
-    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG start gate disabled");
-  }
-  // design §15 step 2.2: a held start resumes at a scheduled instant on the
-  // timeline (A/B flag)
-  m_scheduledStart = (aml_presentation_validated() && PRESENTATION::TimelineClockActive() &&
-                      !XFILE::CFile::Exists("special://profile/scheduled_start_off")) ||
-                     XFILE::CFile::Exists("special://profile/scheduled_start");
-  // design §15.33: glided seams crossed per stream by byte position (A/B flag)
-  m_seamByPos =
-      aml_presentation_validated() && !XFILE::CFile::Exists("special://profile/seamstep_off");
-  // P5-13: a seamless seam read before the start completes glides too (A/B flag)
-  m_earlyGlide = m_seamByPos && !XFILE::CFile::Exists("special://profile/earlyglide_off");
-  // design 15.34: an audio track switch re-cues the audio alone (A/B flag)
-  m_recueEnabled = m_seamByPos && !XFILE::CFile::Exists("special://profile/recue_off");
-  // a subtitle switch on a Matroska file re-reads with the demuxer alone (A/B
-  // flag); the trace and the two fault hooks are for its gate
-  m_subrereadOff = XFILE::CFile::Exists("special://profile/subreread_off");
-  m_subrereadTrace = XFILE::CFile::Exists("special://profile/subreread_trace");
-  m_subrereadFaultLand = XFILE::CFile::Exists("special://profile/subreread_fault_land");
-  m_subrereadFaultFlush = XFILE::CFile::Exists("special://profile/subreread_fault_flush");
+  // per-file flags: read here, applied on P when this file's open is taken (a next file must not
+  // change the playing file's flags, and P owns them)
+  SPlayerFileFlags flags = ReadFileFlags(options);
+  // the path for the Amlogic DV L5 active-area detector, which runs on the codec thread where
+  // g_application.CurrentFile() is not yet set
+  flags.path = file.GetPath();
   // design 5 (4b): the audio output is held for the session; the debug flag
   // turns it off for A/B runs
   if (XFILE::CFile::Exists("special://profile/audiohold_off"))
@@ -1236,13 +1269,6 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
     m_audioSessionHold = true;
     CLog::Log(LOGINFO, "VideoPlayer: audio session hold on");
   }
-  // design 4.3: a disc join keeps the last picture; the debug flag turns it off
-  m_keepFrameEnabled = !XFILE::CFile::Exists("special://profile/keepframe_off");
-  if (!m_keepFrameEnabled)
-    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG kept picture across disc reinits disabled");
-  m_bdjKeepAliveDebug = XFILE::CFile::Exists("special://profile/bdj_keepalive");
-  if (m_bdjKeepAliveDebug)
-    CLog::Log(LOGWARNING, "VideoPlayer: DEBUG BD-J keep-alive transitions enabled");
 
   if (IsRunning())
   {
@@ -1252,6 +1278,7 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
     params.m_item.SetMimeTypeForInternetFile();
     params.m_txInputsSeq = txInputsSeq;
     params.m_txExits = txExits;
+    params.m_flags = flags;
     // 5.E2-8b test (displaystate_mainstall straddle, code review A-L2): main's pass straddles OPEN
     m_renderManager.TxTestStraddleRaise();
     m_messenger.Put(std::make_shared<CDVDMsgOpenFile>(params), 1);
@@ -1265,6 +1292,7 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   // E2-8b NOTE: no open message on a first open: written as m_playerOptions is, before Create()
   m_txMsgInputsSeq = txInputsSeq;
   m_txMsgExits = txExits;
+  ApplyFileFlags(flags); // before Create(): P does not exist yet
 
   m_processInfo->SetPlayTimes(0,0,0,0);
   m_bAbortRequest = false;
@@ -11602,6 +11630,9 @@ void CVideoPlayer::HandleOpenFile(const std::shared_ptr<CDVDMsg>& pMsg)
   });
 
   FlushBuffers(DVD_NOPTS_VALUE, true, true);
+  // the flush spares non-flushable overlays (BD menu compositions); the next file must not
+  // inherit them (OnExit's twin)
+  m_overlayContainer.Clear();
   m_renderManager.ArmTestStall("nextfile");
   m_renderManager.Flush(false, false);
   m_renderManager.BeginFile();
@@ -11616,6 +11647,8 @@ void CVideoPlayer::HandleOpenFile(const std::shared_ptr<CDVDMsg>& pMsg)
   m_pInputStream.reset();
 
   m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_NONE);
+  // the new file's flags from here on (the flush above still belonged to the old file)
+  ApplyFileFlags(msg.GetParams().m_flags);
 
   // 5.E2-7 (D7): a next file taken in a span: the freeze cleared after the flush and the disc
   // time's end, before the open (whose newcomer freeze takes the span again, row 29)

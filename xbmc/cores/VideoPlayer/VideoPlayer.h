@@ -606,6 +606,10 @@ protected:
   void HoldStart(std::optional<unsigned int> decisions,
                  std::optional<uint64_t> midSeq = std::nullopt);
   void ReleaseAudioSessionHold();
+  //! caller of OpenFile: the per-file flags (flag files, options); touches no member
+  static SPlayerFileFlags ReadFileFlags(const CPlayerOptions& options);
+  //! P (or OpenFile before Create()): the flags take effect for the file being opened
+  void ApplyFileFlags(const SPlayerFileFlags& flags);
   void CheckHeldStart();
   //! a user resume landing on the timeline like a start (design §16.21)
   bool ScheduleUserResume();

@@ -518,7 +518,9 @@ void CAMLDRMUtils::aml_init_drmDevice(std::optional<bool> hpd)
 
   if (aml_get_drmDevice_connected())
     aml_init_drmDevice_display(hpd.has_value());
-  if (hpd && aml_get_drmDevice_connected() && !m_orig_crtc)
+  // L4: kept across a plug-out too (the reconnect may land on a dark CRTC, which takes no new
+  // snapshot); only a lit CRTC replaces it
+  if (hpd && !m_orig_crtc)
     m_orig_crtc = origCrtc.release();
   m_crtcIdLive.store(m_crtc ? m_crtc->crtc_id : 0, std::memory_order_release);
 }
@@ -1826,11 +1828,6 @@ void CAMLDisplay::aml_refresh_display_caps()
   if (dv_cap & LL_YCbCr_422_12BIT)
     caps.SetDolbyVisionPlayerLED();
 
-  {
-    std::unique_lock lock(m_capsMutex);
-    m_hdr_caps = caps;
-  }
-
   // refresh display widescreen
   bool is_widescreen = true;
   CSysfsPath edid{"/sys/class/amhdmitx/amhdmitx0/edid"};
@@ -1854,19 +1851,17 @@ void CAMLDisplay::aml_refresh_display_caps()
     }
   }
 
-  {
-    std::unique_lock lock(m_capsMutex);
-    m_is_widescreen = is_widescreen;
-  }
-
   // refresh 3D capability
   bool support_3d = false;
   CSysfsPath amhdmitx0_support_3d{"/sys/class/amhdmitx/amhdmitx0/support_3d"};
   if (amhdmitx0_support_3d.Exists())
     support_3d = amhdmitx0_support_3d.Get<int>().value_or(0);
 
+  // one section: a fallback reader never sees new HDR caps with the old 3D / widescreen values
   {
     std::unique_lock lock(m_capsMutex);
+    m_hdr_caps = caps;
+    m_is_widescreen = is_widescreen;
     m_support_3d = support_3d;
   }
 }

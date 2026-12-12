@@ -269,11 +269,31 @@ private:
 
 };
 
+//! VideoPlayer's per-file A/B and debug flags (flag files + options), read at OpenFile
+struct SPlayerFileFlags
+{
+  std::string path; //!< for the DV L5 active-area detector
+  bool heldStart = false;
+  bool startGate = false;
+  bool scheduledStart = false;
+  bool seamByPos = false;
+  bool earlyGlide = false;
+  bool recue = false;
+  bool subrereadOff = false;
+  bool subrereadTrace = false;
+  bool subrereadFaultLand = false;
+  bool subrereadFaultFlush = false;
+  bool keepFrame = false;
+  bool bdjKeepAlive = false;
+};
+
 class CDVDMsgOpenFile : public CDVDMsg
 {
 public:
   struct FileParams
   {
+    //! per-file flags read on the caller at OpenFile, applied by P when it takes the open
+    SPlayerFileFlags m_flags;
     CFileItem m_item;
     CPlayerOptions m_options;
     //! 5.E2-8b D2: OpenFile's forced DECIDE inputs publish (0: none) and GC's fullscreen-exit

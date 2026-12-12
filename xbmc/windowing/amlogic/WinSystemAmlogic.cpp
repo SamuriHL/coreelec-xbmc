@@ -3066,6 +3066,10 @@ uint32_t CWinSystemAmlogic::GetDRMCrtcId() const
 {
   if (const auto state = DISPLAYSTATE::LinkState())
     return state->crtcId;
+  // hotplugworker after a failed re-init (no plane fields published): W owns m_crtc and frees
+  // it in its next re-init; the lock-free mirror is the only safe read off W
+  if (OUTPUT::HotplugWorkerOn())
+    return m_amlDisplay ? m_amlDisplay->aml_get_Device_crtc_id_live() : 0;
   return m_amlDisplay ? m_amlDisplay->aml_get_Device_crtc_id() : 0;
 }
 
@@ -3095,7 +3099,7 @@ float CWinSystemAmlogic::GetFrameLatencyAdjustment()
   // m_crtc, which main's re-init frees; DrmIds then picks as HEAD does (the published ids when
   // connected and no caps write is pending, else the live one: a reconnect's re-init gives the
   // new CRTC before its caps publish, as HEAD's live read does)
-  uint32_t crtc = DISPLAYSTATE::LinkState() ? m_amlDisplay->aml_get_Device_crtc_id_live()
+  uint32_t crtc = OUTPUT::HotplugWorkerOn() ? m_amlDisplay->aml_get_Device_crtc_id_live()
                                             : GetDRMCrtcId();
   DISPLAYSTATE::DrmIds(fd, crtc);
   if (fd < 0 || crtc == 0)

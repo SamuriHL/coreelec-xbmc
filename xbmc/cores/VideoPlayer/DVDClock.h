@@ -136,8 +136,8 @@ public:
   bool GetScheduledStart(int64_t& startNs, double& startClock, unsigned int& epoch) const;
   //! ActiveAE: the scheduled start `epoch` committed, was cancelled, or did not land
   void ScheduledStartDone(unsigned int epoch);
-  //! a scheduled start the audio has not committed or given up yet (bounded: its instant + 1.2 s,
-  //! past ActiveAE's own "did not land"); a speed change now would cancel it
+  //! a scheduled start the audio has not committed or given up yet, while ActiveAE can still take
+  //! it (IsScheduleCurrentLocked); a speed change now would cancel it
   bool IsScheduledStartOpen() const;
   //! the player holds the clock for a start (it then resumes or schedules it)
   void SetStartHeld(bool held);
@@ -177,6 +177,9 @@ protected:
   //! least `lead` seconds from `current`; sets m_scheduleNs to it
   int64_t ScheduleInstant(int64_t current, double lead, bool* onGrid = nullptr);
   static unsigned int NextScheduleEpoch();
+  //! caller holds m_critSection: the schedule is still the current start (valid, its instant
+  //! + 2 s not past); the one staleness rule for ActiveAE and P
+  bool IsScheduleCurrentLocked() const;
 
   mutable CCriticalSection m_critSection;
   //! issue 27: the starvation freeze (written lock-free by the coordinator; 0: none)

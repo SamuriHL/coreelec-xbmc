@@ -1572,7 +1572,7 @@ void COutputWorker::Run(Lane lane,
   auto result = std::make_shared<Result>();
   const uint64_t id = m_nextId++;
   m_lanes[static_cast<size_t>(lane)].push_back(
-      {name, std::move(fn), generation, id, result, 0, nullptr, 0, {}, false, false});
+      {name, std::move(fn), generation, id, result, 0, nullptr, 0, {}, false, false, true});
   TagRequestLocked(lane, m_lanes[static_cast<size_t>(lane)].back());
   m_cond.notify_all();
 
@@ -1780,7 +1780,7 @@ void COutputWorker::Process()
     const Lane jobLane = static_cast<Lane>(lane - m_lanes.data());
     // 5.E2-12a D0.2: a deferrable request W does not run now
     // code review H-1: Back's `window-exit` set reaches the verdict too (a held screen drops it)
-    if (shadow && job.origin &&
+    if (shadow && job.origin && !job.mustRun &&
         (DeferrableOrigin(job.origin) || std::string_view(job.origin) == "window-exit") &&
         aml_transaction_fold())
     {

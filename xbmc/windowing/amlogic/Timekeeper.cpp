@@ -318,6 +318,8 @@ void CTimekeeper::Run()
           m_suspect = true;
           m_lastOnGridNs = m_lastRealNs;
           m_onGridRun = 0;
+          // the rate window never spans a span whose tick count is not trusted
+          m_rateRefNs = 0;
         }
       }
     }
@@ -371,6 +373,7 @@ void CTimekeeper::OnVblank(uint64_t kernelSeq, int64_t ns, int64_t now)
       m_suspect = true;
       m_lastOnGridNs = m_lastRealNs;
       m_onGridRun = 0;
+      m_rateRefNs = 0;
     }
     if (m_suspect)
     {
@@ -429,7 +432,11 @@ void CTimekeeper::OnVblank(uint64_t kernelSeq, int64_t ns, int64_t now)
     if (target >= m_tick)
       m_tick = target;
     else
+    {
       m_heldBack.fetch_add(1, std::memory_order_relaxed);
+      // timer ticks ran ahead of the panel: the window's count is inflated
+      m_rateRefNs = 0;
+    }
 
     if (!m_valid)
     {

@@ -2031,6 +2031,7 @@ static std::atomic<bool> s_detectThrottleActive{false};
 static std::atomic<bool> s_detectCacheStarved{false};
 static std::atomic<int64_t> s_detectLastCacheCheckMs{0};
 static std::thread s_detectThread;
+static std::mutex s_detectFileMutex; // P writes the path, V reads it at a codec open
 static std::string s_detectFilePath;
 
 // Common aspect ratios x1000 for snapping.
@@ -2691,6 +2692,7 @@ cleanup:
 
 void aml_dv_detect_set_file(const std::string& path)
 {
+  std::unique_lock lock(s_detectFileMutex);
   s_detectFilePath = path;
 }
 
@@ -2706,7 +2708,11 @@ void aml_dv_detect_active_area_start()
   s_detectedLeft.store(0);
   s_detectedRight.store(0);
 
-  std::string filePath = s_detectFilePath;
+  std::string filePath;
+  {
+    std::unique_lock lock(s_detectFileMutex);
+    filePath = s_detectFilePath;
+  }
   if (filePath.empty())
     filePath = g_application.CurrentFile(); // fallback
   if (filePath.empty())
