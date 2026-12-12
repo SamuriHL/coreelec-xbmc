@@ -213,6 +213,15 @@ private:
   void ResetDisplayNow(uint64_t lostGen);
   //! CreateNewWindow's GBM and EGL surface at res, the delay 0 reset, presentation ready
   bool CreateSurfaceTail(const RESOLUTION_INFO& res, bool afterBootSet);
+  //! codec_dv #2 (12-12): main's disc-session DV engage after its set (or no-op set), posted to
+  //! W, never waited for; the wire probe's notice (origin) follows the engage
+  void EngagePendingDvOnMain(StreamHdrType hdrType, const char* origin);
+  //! engages EngagePendingDvOnMain posted that W has not run yet (main increments, W decrements)
+  std::atomic_int m_dvEngagesPosted{0};
+  //! main: CreateSurfaceTail's delay 0 reset held until the posted engage ran, and its lost
+  //! generation; delivered by PresentRender's poll
+  bool m_resetAfterEngage{false};
+  uint64_t m_resetAfterEngageGen{0};
   // 5.B2-6: SETTLE, the delayed display reset on W's clock (design §4.3, §4.4)
   struct SSettle
   {

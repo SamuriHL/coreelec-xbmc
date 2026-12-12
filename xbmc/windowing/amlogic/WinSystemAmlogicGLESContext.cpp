@@ -702,8 +702,7 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
       shadow->main.reply = "done(noChange)";
       PostDriveShadow(shadow, m_amlDisplay.get());
     }
-    aml_dv_engage_pending_disc_session(hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION);
-    WIRECLASS::CWireClassProbe::Get().Notify("no mode set", WIRECLASS::FromHdrType(hdrType));
+    EngagePendingDvOnMain(hdrType, "no mode set");
     return true;
   }
 
@@ -784,11 +783,34 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   }
 
   // the disc-session DV engage waits for this mode set, so the sink locks once
-  aml_dv_engage_pending_disc_session(hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION);
-  WIRECLASS::CWireClassProbe::Get().Notify("mode set", WIRECLASS::FromHdrType(hdrType));
+  EngagePendingDvOnMain(hdrType, "mode set");
   OUTPUT::TestStopAt("5");
 
   return CreateSurfaceTail(res, afterBootSet);
+}
+
+void CWinSystemAmlogicGLESContext::EngagePendingDvOnMain(StreamHdrType hdrType, const char* origin)
+{
+  // codec_dv #2 (12-12, ruled: post, don't wait): main never waits on W for the engage. What
+  // main did after the wait follows the job instead: the wire probe's notice runs in it, and the
+  // delay 0 display reset (CreateSurfaceTail) and the poll's reset wait for it (main's frame loop
+  // reads the count), so the players still resume only on the engaged wire
+  const WIRECLASS::Source source = WIRECLASS::FromHdrType(hdrType);
+  ++m_dvEngagesPosted;
+  if (aml_dv_engage_pending_disc_session(hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION,
+                                         [this, origin, source]
+                                         {
+                                           WIRECLASS::CWireClassProbe::Get().Notify(origin,
+                                                                                    source);
+                                           --m_dvEngagesPosted;
+                                           CLog::Log(LOGINFO,
+                                                     "CWinSystemAmlogic: posted DV engage done "
+                                                     "(main's {})",
+                                                     origin);
+                                         }))
+    return;
+  --m_dvEngagesPosted;
+  WIRECLASS::CWireClassProbe::Get().Notify(origin, source);
 }
 
 bool CWinSystemAmlogicGLESContext::CreateSurfaceTail(const RESOLUTION_INFO& res, bool afterBootSet)
@@ -826,8 +848,19 @@ bool CWinSystemAmlogicGLESContext::CreateSurfaceTail(const RESOLUTION_INFO& res,
   // keep on screen.
   m_guiRepaintFrames = 3;
 
+  // codec_dv #2: a newer set supersedes a reset still held for a posted engage
+  m_resetAfterEngage = false;
   if (!m_delayDispReset && DisplayResetAllowed())
-    ResetDisplayNow(m_windowLostGen);
+  {
+    if (m_dvEngagesPosted.load() > 0)
+    {
+      m_resetAfterEngage = true;
+      m_resetAfterEngageGen = m_windowLostGen;
+      CLog::Log(LOGINFO, "CWinSystemAmlogic: display reset held for the posted DV engage");
+    }
+    else
+      ResetDisplayNow(m_windowLostGen);
+  }
 
   if (GetDRMConnected())
     SetPresentationReady(true);
@@ -3500,6 +3533,22 @@ void CWinSystemAmlogicGLESContext::SetVSyncImpl(bool enable)
 
 void CWinSystemAmlogicGLESContext::PresentRender(bool rendered, bool videoLayer)
 {
+  // codec_dv #2: the delay 0 reset CreateSurfaceTail held for a posted DV engage, at the first
+  // frame after the engage ran (before the not-ready return: today's reset did not need ready)
+  const bool engagePosted = m_dvEngagesPosted.load() > 0;
+  if (m_resetAfterEngage && !engagePosted)
+  {
+    m_resetAfterEngage = false;
+    if (DisplayResetAllowed())
+    {
+      CLog::Log(LOGINFO, "CWinSystemAmlogic: display reset after the posted DV engage");
+      ResetDisplayNow(m_resetAfterEngageGen);
+    }
+    else
+      CLog::Log(LOGINFO, "CWinSystemAmlogic: display reset after the posted DV engage dropped: "
+                         "the display is lost again (owed to the next reset)");
+  }
+
   const bool hotplugPending = IsHotplugPending();
   if (hotplugPending || !IsPresentationReady())
   {
@@ -3618,12 +3667,13 @@ void CWinSystemAmlogicGLESContext::PresentRender(bool rendered, bool videoLayer)
   }
 
   // polled every frame so the lock reads count from the mode set. 5.B2-6: under on only the
-  // inline boot set arms it; W's sets run SETTLE on W's clock
-  const bool locked = m_delayDispReset && SinkLockedAfterModeSet();
+  // inline boot set arms it; W's sets run SETTLE on W's clock. codec_dv #2: not before a posted
+  // DV engage has run (its sink lock would be the pre-engage one)
+  const bool locked = m_delayDispReset && !engagePosted && SinkLockedAfterModeSet();
   const auto sinceModeSet = std::chrono::duration_cast<std::chrono::milliseconds>(
       std::chrono::steady_clock::now() - m_modeSetAt);
   // a link that never reports lock must not hold the start past the delay + 3 s
-  if (m_delayDispReset && m_dispResetTimer.IsTimePast() &&
+  if (m_delayDispReset && !engagePosted && m_dispResetTimer.IsTimePast() &&
       (locked || sinceModeSet > m_resetDelay + 3000ms) && DisplayResetAllowed())
   {
     m_delayDispReset = false;

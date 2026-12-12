@@ -950,12 +950,30 @@ static void aml_dv_engage_pending_disc_session_now()
     aml_dv_engage_disc_session_now();
 }
 
-void aml_dv_engage_pending_disc_session(bool dvPicture)
+bool aml_dv_engage_pending_disc_session(bool dvPicture, std::function<void()> then)
 {
   if (!s_dv_disc_engage_pending || !dvPicture)
-    return;
-  OUTPUT::COutputWorker::Get().Run(OUTPUT::Lane::SETTINGS, "disc engage",
-                                   [] { aml_dv_engage_pending_disc_session_now(); });
+    return false;
+  OUTPUT::COutputWorker& w = OUTPUT::COutputWorker::Get();
+  // codec_dv #2 (12-12): main's CreateNewWindow (W up, mode sets on main: outputdrive_off,
+  // displaystate_off, no coordinator) posts the engage instead of waiting behind V's DECODER
+  // jobs. SETTINGS is FIFO, so it still follows anything main queued before; the job re-checks
+  // the pending flag under s_dv_disc_mutex, so a release or session end in between wins. On W
+  // and with W down it runs here, as Run did
+  if (!w.OnWorker() &&
+      w.PostIfRunning(OUTPUT::Lane::SETTINGS, "disc engage",
+                      [then = std::move(then)]
+                      {
+                        aml_dv_engage_pending_disc_session_now();
+                        if (then)
+                          then();
+                      }))
+  {
+    CLog::Log(LOGINFO, "aml_dv_engage_pending_disc_session: engage posted to W (not waited)");
+    return true;
+  }
+  aml_dv_engage_pending_disc_session_now();
+  return false;
 }
 
 bool aml_dv_disc_engage_pending() { return s_dv_disc_engage_pending.load(); }

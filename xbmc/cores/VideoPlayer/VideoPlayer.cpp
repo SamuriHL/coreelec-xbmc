@@ -7008,6 +7008,10 @@ uint8_t CVideoPlayer::WordMirror(LossState state)
       return static_cast<uint8_t>(WordState::PAUSED);
     case LossState::RETURNING:
       return static_cast<uint8_t>(WordState::RETURNING);
+    case LossState::RESET_OWED:
+      // player_core #4: the legacy owed reset; the word follows the conversion (CONVERTING
+      // until P's WordPaused), then P's reset
+      return static_cast<uint8_t>(WordState::CONVERTING);
   }
   return static_cast<uint8_t>(WordState::NONE);
 }
@@ -7026,6 +7030,8 @@ const char* CVideoPlayer::LossStateName(LossState state)
       return "PAUSED";
     case LossState::RETURNING:
       return "RETURNING";
+    case LossState::RESET_OWED:
+      return "RESET_OWED";
   }
   return "?";
 }
@@ -8421,13 +8427,60 @@ void CVideoPlayer::ConvertLostDisplayToPause()
   // these steps only; the callbacks and the PVR come after
   ConvertToPauseSpeeds();
   expected = LossState::CONVERTING;
-  if (!m_lossState.compare_exchange_strong(expected, LossState::PAUSED))
-    CLog::Log(LOGERROR, "VideoPlayer: the display came back during the pause conversion");
+  // player_core #4 (12-12): a reset that came during the speeds left itself owed (RESET_OWED)
+  // instead of spinning on the reset's thread; the conversion completes, then P runs the reset,
+  // as if it had come just after
+  const bool resetOwed = !m_lossState.compare_exchange_strong(expected, LossState::PAUSED) &&
+                         expected == LossState::RESET_OWED;
+  if (resetOwed)
+    CLog::Log(LOGINFO, "VideoPlayer: the display came back during the pause conversion: its reset "
+                       "runs after it");
+  else if (expected != LossState::CONVERTING)
+    CLog::Log(LOGERROR, "VideoPlayer: the pause conversion met {}",
+              LossStateName(expected));
   // an ordinary pause: disc time (BD-J and HDMV timers) runs through it
   m_discTime.SetDisplayLost(false);
   if (wordT)
     OUTPUT::COutputWorker::Get().WordPaused(wordT, ToWordHead(WordHeadNow(LossState::PAUSED)));
   ConvertToPauseCallbacks();
+  if (resetOwed)
+    RunOwedDisplayReset(wordT);
+}
+
+void CVideoPlayer::RunOwedDisplayReset(uint32_t wordT)
+{
+  // under the player guard, as the reset's own fan-out (and the real path's RESUME) runs
+  const auto body = [this, wordT]
+  {
+    LossState owed = LossState::RESET_OWED;
+    if (!m_lossState.compare_exchange_strong(owed, LossState::RETURNING))
+    {
+      // a new loss cancelled it (OnLostDisplay: back to CONVERTING): the conversion is done, so
+      // the freeze is a plain pause now, and the next reset returns from it
+      if (owed == LossState::CONVERTING &&
+          m_lossState.compare_exchange_strong(owed, LossState::PAUSED))
+        CLog::Log(LOGINFO, "VideoPlayer: owed display reset cancelled by a new loss: paused");
+      else
+        CLog::Log(LOGINFO, "VideoPlayer: owed display reset superseded ({})",
+                  LossStateName(owed));
+      return;
+    }
+    if (wordT)
+      OUTPUT::COutputWorker::Get().WordReturning(
+          wordT, OUTPUT::COutputWorker::WordState::PAUSED,
+          ToWordHead(WordHeadNow(LossState::RETURNING)));
+    CLog::Log(LOGINFO, "VideoPlayer: OnResetDisplay received (owed by the pause conversion)");
+    ClearPlayerFreeze(true);
+    m_lossState = LossState::NONE;
+    if (wordT)
+      OUTPUT::COutputWorker::Get().WordReturned(wordT,
+                                                ToWordHead(WordHeadNow(LossState::NONE)));
+  };
+  auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
+  if (winSystem)
+    winSystem->RunUnderPlayerGuard(body, false);
+  else
+    body();
 }
 
 // 5.E2-7 (C2): the conversion's two halves, moved out unchanged so the real path's two P steps
@@ -16454,6 +16507,15 @@ void CVideoPlayer::OnLostDisplay()
     // steps (no body: the freeze is still in force)
     if (m_txFreezeReal.load())
       TxRefreeze();
+    else
+    {
+      // player_core #4 (12-12): a loss after a reset P owes its conversion cancels that reset;
+      // the conversion then ends as a plain pause, and the next reset returns from it
+      LossState owed = LossState::RESET_OWED;
+      if (m_lossState.compare_exchange_strong(owed, LossState::CONVERTING))
+        CLog::Log(LOGINFO, "VideoPlayer: display lost again: the reset owed to the pause "
+                           "conversion is cancelled");
+    }
     return;
   }
   // 5.E2-11 D1.2: a loss inside an open start before START takes no FREEZE body; decided on the
@@ -16627,18 +16689,29 @@ void CVideoPlayer::OnResetDisplay()
     return;
   }
 
-  // a conversion to a pause on the player thread finishes first
-  LossState state = LossState::LOST;
-  if (!m_lossState.compare_exchange_strong(state, LossState::RETURNING))
+  // player_core #4 (12-12): a conversion to a pause on the player thread owns the state: the
+  // reset is left owed to it (P runs it when the conversion is done), never waited for here
+  // (this is main on the legacy path, W on the ordered one)
+  LossState state = m_lossState.load();
+  while (true)
   {
-    for (int i = 0; state == LossState::CONVERTING && i < 1000; i++)
-    {
-      CThread::Sleep(1ms);
-      state = m_lossState.load();
-    }
     if (state == LossState::CONVERTING)
-      CLog::Log(LOGERROR, "VideoPlayer: display back while the pause conversion still runs");
-    m_lossState = LossState::RETURNING;
+    {
+      if (m_lossState.compare_exchange_strong(state, LossState::RESET_OWED))
+      {
+        CLog::Log(LOGINFO, "VideoPlayer: display back during the pause conversion: reset owed "
+                           "to the player thread");
+        return;
+      }
+      continue;
+    }
+    if (state == LossState::RESET_OWED)
+    {
+      CLog::Log(LOGINFO, "VideoPlayer: display reset already owed to the player thread");
+      return;
+    }
+    if (m_lossState.compare_exchange_strong(state, LossState::RETURNING))
+      break;
   }
   // 5.E2-3: T read once; 0 after the stop (E2-3 review M2, L4). The row comes from HEAD's state
   // after the spin (review M1)

@@ -11,6 +11,7 @@
 #include "utils/StreamDetails.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -176,8 +177,11 @@ bool aml_dv_disc_session();
 // into DV once, at the film's display mode.
 void aml_dv_pre_engage_disc_session();
 // Called by CreateNewWindow once the display mode is set: applies a pending
-// engage when the window now shows a DV picture.
-void aml_dv_engage_pending_disc_session(bool dvPicture);
+// engage when the window now shows a DV picture. On W (or with no W) it runs at
+// once. Off W it is posted, never waited for (codec_dv #2, 12-12): true, and
+// then() runs on W right after the engage; false: nothing was posted and then()
+// is not called (the caller goes on as before).
+bool aml_dv_engage_pending_disc_session(bool dvPicture, std::function<void()> then = {});
 bool aml_dv_disc_engage_pending();
 // The same engage for a native DV file, which has no disc session: requested at
 // its decoder open, applied by its mode set, released by its decoder close. The

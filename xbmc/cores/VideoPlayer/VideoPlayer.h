@@ -1034,6 +1034,8 @@ protected:
     CONVERTING,
     PAUSED,
     RETURNING,
+    //! player_core #4 (12-12): a reset met CONVERTING; P runs it once its conversion is done
+    RESET_OWED,
   };
   std::atomic<LossState> m_lossState{LossState::NONE};
   //! video, a disc menu, or audio on HDMI: this player stops for a lost display
@@ -1046,6 +1048,8 @@ protected:
   void ConvertToPauseSpeeds();
   void ConvertToPauseCallbacks();
   void ClearPlayerFreeze(bool heldAsPause);
+  //! player_core #4: P, the reset OnResetDisplay left owed to the conversion, under the guard
+  void RunOwedDisplayReset(uint32_t wordT);
   void HandleOpenFile(const std::shared_ptr<CDVDMsg>& pMsg);
   //! 5.E2-7b (C1): HandleMessages' PLAYER_SETSPEED branch, moved out unchanged
   void HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg);
