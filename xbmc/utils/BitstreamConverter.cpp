@@ -1088,7 +1088,14 @@ bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
                 // Drop the enhancement layer only for the profile-7 -> 8.1
                 // conversion; in RPU-processing-only mode (L5/CMv4.0 on an
                 // annex-b stream) the in-band EL must survive for FEL/MEL.
-                if (nal_type != HEVC_NAL_UNSPEC63 || !m_convert_dovi)
+                if (nal_type == HEVC_NAL_UNSPEC63 && !m_convert_dovi)
+                {
+                  // an in-band EL unit already carries its own 7E 01 header; the copy writes
+                  // that header itself (for the dual-PID EL, a bare NAL), so pass the payload
+                  if (size > 2)
+                    BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf + 2, size - 2, nal_type);
+                }
+                else if (nal_type != HEVC_NAL_UNSPEC63)
                   BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf, size, nal_type);
               }
 
