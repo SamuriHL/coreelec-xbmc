@@ -2868,9 +2868,13 @@ void CWinSystemAmlogic::SetDvVisibility(bool device_dv, bool sink_dv)
   // row keeps its cause on screen; this build hides them, because on a non-DV sink
   // the VS10 engine - not the DV tunnel - is what carries DV content, and leaving
   // SDR->DV / HDR->DV offered there invites a setting that cannot do anything.
+  // "Disable Dolby Vision support" follows the SoC, not the display: on a non-DV display the
+  // VS10 engine still converts DV titles (tone-mapped to its target), and this switch is the
+  // only way to get the title's untouched HDR10 base layer there instead (a video processor
+  // advertising HDR10 only, 12-12 tester report)
   auto setting = settings->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_DV_DISABLE);
   if (setting)
-    setting->SetVisible(sink_dv);
+    setting->SetVisible(device_dv);
 
   setting = settings->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_SDR2DV);
   if (setting)
