@@ -370,5 +370,6 @@ protected:
   // SEI mid-stream (e.g. AMZN encodes omit it for end credits).
   Hdr10PlusMetadata m_lastHdr10PlusMeta{};
   bool m_lastHdr10PlusMetaValid{false};
+  Hdr10PlusRpuCache m_hdr10PlusRpuCache;
   bool m_keepHevcLayers{false};
 };

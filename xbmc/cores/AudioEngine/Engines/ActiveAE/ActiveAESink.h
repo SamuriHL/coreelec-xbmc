@@ -120,6 +120,12 @@ public:
   //! the engine gave up on a scheduled start: buffers still tagged with it (or
   //! an earlier one) play as they come instead of landing (epochs only grow)
   void AbandonStart(unsigned int epoch) { m_abandonedStart = epoch; }
+  //! the output that landed this start was closed and its queued audio with it: the next open
+  //! lands it again. Engine thread, with the sink unconfigured (no landing in flight).
+  void ForgetCommittedStart(unsigned int epoch)
+  {
+    m_committedStart.compare_exchange_strong(epoch, 0);
+  }
 
   void EnumerateSinkList(bool force, std::string driver);
   void EnumerateOutputDevices(AEDeviceList &devices, bool passthrough);

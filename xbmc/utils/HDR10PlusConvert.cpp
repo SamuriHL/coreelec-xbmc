@@ -238,31 +238,8 @@ static uint16_t clamp16(uint16_t d, uint16_t min, uint16_t max) {
   return t > max ? max : t;
 }
 
-struct Hdr10PlusPqValues {
-  uint16_t source_min_pq;
-  uint16_t source_max_pq;
-  uint16_t min_pq;
-  uint16_t max_pq;
-  uint16_t avg_pq;
-  uint16_t max_display_mastering_luminance;
-  uint16_t min_display_mastering_luminance;
-  uint16_t max_content_light_level;
-  uint16_t max_frame_average_light_level;
-
-  bool operator==(const Hdr10PlusPqValues& o) const {
-    return source_min_pq == o.source_min_pq && source_max_pq == o.source_max_pq &&
-           min_pq == o.min_pq && max_pq == o.max_pq && avg_pq == o.avg_pq &&
-           max_display_mastering_luminance == o.max_display_mastering_luminance &&
-           min_display_mastering_luminance == o.min_display_mastering_luminance &&
-           max_content_light_level == o.max_content_light_level &&
-           max_frame_average_light_level == o.max_frame_average_light_level;
-  }
-};
-
-static std::vector<uint8_t> last_rpu;
-static Hdr10PlusPqValues last_pq = {};
-
 std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
+  Hdr10PlusRpuCache& cache,
   const Hdr10PlusMetadata& meta,
   const PeakBrightnessSource& peak_source,
   const HDRStaticMetadataInfo& hdrStaticMetadataInfo,
@@ -335,10 +312,10 @@ std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
   pq.max_frame_average_light_level =
       hdrStaticMetadataInfo.max_fall <= L6_LUMINANCE_MAX_VALUE ? hdrStaticMetadataInfo.max_fall : 0;
 
-  if (pq == last_pq)
-    return last_rpu;
+  if (pq == cache.pq)
+    return cache.rpu;
 
-  last_pq = pq;
+  cache.pq = pq;
 
 #ifdef HAVE_LIBDOVI
   std::string json = fmt::format(
@@ -354,7 +331,7 @@ std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
     pq.min_pq, pq.max_pq, pq.avg_pq);
 
   // On failure keep the last good RPU: TV-led DV needs one on every frame, and
-  // last_pq now holds the failed values, so this warns once per scene.
+  // cache.pq now holds the failed values, so this warns once per scene.
   bool written = false;
   const DoviRpuOpaqueList* list = dovi_generate_from_json(json.c_str());
   if (list && list->len > 0 && list->list && list->list[0])
@@ -363,7 +340,7 @@ std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
     const DoviData* data = dovi_write_unspec62_nalu(rpu);
     if (data && data->len > 0)
     {
-      last_rpu.assign(data->data, data->data + data->len);
+      cache.rpu.assign(data->data, data->data + data->len);
       written = true;
     }
     if (data)
@@ -385,5 +362,5 @@ std::vector<uint8_t> create_rpu_nalu_for_hdr10plus(
     pq.max_display_mastering_luminance, pq.min_display_mastering_luminance,
     pq.max_content_light_level, pq.max_frame_average_light_level);
 
-  return last_rpu;
+  return cache.rpu;
 }

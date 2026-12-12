@@ -234,6 +234,9 @@ private:
   // VC_FLUSHED replay.
   bool m_pendingTimelineRestart = false;
   double m_restartDemuxDts = DVD_NOPTS_VALUE; // the last timeline restart's demuxer dts
+  // GetPicture returned VC_FLUSHED: the Reset() that follows is the decoder-flush replay of the
+  // packets just sent, still inside the restart's window, not a seek
+  bool m_flushReplayReset = false;
   uint32_t m_lastTimelineRestartSeq = 0;
   bool m_timelineRestartSeqSeeded = false;
   bool m_felIdrPaddingPushed = false;

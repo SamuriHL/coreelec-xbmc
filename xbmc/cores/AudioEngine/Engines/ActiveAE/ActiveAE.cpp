@@ -517,9 +517,26 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           }
           else
           {
-            // no drain re-arm: a stream is coming, or the stop's session-hold release arms it
             CLog::Log(LOGINFO, "CActiveAE - start gate clear, {} GUI sounds dropped",
                       m_startGateDroppedSounds);
+            // a FREESTREAM under the gate armed no drain: with no stream and nothing held, fall
+            // back as that stream end would have (a stream opening next cancels it in Configure)
+            if (m_streams.empty() && !(m_extSessionHold && m_heldFormatValid) &&
+                m_state != AE_TOP_UNCONFIGURED && !m_extDrain)
+            {
+              if (m_extKeepConfig > 0ms)
+                m_extDrainTimer.Set(m_extKeepConfig);
+              else
+              {
+                AEDelayStatus status;
+                m_stats.GetDelay(status);
+                m_extDrainTimer.Set(
+                    std::chrono::milliseconds(static_cast<int>(status.GetDelay() * 1000)) + 1s);
+              }
+              m_extDrain = true;
+              m_extTimeout = 0ms;
+              CLog::Log(LOGINFO, "CActiveAE - start gate clear with no stream: drain armed");
+            }
           }
           return;
         }
@@ -880,8 +897,9 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             return;
           }
           m_extLastDeviceChange.push(now);
-          RestartSyncForSinkReopen(true);
           UnconfigureSink();
+          // after the close: no landing can reach the old sink any more
+          RestartSyncForSinkReopen(true);
           m_controlPort.PurgeOut(CActiveAEControlProtocol::DEVICECHANGE);
           m_sink.EnumerateSinkList(true, "");
           LoadSettings();
@@ -3360,9 +3378,16 @@ void CActiveAE::RestartSyncForSinkReopen(bool keepScheduled)
   // The sink reopen and Configure() discard every stream's queued audio, so the running streams
   // have lost their sync exactly as a pause does: restart their start-sync, landing at the epoch
   // park like a resume (see PAUSESTREAM). Left SYNC_INSYNC, the first measurement mixes the old
-  // and the new sink's samples.
+  // and the new sink's samples. Called with the old sink closed.
   for (CActiveAEStream* stream : m_streams)
   {
+    // A start the old sink already landed went with its queued audio: the new sink lands it
+    // again (kept SCHEDULED, or re-scheduled from SYNC_START), never "committed" on nothing
+    if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_SCHEDULED)
+    {
+      m_sink.ForgetCommittedStart(stream->m_schedEpoch);
+      stream->m_schedLandNs = 0;
+    }
     if (stream->m_paused || stream->m_syncState == CAESyncInfo::AESyncState::SYNC_OFF ||
         (keepScheduled && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_SCHEDULED))
       continue;
@@ -4356,8 +4381,8 @@ void CActiveAE::HandleDeviceCountChange(const std::string& driver, bool defaultD
     return;
 
   // the reopen discards the queued audio as a DEVICECHANGE does
-  RestartSyncForSinkReopen(true);
   UnconfigureSink();
+  RestartSyncForSinkReopen(true);
   LoadSettings();
   ValidateOutputDevices(false);
   m_extErrorRetries = 0;

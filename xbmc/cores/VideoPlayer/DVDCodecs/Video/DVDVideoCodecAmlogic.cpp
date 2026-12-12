@@ -668,12 +668,6 @@ void CDVDVideoCodecAmlogic::Close(void)
 {
   CLog::Log(LOGDEBUG, "{}::{}", __MODULE_NAME__, __FUNCTION__);
 
-  while (!m_packages.empty())
-  {
-    KODI::MEMORY::AlignedFree(std::get<0>(m_packages.front()));
-    m_packages.pop_front();
-  }
-
   aml_player_info_close(m_playerInfoToken);
   m_playerInfoToken = 0;
   m_playerInfoCmv40 = -1;
@@ -690,14 +684,16 @@ void CDVDVideoCodecAmlogic::Close(void)
   // Stop any in-flight L5 active-area detection thread.
   aml_dv_detect_active_area_stop();
 
-  // Any BL/EL packets still awaiting a partner are ours to free - Reset() and
-  // Reopen() drained this list but Close() never did, so every stop with a
-  // non-empty queue leaked its buffers for the life of the process.
+  // Any BL/EL packets still awaiting a partner are ours to free, through
+  // PopPackageFront so m_packagesBytes ends at 0 (Open() calls Close() on a
+  // reused codec, and the 64 MB guard counts from it).
   while (!m_packages.empty())
   {
     PopPackageFront();
   }
   m_packagesOverflowLogged = false;
+  m_restartDemuxDts = DVD_NOPTS_VALUE;
+  m_flushReplayReset = false;
 
   m_videoBufferPool = nullptr;
 
@@ -1518,6 +1514,11 @@ void CDVDVideoCodecAmlogic::Reset(void)
   m_Codec->Reset();
 
   m_pendingTimelineRestart = false;
+  // a seek or a flush leaves the restart's clip behind; the VC_FLUSHED replay re-sends packets
+  // of the restart's window and keeps it
+  if (!m_flushReplayReset)
+    m_restartDemuxDts = DVD_NOPTS_VALUE;
+  m_flushReplayReset = false;
 
   while (!m_packages.empty())
   {
@@ -1600,6 +1601,8 @@ void CDVDVideoCodecAmlogic::Reopen(void)
     m_Codec->CloseDecoder();
   m_opened = false;
   m_pendingTimelineRestart = false;
+  // the replay that follows is still inside the restart's window: m_restartDemuxDts stays
+  m_flushReplayReset = false;
 
   while (!m_packages.empty())
   {
@@ -1692,6 +1695,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
   // (review finding A6). After the cap the failure is surfaced as VC_ERROR.
   if (retVal == VC_FLUSHED)
   {
+    m_flushReplayReset = true;
     const auto now = std::chrono::steady_clock::now();
     // "consecutive" means within ~3 timeout periods: a stale count parked
     // from before a seek/segment change must not make the first NEW timeout

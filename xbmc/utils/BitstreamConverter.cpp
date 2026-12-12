@@ -2068,7 +2068,7 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
   // metadata. The RPU is appended last so it trails the slice data in the AU.
   if (m_convert_Hdr10Plus && have_hdr10plus_meta)
   {
-    auto rpu = create_rpu_nalu_for_hdr10plus(hdr10plus_meta,
+    auto rpu = create_rpu_nalu_for_hdr10plus(m_hdr10PlusRpuCache, hdr10plus_meta,
                                              m_convert_Hdr10Plus_peak_brightness_source,
                                              m_hdrStaticMetadataInfo, CapHdr10PlusPeakAtSource());
     if (!rpu.empty())
@@ -2084,7 +2084,7 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
   // frame or the TV drops out of DV, so hold the last converted metadata.
   else if (m_convert_Hdr10Plus && m_lastHdr10PlusMetaValid && !au_has_rpu)
   {
-    auto rpu = create_rpu_nalu_for_hdr10plus(m_lastHdr10PlusMeta,
+    auto rpu = create_rpu_nalu_for_hdr10plus(m_hdr10PlusRpuCache, m_lastHdr10PlusMeta,
                                              m_convert_Hdr10Plus_peak_brightness_source,
                                              m_hdrStaticMetadataInfo, CapHdr10PlusPeakAtSource());
     if (!rpu.empty())

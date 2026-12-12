@@ -350,12 +350,13 @@ void CAudioFollower::Run()
     gridNs = tl[TL_VBLANK_NS];
     gridSeq = tl[TL_KERNEL_SEQ];
 
-    // Paused, the sink plays pause bursts in whole milliseconds: its count is
-    // no phase. Hold the trim, and on resume measure afresh from there.
+    // Not playing - paused, or no player publishing at all (a sink held open between files, the
+    // coordinator board stale) - the sink plays pause bursts in whole milliseconds: its count is
+    // no phase. Hold the trim, and when play resumes measure afresh from there.
     int64_t cs[CS_COUNT];
-    const bool nowPaused = CoordinatorBoard().Read(cs) && !cs[CS_PLAYING] &&
-                           std::llabs(tl[TL_KERNEL_SEQ] - cs[CS_SEQ]) < 30;
-    if (nowPaused)
+    const bool csFresh = CoordinatorBoard().Read(cs) && cs[CS_PLAYING] &&
+                         std::llabs(tl[TL_KERNEL_SEQ] - cs[CS_SEQ]) < 30;
+    if (!csFresh)
     {
       paused = true;
       continue;
@@ -369,8 +370,6 @@ void CAudioFollower::Run()
       appliedRecent.clear();
       appliedIntegral = 0;
     }
-    const bool csFresh = CoordinatorBoard().Read(cs) && cs[CS_PLAYING] &&
-                         std::llabs(tl[TL_KERNEL_SEQ] - cs[CS_SEQ]) < 30;
 
     const double periodNs = 1e9 * static_cast<double>(tl[TL_PERIOD_NUM]) / tl[TL_PERIOD_DEN];
     const int64_t htMono = ap[AP_HTSTAMP_NS] - (ap[AP_WALL_NS] - ap[AP_MONO_NS]);
@@ -448,7 +447,7 @@ void CAudioFollower::Run()
 
     // The PLL holds the sink to the vblanks, which is right only while the
     // content clock runs 1:1 with them (no speed adjust or display resampling).
-    const double clockPpm = csFresh ? static_cast<double>(cs[CS_SPEED_PPM]) : 0.0;
+    const double clockPpm = static_cast<double>(cs[CS_SPEED_PPM]);
     const bool offSpeed = std::fabs(clockPpm) > CLOCK_SPEED_PPM;
     if (offSpeed && (mode == Mode::WAIT || mode == Mode::FINE || mode == Mode::GRID))
     {
