@@ -458,6 +458,14 @@ void CDVDMessageQueue::WaitUntilEmpty(const std::function<bool()>& consumerHeld)
       { return consumerHeld && consumerHeld() ? EDrainHeld::HELD : EDrainHeld::NOT_HELD; });
 }
 
+void CDVDMessageQueue::SetDrain(bool drain)
+{
+  std::unique_lock lock(m_section);
+  m_drain = drain;
+  if (drain)
+    Wake();
+}
+
 bool CDVDMessageQueue::WaitUntilEmptyHeld(const std::function<EDrainHeld()>& consumerHeld)
 {
   {

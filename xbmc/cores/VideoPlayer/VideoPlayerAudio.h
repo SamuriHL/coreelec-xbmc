@@ -16,6 +16,7 @@
 #include "DVDStreamInfo.h"
 #include "IVideoPlayer.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
+#include "threads/Event.h"
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 #include "utils/BitstreamStats.h"
@@ -220,6 +221,9 @@ protected:
   bool m_padPending = false;
   std::atomic_bool m_closeDraining{false};
   std::function<EDrainHeld()> m_drainHeldHook; //!< set and called on P only
+  //! rp-review 12-12 player_core #6: a hooked draining close waits for its tail marker (P)
+  bool WaitDrainTail();
+  CEvent m_drainTail{true, true}; //!< A took the last AUDIO_DRAIN
   bool m_startOnPartial = false;
   DVDAudioFrame m_padFrame;
   std::shared_ptr<CDVDMsgGeneralSynchronize> m_pendingSync;

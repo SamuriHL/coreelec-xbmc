@@ -115,6 +115,9 @@ public:
   //! 5.E2-7 (R5): as WaitUntilEmpty, with a tri-state held predicate (P's drain hook)
   //! \return true when the hook answered ABORT
   bool WaitUntilEmptyHeld(const std::function<EDrainHeld()>& held);
+  //! rp-review 12-12 player_core #6: while set, the consumer takes data messages whatever priority
+  //! it asks for (a draining close that waits for its own tail marker)
+  void SetDrain(bool drain);
 
   // non messagequeue related functions
   // Full when EITHER dimension is exhausted. The data (MB) cap alone lets

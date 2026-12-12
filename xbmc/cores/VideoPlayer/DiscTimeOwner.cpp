@@ -136,7 +136,8 @@ void CDiscTimeOwner::CheckBounds()
   bool expired = false;
   if (m_displayLost && !m_lostExpired && now - m_lostSince > m_lostCap)
   {
-    CLog::Log(LOGERROR, "DiscTimeOwner: display lost for over {} ms, disc time runs",
+    CLog::Log(LOGERROR,
+              "RPTIMEOUT disctimelost: DiscTimeOwner: display lost for over {} ms, disc time runs",
               m_lostCap.count());
     m_lostExpired = true;
     expired = true;
@@ -145,7 +146,8 @@ void CDiscTimeOwner::CheckBounds()
   if (m_startHeld && !m_heldExpired && (!m_displayLost || m_lostExpired) &&
       now - m_heldSince > HELD_CAP)
   {
-    CLog::Log(LOGERROR, "DiscTimeOwner: start held for over {} s, disc time runs",
+    CLog::Log(LOGERROR,
+              "RPTIMEOUT disctimeheld: DiscTimeOwner: start held for over {} s, disc time runs",
               std::chrono::duration_cast<std::chrono::seconds>(HELD_CAP).count());
     m_heldExpired = true;
     expired = true;
@@ -154,7 +156,8 @@ void CDiscTimeOwner::CheckBounds()
   if (m_txHeld && !m_txExpired && (!m_displayLost || m_lostExpired) &&
       now - m_txSince > HELD_CAP)
   {
-    CLog::Log(LOGERROR, "TXHOLD disc time bound: held for over {} s, disc time runs",
+    CLog::Log(LOGERROR, "RPTIMEOUT disctimetx: TXHOLD disc time bound: held for over {} s, "
+                        "disc time runs",
               std::chrono::duration_cast<std::chrono::seconds>(HELD_CAP).count());
     m_txExpired = true;
     expired = true;

@@ -71,6 +71,9 @@ public:
     VIDEO_SET_ASPECT,               // set aspectratio of video
     VIDEO_DRAIN,                    // wait for decoder to output last frame
 
+    // audio related messages
+    AUDIO_DRAIN,                    // the end of a draining close's segment (its tail marker)
+
     // subtitle related messages
     SUBTITLE_CLUTCHANGE,
     SUBTITLE_ADDFILE

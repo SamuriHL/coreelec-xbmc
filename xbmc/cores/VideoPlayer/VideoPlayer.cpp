@@ -2399,7 +2399,11 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
         // bounded like any held start (BdjStartInstant's own 15 s limit)
         if (ev.awaitSegment && m_bdjStartWaitSince &&
             std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
+        {
+          CLog::Log(LOGERROR, "RPTIMEOUT bdjsegment: BD-J start (seq {}) waited 15 s for its "
+                              "segment", ev.bdjReleaseSeq);
           ev.awaitSegment = false;
+        }
         else if (ev.awaitSegment && !m_bdjStartWaitSince)
           m_bdjStartWaitSince = std::chrono::steady_clock::now();
         break;
@@ -2428,6 +2432,9 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
           std::chrono::steady_clock::now() - ev.markPendingSince > std::chrono::seconds(15);
       if (m_bdjAllDelivered || readerAtEnd || timedOut)
       {
+        if (timedOut && !m_bdjAllDelivered && !readerAtEnd)
+          CLog::Log(LOGERROR, "RPTIMEOUT bdjmark: BD-J mark (seq {}) waited 15 s for its clip's "
+                              "packets", ev.bdjReleaseSeq);
         CLog::Log(LOGDEBUG, "CVideoPlayer: BD-J mark (seq {}) released without its clip's packets",
                   ev.bdjReleaseSeq);
         ev.markPending = false;
@@ -2487,6 +2494,9 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
       // legitimate deferred events into "stale" early-applies (review).
       if (due - clock < DVD_SEC_TO_TIME(m_messageQueueTimeSize + 4.0))
         break;
+      CLog::Log(LOGERROR, "RPTIMEOUT stampahead: disc event due {:.3f} is {:.1f} s ahead of clock "
+                          "{:.3f}, applied now", due / DVD_TIME_BASE, (due - clock) / DVD_TIME_BASE,
+                clock / DVD_TIME_BASE);
     }
     if (ev.bdjReleaseSeq != 0)
     {
@@ -2601,8 +2611,8 @@ CVideoPlayer::DiscClockHold CVideoPlayer::UpdateDiscClockHold(bool readerAtEnd)
   if (m_discClockWaitSince && std::chrono::steady_clock::now() - *m_discClockWaitSince > 15s)
   {
     if (!m_discClockGateExpired)
-      CLog::Log(LOGWARNING, "CVideoPlayer: disc timeline waited 15 s for its streams' clock, "
-                            "released");
+      CLog::Log(LOGERROR, "RPTIMEOUT discclock: disc timeline waited 15 s for its streams' "
+                          "clock, released");
     m_discClockGateExpired = true;
   }
   return m_discClockGateExpired ? DiscClockHold::NONE : hold;
@@ -2625,7 +2635,7 @@ bool CVideoPlayer::BdjStartInstant(double stampPts, double clock, int64_t& start
     m_bdjStartWaitSince = std::chrono::steady_clock::now();
   else if (std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
   {
-    CLog::Log(LOGWARNING, "CVideoPlayer: BD-J start not presented in 15 s, released");
+    CLog::Log(LOGERROR, "RPTIMEOUT bdjstart: BD-J start not presented in 15 s, released");
     startNs = 0;
     return true;
   }
@@ -2821,8 +2831,12 @@ bool CVideoPlayer::WaitStartAtBoundary()
   }
   else if (now - m_boundaryStartWaitSince >= 3s)
   {
-    CLog::Log(LOGWARNING, "VideoPlayer: streams still not started 3s after a stream boundary, "
-                          "releasing it");
+    // rp-review 12-12 bluray #15 step 1: every BD/start wall-clock bound that fires is a defect
+    // (an event that never came), logged as RPTIMEOUT <name> for the gates to count
+    CLog::Log(LOGERROR, "RPTIMEOUT boundary: streams still not started 3s after a stream boundary, "
+                        "releasing it (video {} audio {})",
+              static_cast<int>(m_CurrentVideo.syncState),
+              static_cast<int>(m_CurrentAudio.syncState));
     return false;
   }
   return true;
@@ -3198,7 +3212,7 @@ void CVideoPlayer::CheckMenuPageWait()
     m_menuPageWaitSince = now;
   else if (now - m_menuPageWaitSince > 3s)
   {
-    CLog::Log(LOGDEBUG, "CVideoPlayer: menu page shown without its picture (3s)");
+    CLog::Log(LOGERROR, "RPTIMEOUT menupage: menu page shown without its picture (3s)");
     m_overlayContainer.ReleasePendingMenu();
     m_menuPageWaiting = false;
   }
@@ -3286,7 +3300,10 @@ void CVideoPlayer::CheckHeldStart()
            m_renderManager.GetResolutionDecisions() != *m_startHeldDecisions)
     ReleaseHeldStart("output mode decided");
   else if (held > 12s)
+  {
+    CLog::Log(LOGERROR, "RPTIMEOUT heldstart: no mode decision in 12s");
     ReleaseHeldStart("no mode decision in 12s");
+  }
 }
 
 void CVideoPlayer::ArmStartGate(const char* where)
@@ -10638,9 +10655,9 @@ bool CVideoPlayer::RecueGateDrops(const DemuxPacket* packet)
     // kept audio) stream still gated means the re-read never caught up
     const bool denseGated = std::any_of(m_recueGate.begin(), m_recueGate.end(),
                                         [](const auto& entry) { return entry.second.unique; });
-    CLog::Log(denseGated ? LOGWARNING : LOGINFO,
-              "VideoPlayer: re-cue gate closed after 10 s with {} streams gated{}, {} "
-              "packets dropped",
+    CLog::Log(denseGated ? LOGERROR : LOGINFO,
+              "{}re-cue gate closed after 10 s with {} streams gated{}, {} packets dropped",
+              denseGated ? "RPTIMEOUT recue: " : "VideoPlayer: ",
               m_recueGate.size(), denseGated ? " (video or audio among them)" : "",
               m_recueDropped);
     m_recueGate.clear();
@@ -11318,6 +11335,13 @@ void CVideoPlayer::SynchronizeDemuxer()
   if(IsCurrentThread())
     return;
   if(!m_messenger.IsInited())
+    return;
+  // rp-review 12-12 player_core #8 (I1): main never waits on P. Nothing on main reads P's
+  // result after the wait: the seek's callbacks carry the target, GetTime reads DataCacheCore,
+  // which P publishes in its own loop, and a stream switch's info refreshes on PLAYER_AVCHANGE.
+  // Main's messages stay ordered in P's queue (a newer seek supersedes an older one there).
+  // Other callers (JSON-RPC, add-ons: PM4K's seek-settled check) keep upstream's wait
+  if (aml_presentation_validated() && CServiceBroker::GetAppMessenger()->IsProcessThread())
     return;
 
   auto message = std::make_shared<CDVDMsgGeneralSynchronize>(500ms, SYNCSOURCE_PLAYER);
@@ -14440,9 +14464,19 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
         m_bAbortRequest)
       bWaitForBuffers = false;
     // 5.E2-7 (R5, D6): a draining close on a real loss path session gets P's held predicate
-    const bool txHook = bWaitForBuffers && m_txDrainSite && aml_transaction_loss_base() &&
-                        !aml_transaction_skip("drainhook") &&
-                        (current.type == StreamType::AUDIO || current.type == StreamType::VIDEO);
+    bool txHook = bWaitForBuffers && m_txDrainSite && aml_transaction_loss_base() &&
+                  !aml_transaction_skip("drainhook") &&
+                  (current.type == StreamType::AUDIO || current.type == StreamType::VIDEO);
+    // rp-review 12-12 player_core #6: a hooked drain ends only on its tail's events. With the
+    // players paused by P (a user pause or a held start a player has not taken yet) nothing
+    // presents the tail, and P cannot take the resume while it waits: the close flushes, as the
+    // player's own test (its speed 0) does once it has taken the pause
+    if (txHook && m_streamPlayerSpeed == DVD_PLAYSPEED_PAUSE)
+    {
+      CLog::Log(LOGINFO, "Closing stream player {}: the players are paused, no drain",
+                current.player);
+      bWaitForBuffers = txHook = false;
+    }
     if (txHook)
       TxSetDrainHook(current.type, m_txDrainSite);
     player->CloseStream(bWaitForBuffers);
@@ -17016,6 +17050,10 @@ void CVideoPlayer::TxSetDrainHook(StreamType type, const char* site)
     // ends the held wait at once (no RESUME); the exit's clear follows the closes
     hook = [this]
     {
+      // rp-review 12-12 player_core #6 (twin of P5-98): a stop during the end's play-out, with
+      // main in CloseFile; the drain has no timer to end it
+      if (m_bAbortRequest)
+        return EDrainHeld::ABORT;
       if (m_displayLost && m_txFreezeReal.load())
       {
         if (!m_txExitHookLogged)

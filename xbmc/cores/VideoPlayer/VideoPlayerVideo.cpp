@@ -319,14 +319,49 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint,
 void CVideoPlayerVideo::CloseStream(bool bWaitForBuffers)
 {
   // wait until buffers are empty
-  if (bWaitForBuffers && m_speed > 0)
+  if (bWaitForBuffers && m_speed > 0 && m_drainHeldHook)
+  {
+    // rp-review 12-12 player_core #6: a hooked drain (a real loss path session) ends on events,
+    // not timers. The VIDEO_DRAIN BeginDrain queues behind the segment's last packet is the end
+    // marker: m_drained is set once V has taken every message before it and the decoder has
+    // handed out its last picture (V holds the drain itself while the clock is paused). The wait
+    // also ends at a stop (AbortDrain, the queue's abort, the hook's ABORT), a next file (ABORT),
+    // OnExit's real freeze (END) and V's exit. The hook runs RESUME, so it is polled. The drain
+    // flag makes V take the tail whatever it asks for, as WaitUntilEmpty's did.
+    BeginDrain();
+    m_messageQueue.SetDrain(true);
+    const auto since = std::chrono::steady_clock::now();
+    const double queued = m_messageQueue.GetTimeSize();
+    const char* why = nullptr;
+    while (!m_drained.Wait(20ms))
+    {
+      if (m_drainAbort || m_messageQueue.ReceivedAbortRequest())
+        why = "stop";
+      else if (!IsRunning())
+        why = "the video thread ended";
+      else if (const EDrainHeld hooked = m_drainHeldHook(); hooked == EDrainHeld::END)
+        why = "hook END";
+      else if (hooked == EDrainHeld::ABORT)
+        why = "hook ABORT";
+      if (why)
+        break;
+    }
+    m_messageQueue.SetDrain(false);
+    if (!why)
+      why = m_drainAbort ? "stop" : "drained";
+    CLog::Log(LOGINFO,
+              "CVideoPlayerVideo::CloseStream - drain ended ({}) after {} ms, {:.2f}s queued",
+              why,
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - since)
+                  .count(),
+              queued);
+  }
+  else if (bWaitForBuffers && m_speed > 0)
   {
     BeginDrain();
     // a display mode change pauses the clock mid-drain; that is not a stall
-    if (m_drainHeldHook)
-      m_messageQueue.WaitUntilEmptyHeld(m_drainHeldHook);
-    else
-      m_messageQueue.WaitUntilEmpty([this] { return m_pClock->IsPaused(); });
+    m_messageQueue.WaitUntilEmpty([this] { return m_pClock->IsPaused(); });
 
     // The queue empties when the drain message is taken, while the segment's
     // last pictures are still inside the decoder: wait for the drain itself.
@@ -336,12 +371,7 @@ void CVideoPlayerVideo::CloseStream(bool bWaitForBuffers)
     {
       if (m_drainAbort || m_messageQueue.ReceivedAbortRequest() || !IsRunning())
         break;
-      // 5.E2-7 (R5): P's hook (a RESUME poll, or OnExit's end of a held wait)
-      const EDrainHeld hooked = m_drainHeldHook ? m_drainHeldHook() : EDrainHeld::NOT_HELD;
-      if (hooked == EDrainHeld::END || hooked == EDrainHeld::ABORT)
-        break;
-      if (m_drainHeldHook ? hooked == EDrainHeld::HELD && !heldBudget.IsTimePast()
-                          : m_pClock->IsPaused() && !heldBudget.IsTimePast())
+      if (m_pClock->IsPaused() && !heldBudget.IsTimePast())
         timer.Set(3000ms);
       else if (timer.IsTimePast())
       {

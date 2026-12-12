@@ -228,7 +228,7 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
     // a stop inside the wait: the tail is flushed, not played out
     if (m_drainHeldHook)
     {
-      if (m_messageQueue.WaitUntilEmptyHeld(m_drainHeldHook))
+      if (WaitDrainTail())
         bWait = m_closeDraining = false;
     }
     else
@@ -586,6 +586,12 @@ void CVideoPlayerAudio::Process()
     {
       CLog::Log(LOGDEBUG, "CVideoPlayerAudio - CDVDMsg::GENERAL_EOF");
     }
+    else if (pMsg->IsType(CDVDMsg::AUDIO_DRAIN))
+    {
+      // rp-review 12-12 player_core #6: a draining close's tail marker; every message before it
+      // is taken (a frame the sink has not taken whole finishes in WorkerFinishPending)
+      m_drainTail.Set();
+    }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SETSPEED))
     {
       double speed = std::static_pointer_cast<CDVDMsgInt>(pMsg)->m_value;
@@ -795,6 +801,51 @@ void CVideoPlayerAudio::Process()
     close(m_wakeFd);
     m_wakeFd = -1;
   }
+}
+
+bool CVideoPlayerAudio::WaitDrainTail()
+{
+  // rp-review 12-12 player_core #6: a hooked drain (a real loss path session) ends on events, not
+  // timers. The AUDIO_DRAIN queued behind the segment's last packet is the end marker; the sink's
+  // own drain (the engine's STREAMDRAINED) follows in CloseStream. A paused clock (a display hold)
+  // holds A, and so this wait, until RESUME (run by P's hook), a stop or a next file (the hook's
+  // ABORT). The wait also ends when the queue is aborted, A's thread ends, or the engine suspends
+  // (its sink takes nothing more). The drain flag makes A take the tail whatever it asks for, as
+  // WaitUntilEmpty's did. \return true when the hook answered ABORT
+  m_drainTail.Reset();
+  m_messageQueue.SetDrain(true);
+  m_messageQueue.Put(std::make_shared<CDVDMsg>(CDVDMsg::AUDIO_DRAIN), 0);
+  const auto since = std::chrono::steady_clock::now();
+  const double queued = m_messageQueue.GetTimeSize();
+  const char* why = nullptr;
+  bool aborted = false;
+  while (!m_drainTail.Wait(20ms))
+  {
+    if (m_messageQueue.ReceivedAbortRequest())
+      why = "stop";
+    else if (!IsRunning())
+      why = "the audio thread ended";
+    else if (IAE* ae = CServiceBroker::GetActiveAE(); ae && ae->IsSuspended())
+      why = "the engine suspended";
+    else if (const EDrainHeld hooked = m_drainHeldHook(); hooked == EDrainHeld::END)
+      why = "hook END";
+    else if (hooked == EDrainHeld::ABORT)
+    {
+      why = "hook ABORT";
+      aborted = true;
+    }
+    if (why)
+      break;
+  }
+  m_messageQueue.SetDrain(false);
+  CLog::Log(LOGINFO,
+            "CVideoPlayerAudio::CloseStream - drain ended ({}) after {} ms, {:.2f}s queued",
+            why ? why : "tail reached",
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                                  since)
+                .count(),
+            queued);
+  return aborted;
 }
 
 MsgQueueReturnCode CVideoPlayerAudio::WorkerGet(std::shared_ptr<CDVDMsg>& pMsg,
