@@ -1190,7 +1190,8 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
 
   // real_player: a start is held until the output mode is final (disc session
   // design 3); the debug flag turns it off for A/B runs
-  m_heldStartEnabled = options.fullscreen;
+  // validated SoCs only: elsewhere a start is not held, as in stock (unvalidated audit step 2)
+  m_heldStartEnabled = options.fullscreen && aml_presentation_validated();
   const bool heldStartOff = XFILE::CFile::Exists("special://profile/heldstart_off");
   if (heldStartOff)
   {
@@ -1227,6 +1228,8 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   // turns it off for A/B runs
   if (XFILE::CFile::Exists("special://profile/audiohold_off"))
     CLog::Log(LOGWARNING, "VideoPlayer: DEBUG audio session hold disabled");
+  else if (!aml_presentation_validated())
+    CLog::Log(LOGINFO, "VideoPlayer: audio session hold off (not a validated SoC)");
   else if (IAE* ae = CServiceBroker::GetActiveAE())
   {
     ae->SetSessionHold(true);

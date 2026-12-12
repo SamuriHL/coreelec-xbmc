@@ -562,7 +562,9 @@ bool CWinSystemAmlogicGLESContext::InitWindowSystem()
     }
   }
 
-  WIRECLASS::CWireClassProbe::Get().Start();
+  // a log-only thread: validated SoCs only (unvalidated audit step 2)
+  if (aml_presentation_validated())
+    WIRECLASS::CWireClassProbe::Get().Start();
   return true;
 }
 

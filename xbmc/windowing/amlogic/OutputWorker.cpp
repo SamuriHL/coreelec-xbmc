@@ -1466,7 +1466,7 @@ void COutputWorker::Start()
     return;
   if (SwitchedOff())
   {
-    CLog::Log(LOGINFO, "OUTPUT: worker off (outputworker_off), jobs run on their callers");
+    CLog::Log(LOGINFO, "OUTPUT: worker off (outputworker_off or not a validated SoC), jobs run on their callers");
     return;
   }
   m_stop = false;
@@ -1532,7 +1532,10 @@ void COutputWorker::Stop()
 
 bool COutputWorker::SwitchedOff()
 {
-  static const bool off = XFILE::CFile::Exists("special://profile/outputworker_off");
+  // no W on an unvalidated SoC: its jobs run on their callers, as in stock (unvalidated audit
+  // step 2; outputworker_off is the same exit on a validated box)
+  static const bool off = XFILE::CFile::Exists("special://profile/outputworker_off") ||
+                          !aml_presentation_validated();
   return off;
 }
 

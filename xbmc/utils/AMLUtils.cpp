@@ -3403,7 +3403,8 @@ void aml_transaction_latch()
         s_transactionHooks = ReadTransactionHooks();
         s_transactionReason = reason;
         s_transactionOn = on;
-        s_transactionShadowOn = !off && !shadowOff;
+        // the shadow's bookkeeping is validated-only too (unvalidated audit step 2)
+        s_transactionShadowOn = !off && !shadowOff && aml_presentation_validated();
         // 5.E2-7 (D1): the real loss path also needs keepsink, the coordinator and the tick
         // owner, read from the same inputs their owners read (ActiveAE INIT, GLES CreateNewWindow)
         const bool validated = aml_presentation_validated();
