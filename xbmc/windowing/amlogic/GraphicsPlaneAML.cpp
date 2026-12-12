@@ -1720,6 +1720,8 @@ bool CGraphicsPlaneAML::RouteStep()
         comp.hidden = hidden;
         comp.redraw = true;
       }
+      // the composition held for a buffer draws with the state it will be shown in
+      m_routePending.hidden = hidden;
       m_routeLast.hidden = hidden;
     }
   }
