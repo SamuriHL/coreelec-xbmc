@@ -54,7 +54,8 @@ public:
   //! how one image's texels are encoded in a regime: pass 1's and the CPU reference's one rule
   struct SEncode
   {
-    bool toSrgb = false; //!< ConvertPQPaletteToSRGB (a PQ-authored image in Srgb or Scalar)
+    bool toSrgb = false; //!< ConvertPQPaletteToSRGB (a PQ-authored image in Srgb or Scalar, the
+                         //!< regimes whose plane is sRGB; never in Composite or ScalarPq)
     bool limited = false; //!< (v*219 + a*16)/255 on the premultiplied value
     bool scalar = false; //!< min(a, lround(v*peak)), after the range, as the GUI shaders
     float peak = 1.0f;
@@ -102,9 +103,10 @@ public:
   //! the regime of the next draws: an epoch change empties the texture cache, a peak change
   //! rebuilds the composite's LUTs (M6). true when either happened (a cold composition)
   bool SetRegime(const SRegime& regime);
-  //! the encode rule (item 6): Srgb and Scalar convert PQ-authored images; Scalar trims, with raw
-  //! PQ exempted as COverlayTextureGLES::Render does (never reached: Scalar converts PQ);
-  //! Composite takes PQ-authored images raw and composites the sRGB-authored ones
+  //! the encode rule (item 6): Srgb and Scalar (sRGB planes) convert PQ-authored images; Scalar
+  //! and ScalarPq trim, with raw PQ exempted as COverlayTextureGLES::Render does (ScalarPq: PQ
+  //! images raw on the PQ plane); Composite takes PQ-authored images raw and composites the
+  //! sRGB-authored ones
   static SEncode EncodeFor(const CDVDOverlayImage& o, const SRegime& regime);
   //! the glyphs' steps in a regime: limited and scalar as the fonts shader, composited in Composite
   static SEncode GlyphEncodeFor(const SRegime& regime);

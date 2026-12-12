@@ -281,6 +281,8 @@ const char* CRendererAML::GuiEncodingName() const
       return "scalar";
     case GuiEncoding::Composite:
       return "composite";
+    case GuiEncoding::ScalarPq:
+      return "scalarpq";
   }
   return "unknown";
 }
@@ -345,10 +347,18 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   if (!core_is_pq)
     winSystem->SetGuiCompositing(0);
 
-  // Only a native composite hands the VPP a PQ plane; with the DV core engaged
-  // the VPP OSD stage is not programmed at all, and a failed composite falls
-  // back to the scalar trim, which needs the VPP's own encode.
-  const bool osd_pq_passthrough(composite && native_output);
+  // A failed composite keeps the plane PQ (ScalarPq, validated SoCs): the DV
+  // core reads it as FORMAT_HDR8 either way, and on native output the VPP
+  // still passes it through. The GUI takes the per-primitive scalar trim
+  // (the validated FORMAT_HDR8 pairing below), and PQ-authored disc graphics
+  // are drawn raw (ShouldConvertPQPaletteToSRGB, G's EncodeFor) instead of
+  // PQ -> sRGB and the VPP's SDR -> PQ again. Elsewhere a failed composite
+  // falls back to the VPP's own encode, as before.
+  const bool scalar_pq(core_is_pq && !composite && aml_presentation_validated());
+
+  // Only a native PQ plane goes to the VPP as a pass-through; with the DV core
+  // engaged the VPP OSD stage is not programmed at all.
+  const bool osd_pq_passthrough((composite || scalar_pq) && native_output);
   // GT-6: on a route session C writes both knobs, one tick before the first OSD buffer drawn
   // for them
   const DISPLAYSTATE::SKnobs knobs{osd_pq_passthrough, gui_is_pq};
@@ -363,7 +373,8 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   const bool per_primitive_pq(gui_is_pq && !composite);
   if (core_is_pq && !composite)
     CLog::Log(LOGWARNING, "CRendererAML::Configure - GUI composite unavailable, "
-                          "falling back to the m_sdrPeak scalar encode");
+                          "falling back to the m_sdrPeak scalar encode ({})",
+              scalar_pq ? "PQ plane kept, PQ graphics raw" : "the VPP encodes the plane");
   winSystem->GetGfxContext().SetTransferPQ(per_primitive_pq);
 
   // Report the GUI transform and the graphic_fmt actually written below, so an
@@ -371,8 +382,9 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   CLog::Log(LOGDEBUG, "CRendererAML::Configure - resolved DV output mode {}, GUI transform {} ({})",
     dv_output_mode,
     !gui_is_pq ? "none, plain sRGB"
-      : osd_pq_passthrough ? "sRGB->BT.2020 PQ, FBO composite, VPP OSD passthrough"
+      : composite && osd_pq_passthrough ? "sRGB->BT.2020 PQ, FBO composite, VPP OSD passthrough"
       : composite ? "sRGB->BT.2020 PQ, FBO composite"
+      : scalar_pq ? "m_sdrPeak scalar on the PQ plane, composite unavailable"
       : core_is_pq ? "m_sdrPeak scalar, composite unavailable"
                    : "m_sdrPeak scalar only, the VPP encodes the OSD plane",
     gui_is_pq ? "graphic_fmt=9 FORMAT_HDR8" : "graphic_fmt=2 FORMAT_SDR");
@@ -408,6 +420,7 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
 
   // GT-4 (M3): what G draws in, the encoding these knobs were just written for
   DISPLAYSTATE::PublishMainApplied(composite      ? GuiEncoding::Composite
+                                   : scalar_pq    ? GuiEncoding::ScalarPq
                                    : gui_is_pq    ? GuiEncoding::Scalar
                                                   : GuiEncoding::Srgb,
                                    winSystem->UseLimitedColor(), knobs);

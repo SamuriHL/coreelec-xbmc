@@ -341,6 +341,11 @@ public:
   // alpha blend (see CGUIFontTTFGLES::FirstBegin).
   virtual bool IsHdrComposite() const { return false; }
 
+  // True when the GUI plane is read as PQ downstream although no composite
+  // runs (the composite is unavailable): the GUI shaders trim per primitive,
+  // and PQ-authored overlays are drawn raw rather than converted to sRGB.
+  virtual bool GuiPlaneIsPQ() const { return false; }
+
   /*!
    * \brief Gets debug info from video renderer for use in "Debug Info OSD" (Alt + O)
    *

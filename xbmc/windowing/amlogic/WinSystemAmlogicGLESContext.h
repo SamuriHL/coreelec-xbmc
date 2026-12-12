@@ -90,6 +90,8 @@ public:
     return m_guiCompositing && !m_hdrFboUnavailable;
   }
   bool IsHdrComposite() const override { return m_guiCompositing; }
+  //! main's applied encoding is ScalarPq (CRendererAML::ApplyGuiEncoding)
+  bool GuiPlaneIsPQ() const override;
   bool HdrGraphicsOnPlane() const override;
   const char* GraphicsTickRefusal() const override;
   uint64_t HdrGraphicsSelfClears() const override { return m_hdrGraphicsSelfClears; }

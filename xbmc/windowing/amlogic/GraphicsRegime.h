@@ -43,9 +43,16 @@ enum DvWriter : unsigned int;
 enum class GuiEncoding : uint8_t
 {
   Srgb, // plain sRGB: nothing downstream encodes the OSD plane
-  Scalar, // m_sdrPeak trim only; the VPP encodes the OSD plane itself
+  Scalar, // m_sdrPeak trim only; the VPP encodes the OSD plane itself (native HLG output, or
+          // native PQ on a kernel without osd_pq_passthrough): the plane is sRGB, so a
+          // PQ-authored image is converted to sRGB once, there is no PQ destination to keep it in
   Composite, // Kodi owns the full sRGB->BT.2020 PQ transform (DV core reads the
              // plane, or the VPP passes it through on native PQ output)
+  // never a class (ResolveGuiEncoding never returns it): Composite's plane (read as BT.2020 PQ
+  // by the DV core, or passed through by the VPP under osd_pq_passthrough) with the composite
+  // unavailable. The sRGB GUI takes the m_sdrPeak trim per primitive; PQ-authored images are
+  // drawn raw, so disc graphics are never taken PQ -> SDR -> PQ. Validated SoCs only.
+  ScalarPq,
 };
 const char* GuiEncodingName(GuiEncoding encoding);
 
@@ -105,7 +112,7 @@ void RegimeStop();
 struct MainApplied
 {
   uint64_t epoch = 0; //!< 0: main has applied nothing yet
-  GuiEncoding encoding = GuiEncoding::Srgb; //!< in effect: Scalar when the composite failed
+  GuiEncoding encoding = GuiEncoding::Srgb; //!< in effect: ScalarPq when the composite failed
   bool limited = false;
   uint8_t tag = 0; //!< GT-6: KnobTag of what main draws in now (0 before its first apply)
 };

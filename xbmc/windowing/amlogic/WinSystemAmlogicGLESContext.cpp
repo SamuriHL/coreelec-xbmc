@@ -908,6 +908,17 @@ bool CWinSystemAmlogicGLESContext::DestroyRenderSystem()
 
 bool CWinSystemAmlogicGLESContext::BuildCompositeShader()
 {
+  // diag, for the TV look of the composite-unavailable fallback (ScalarPq):
+  // special://profile/gcomposite_fail fails the build as a compile failure would
+  // (one stat per build or composite Configure, never per frame)
+  if (XFILE::CFile::Exists("special://profile/gcomposite_fail"))
+  {
+    CLog::Log(LOGWARNING, "CWinSystemAmlogicGLESContext: GUI composite refused (gcomposite_fail)");
+    m_compositeShader.reset();
+    m_guiCompositeTransfer = 0;
+    return false;
+  }
+
   // the range is compiled in: a kept program built for the other range is rebuilt
   const bool limited = UseLimitedColor();
   if (m_compositeShader && m_compositeShaderLimited == limited)
@@ -3960,6 +3971,13 @@ void CWinSystemAmlogicGLESContext::DetachGuiSurface()
 // swap chain, paced on vblank so each NONBLOCK atomic commit settles before the
 // next buffer is reused. Caller guarantees the rendering thread + current
 // context.
+bool CWinSystemAmlogicGLESContext::GuiPlaneIsPQ() const
+{
+  // published by main's own ApplyGuiEncoding and EndRenderSession: the overlay renderer reads it
+  // on main, in step with the knobs and the GUI shaders' transfer
+  return DISPLAYSTATE::GetMainApplied().encoding == DISPLAYSTATE::GuiEncoding::ScalarPq;
+}
+
 bool CWinSystemAmlogicGLESContext::HdrGraphicsOnPlane() const
 {
   return m_guiCompositing && m_graphicsPlane && m_graphicsPlane->CanShow();
@@ -4052,6 +4070,18 @@ bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
 
     if (!m_compositeShader->CreateLUTs(colorTransfer))
     {
+      // CreateLUTs commits only on success: LUTs this program built for the same transfer
+      // are still live, so keep compositing with them at the old reference white (as
+      // BeginGuiComposite does for a live peak change, and G's raster since 3159b6ef78),
+      // never drop to the scalar fallback for a peak change
+      if (colorTransfer == m_guiCompositeTransfer)
+      {
+        CLog::Log(LOGWARNING, "CWinSystemAmlogicGLESContext: GUI peak luminance change "
+                              "rejected, keeping the previous reference white");
+        m_compositeShader->SetSdrPeak(m_guiCompositePeak);
+        m_guiCompositePeak = peak;
+        return true;
+      }
       CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext: failed to create LUTs");
       m_compositeShader.reset();
       m_guiCompositing = false;

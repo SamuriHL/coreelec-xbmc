@@ -302,6 +302,8 @@ const char* GuiEncodingName(GuiEncoding encoding)
       return "scalar";
     case GuiEncoding::Composite:
       return "composite";
+    case GuiEncoding::ScalarPq:
+      return "scalarpq";
   }
   return "unknown";
 }
@@ -590,14 +592,16 @@ GuiEncoding TagEncoding(uint8_t tag)
 
 uint8_t RegimeTag(const GraphicsRegime& regime)
 {
-  // CRendererAML::ApplyGuiEncoding's rules: a failed composite falls back to the scalar trim,
-  // osd_pq_passthrough only for a composite on native output, graphic_fmt from the class
+  // CRendererAML::ApplyGuiEncoding's rules: a failed composite draws the GUI with the scalar trim
+  // on the same PQ plane (ScalarPq, PQ-authored graphics raw), so the knobs follow the class:
+  // osd_pq_passthrough for Composite on native output, graphic_fmt from the class. The regime is
+  // published on validated SoCs only, where ApplyGuiEncoding takes ScalarPq too
   const GuiEncoding effective =
       regime.encoding == GuiEncoding::Composite && !regime.compositeAvailable
-          ? GuiEncoding::Scalar
+          ? GuiEncoding::ScalarPq
           : regime.encoding;
   SKnobs knobs;
-  knobs.osdPq = effective == GuiEncoding::Composite &&
+  knobs.osdPq = regime.encoding == GuiEncoding::Composite &&
                 regime.dvOutputMode == DOLBY_VISION_OUTPUT_MODE_BYPASS;
   knobs.hdr8 = regime.encoding != GuiEncoding::Srgb;
   return KnobTag(effective, knobs);

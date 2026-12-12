@@ -510,9 +510,16 @@ CGraphicsRasterAML::SEncode CGraphicsRasterAML::EncodeFor(const CDVDOverlayImage
       e.limited = regime.limited;
       break;
     case GuiEncoding::Scalar:
+      // the VPP encodes an sRGB plane: the one conversion into it
       e.toSrgb = pq;
       e.limited = regime.limited;
       e.scalar = !(pq && !e.toSrgb);
+      break;
+    case GuiEncoding::ScalarPq:
+      // a PQ plane without the composite: PQ-authored images raw and untrimmed (main's
+      // COverlayTextureGLES::Render exempts them from the peak), the rest trimmed as the GUI
+      e.limited = regime.limited;
+      e.scalar = !pq;
       break;
     case GuiEncoding::Composite:
       e.composited = !pq;
@@ -528,7 +535,8 @@ CGraphicsRasterAML::SEncode CGraphicsRasterAML::GlyphEncodeFor(const SRegime& re
   e.peak = regime.peak;
   e.composited = regime.encoding == GuiEncoding::Composite;
   e.limited = !e.composited && regime.limited;
-  e.scalar = regime.encoding == GuiEncoding::Scalar;
+  e.scalar =
+      regime.encoding == GuiEncoding::Scalar || regime.encoding == GuiEncoding::ScalarPq;
   return e;
 }
 
