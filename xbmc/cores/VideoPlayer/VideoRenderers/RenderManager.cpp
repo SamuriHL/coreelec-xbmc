@@ -1611,7 +1611,8 @@ bool CRenderManager::ApplyConfigureDuties()
   }
   m_appliedRgen = rgen;
   UpdateLatencyTweak("configure");
-  FrameWait(50ms);
+  // No FrameWait here (upstream's after its own Configure, kept on the legacy path): V presents
+  // through the coordinator on this path, so main has no picture to wait for (I1).
   return true;
 }
 #endif
@@ -2173,7 +2174,11 @@ void CRenderManager::PreInit()
     std::unique_lock lock(m_statelock);
     m_coordinatorStopped = false;
   }
-  StartCoordinator();
+  // The attach waits up to 150 ms for a vblank, and PreInit runs on OpenFile's caller (main for
+  // a GUI play: I1). With V configuring (5.V2-4) nothing reads the attach before V's first
+  // Configure, which attaches there (on V) as its retry already does after a failed attach here.
+  if (!V24On())
+    StartCoordinator();
 
   MAINCOUPLING_ACCESSOR("RM m_statelock");
   std::unique_lock lock(m_statelock);
