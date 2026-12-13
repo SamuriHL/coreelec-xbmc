@@ -4971,7 +4971,14 @@ void CVideoPlayer::EndTransactionToLegacy(const char* site,
   if (applySpeed && m_txPendingSpeed != INT_MIN)
   {
     const int pending = m_txPendingSpeed;
-    if (!m_displayLost)
+    // rp-review 12-12 player_core #6 step 3: only a pause or a resume acts on a draining tail
+    // (SEGDRAIN); a fast-forward, rewind or tempo speed stays pending, and the loop's first pass
+    // after the tails applies it, as a speed kept while the display is lost
+    if (m_segDrain.active && (m_txPendingTempo || (pending != DVD_PLAYSPEED_PAUSE &&
+                                                   pending != DVD_PLAYSPEED_NORMAL)))
+      CLog::Log(LOGINFO, "SEGDRAIN speed {} kept at the exit ({}): applied after the tails",
+                pending, site);
+    else if (!m_displayLost)
     {
       ApplySpeed(pending);
       CLog::Log(LOGINFO, "TXSTART speed {} applied at the exit ({}, caching {})", pending, site,
