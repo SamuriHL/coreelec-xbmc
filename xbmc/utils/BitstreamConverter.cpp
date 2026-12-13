@@ -1038,8 +1038,8 @@ bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
           {
             uint32_t nal_buf_size = iSize;
             AVIOContext *pb;
-            uint32_t offset = 0, size_eos;
-            uint8_t *buf=NULL, *end, *start, *buf_eos=NULL;
+            uint32_t offset = 0;
+            uint8_t *buf=NULL, *end, *start;
 
             if (avio_open_dyn_buf(&pb) < 0)
               return false;
@@ -1058,10 +1058,18 @@ bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
               buf += 4;
               nal_type = (buf[0] >> 1) & 0x3f;
 
-              if (nal_type == AVC_NAL_END_SEQUENCE)
+              if (nal_type == HEVC_NAL_EOS_NUT)
               {
-                buf_eos = buf;
-                size_eos = size;
+                // HEVC's end of sequence (36). This path is HEVC only, and the AVC
+                // constant (10) tested here never matched, so the EOS has always
+                // gone out where the stream has it. That is where it belongs: an
+                // IRAP after an EOS starts a new coded video sequence with
+                // NoRaslOutputFlag set, so the RASL pictures of a CRA that opens a
+                // seamless join are not decoded against the outgoing clip. Moving
+                // it behind this unit (the AVC relocation that stood here) would
+                // end the incoming sequence instead; dropping it would decode
+                // those RASL pictures across the join.
+                BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf, size, nal_type);
               }
               else if (nal_type == HEVC_NAL_UNSPEC62)
               {
@@ -1100,15 +1108,11 @@ bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
               }
 
               if (nal_type != HEVC_NAL_UNSPEC63 || !m_convert_dovi)
-                CLog::Log(LOGDEBUG, LOGVIDEO, "CBitstreamConverter::Convert: nal_type: {}, size: {}",
-                  nal_type, size);
+                CLog::Log(LOGDEBUG, LOGVIDEO, "CBitstreamConverter::Convert: nal_type: {}, size: {}{}",
+                  nal_type, size, nal_type == HEVC_NAL_EOS_NUT ? " (EOS kept in place)" : "");
 
               buf += size;
             }
-
-            // append end of sequence if exist
-            if (buf_eos)
-              BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf_eos, size_eos, AVC_NAL_END_SEQUENCE);
 
             av_free(start);
 
