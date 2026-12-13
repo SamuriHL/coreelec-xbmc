@@ -2059,17 +2059,21 @@ void CRenderManager::StereoAskDone(const SStereoAskToken& token, StereoAnswer an
   // the decided 2D pass of any decline posts no AV change (OnStreamChange would ask at once)
   if (answer == StereoAnswer::DECLINED)
     m_stereoAskDeclinePass = true;
-  // a pass withheld for the ask is decided now: a choice's own trigger may not come (a choice
-  // that leaves the GUI's stereo mode as it was), a kept or declined answer has none. With
-  // none withheld nothing is owed to main (a pick's own trigger decides, as today)
-  const bool raise = m_stereoAskWithheld.exchange(false);
+  // a pass withheld for the ask is decided now: a kept or declined answer has no trigger of
+  // its own. A choice always raises (review_rv4_3d_r2 R5-1): one that leaves the GUI's stereo
+  // mode as it was raises nothing itself, and a seek's hold waits for its decision. Bounded:
+  // CHOSEN latches, so no later AV change owes an ask that could answer it again
+  const bool withheld = m_stereoAskWithheld.exchange(false);
+  const bool raise = withheld || answer == StereoAnswer::CHOSEN;
   if (raise)
     RaiseTriggerLocked(answer == StereoAnswer::CHOSEN ? "3d choice"
                        : answer == StereoAnswer::KEPT ? "3d kept"
                                                       : "3d declined");
   CLog::Log(LOGINFO, "3DASK {} answered ({}), set {}, owed {}: {}", token.seq, name, token.gen,
             m_stereoAskOwed.load(),
-            raise ? "withheld pass raised" : "no pass withheld");
+            withheld ? "withheld pass raised"
+            : raise  ? "choice raised (no pass withheld)"
+                     : "no pass withheld");
 }
 
 void CRenderManager::StereoAskNotOwed()
