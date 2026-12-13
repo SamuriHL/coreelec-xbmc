@@ -2794,7 +2794,7 @@ bool CVideoPlayer::WaitStartAtBoundary()
   }
   const bool resuming = m_startReleasedClock != DVD_NOPTS_VALUE;
   if (!held)
-    m_txBoundaryLogged = false;
+    m_txBoundaryLogged = m_txBoundaryOpenLogged = false;
   // 5.E2-10 transaction_boundarynohold (r1 M-4): both holds skipped inside an open start, so the
   // boundary reaches the transition before the job's commit
   if (held && !m_bAbortRequest && TxOpen() && aml_transaction_hooks().boundaryNoHold)
@@ -2822,6 +2822,18 @@ bool CVideoPlayer::WaitStartAtBoundary()
     m_boundaryStartWaitSince = {};
     return false;
   }
+  // rp-review 12-12 bluray #15 B1: an open transaction start owns the start in progress (its
+  // settle can withhold the first picture for seconds): held until it resolves, under its own
+  // bounds, as for a shut start gate. Only while its picture can come from what is queued
+  if (aml_presentation_validated() && TxOpen() &&
+      (m_CurrentVideo.id < 0 || starting(m_CurrentVideo, m_VideoPlayerVideo->HasData())))
+  {
+    if (!std::exchange(m_txBoundaryOpenLogged, true))
+      CLog::Log(LOGINFO, "TXSTART boundary held until the open start resolves ({})",
+                m_txJob ? DISPLAYSTATE::StartJobStateName(m_txJob->state.load()) : "no job");
+    m_boundaryStartWaitSince = {};
+    return true;
+  }
 
   const auto now = std::chrono::steady_clock::now();
   if (m_boundaryStartWaitSince == std::chrono::steady_clock::time_point{})
@@ -2832,7 +2844,9 @@ bool CVideoPlayer::WaitStartAtBoundary()
   else if (now - m_boundaryStartWaitSince >= 3s)
   {
     // rp-review 12-12 bluray #15 step 1: every BD/start wall-clock bound that fires is a defect
-    // (an event that never came), logged as RPTIMEOUT <name> for the gates to count
+    // (an event that never came), logged as RPTIMEOUT <name> for the gates to count. B1: left
+    // for a start no owner holds (no gate, E1 hold or open transaction): a stream with data
+    // that does not reach sync waits on its decoder
     CLog::Log(LOGERROR, "RPTIMEOUT boundary: streams still not started 3s after a stream boundary, "
                         "releasing it (video {} audio {})",
               static_cast<int>(m_CurrentVideo.syncState),
