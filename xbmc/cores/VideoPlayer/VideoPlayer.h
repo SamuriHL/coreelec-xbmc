@@ -799,6 +799,8 @@ protected:
   std::deque<std::pair<int64_t, double>> m_videoPosHistory; // current video: byte, corrected dts
   std::map<std::pair<int64_t, int>, DeliveredMark> m_recueGate;
   std::chrono::steady_clock::time_point m_recueSince;
+  //! bluray #15 B11: the title-byte generation the re-read opened (set at its first packet)
+  std::optional<uint32_t> m_recueGen;
   unsigned int m_recueDropped = 0;
   bool m_recueJoinPending = false;
   //! P5-12a: an audio or a subtitle switch re-reads its stream alone

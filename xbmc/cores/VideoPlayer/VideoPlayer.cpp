@@ -10727,6 +10727,7 @@ bool CVideoPlayer::StartRecue(int64_t pos, StreamType kind)
   for (auto& [key, mark] : m_recueGate)
     mark.readPos = -1;
   m_recueSince = std::chrono::steady_clock::now();
+  m_recueGen.reset();
   m_recueDropped = 0;
   // what the new track has before the clock is dropped, what it has after
   // lands on the running clock (a join, not a start); a subtitle's display sets
@@ -10752,6 +10753,27 @@ bool CVideoPlayer::StartRecue(int64_t pos, StreamType kind)
 
 bool CVideoPlayer::RecueGateDrops(const DemuxPacket* packet)
 {
+#if defined(HAVE_LIBBLURAY)
+  // rp-review 12-12 bluray #15 B11: the marks are byte positions and dts of the re-read's
+  // title bytes; a read on another generation (a jump or another playlist) can never meet them
+  if (m_pInputBluray && aml_presentation_validated())
+  {
+    const uint32_t gen = m_pInputBluray->GetReadTitleGen();
+    if (!m_recueGen)
+      m_recueGen = gen;
+    else if (gen != *m_recueGen)
+    {
+      CLog::Log(LOGINFO,
+                "VideoPlayer: re-cue gate closed: the read left the re-read (title-byte "
+                "generation {} -> {}), {} streams gated, {} packets dropped",
+                *m_recueGen, gen, m_recueGate.size(), m_recueDropped);
+      m_recueGate.clear();
+      m_recueJoinPending = false;
+      return false;
+    }
+  }
+#endif
+  // a re-read that stops short of the marks waits on libbluray's read (not ours)
   if (std::chrono::steady_clock::now() - m_recueSince > 10s)
   {
     // a sparse stream (subtitles) may send nothing for that long; a video (or
