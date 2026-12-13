@@ -10501,12 +10501,14 @@ void CVideoPlayer::HandlePlaySpeed()
       // which TxMidHoldPending holds); kept for legacy, midplaytx_off and path-off sessions
       const bool midSync = !txSync && m_txMidPath;
       // bluray #15 B3 (ruling 12-13): an owed 3D choice holds too: main's ask pass may have
-      // consumed the trigger already, and the choice or the decline raises it again
+      // consumed the trigger already, and the answer raises it again. So does a pass main
+      // withheld before P counted the ask (review_rv4_3d #7); E1's 12 s bounds that one
       const bool holdStart =
           !txSync && m_heldStartEnabled && m_CurrentVideo.id >= 0 && videoPictured &&
           ((midSync ? TxMidHoldPending()
                     : m_renderManager.IsResolutionUpdatePending(heldDecisions)) ||
-           (aml_presentation_validated() && m_renderManager.StereoAskOwed()));
+           (aml_presentation_validated() &&
+            (m_renderManager.StereoAskOwed() || m_renderManager.StereoAskWithheld())));
       // A start scheduled on the clock (design §15, step 2.2) that no mode set
       // holds: held and released at once, so it resumes on a vblank a lead
       // ahead with the audio landing there. The clock starts at the first
@@ -12837,11 +12839,13 @@ void CVideoPlayer::HandleMessages()
       CServiceBroker::GetDataCacheCore().SignalVideoInfoChange();
       CServiceBroker::GetDataCacheCore().SignalSubtitleInfoChange();
       IPlayerCallback *cb = &m_callback;
-      // rp-review 12-12 bluray #15 B3 (ruling): a 3D choice is owed from this AV change, before
-      // OnStreamChange opens the dialog: a stereo picture (V set it before posting this), the
-      // playback mode Ask and no user choice yet. It ends when OnStreamChange returns; no user
-      // mode then is a decline, which holds for the file (no 3D display, or dismissed: the 2D
-      // decision followed; a later dialog is today's, not waited for). Elsewhere, today's path
+      // rp-review 12-12 bluray #15 B3 (rulings 12-12/12-13): a 3D choice is owed from this AV
+      // change, before OnStreamChange opens the dialog: a stereo picture (V set it before
+      // posting this), the playback mode Ask, and no ask of this file answered with a 3D mode
+      // (RM's latch: Kodi then restores that mode with no dialog). Not the published user mode:
+      // with the transaction shadow off it is never published (review_rv4_3d #1). After a
+      // decline Kodi asks again on each stream change, and that ask is owed and waited for. It
+      // ends when OnStreamChange returns. Elsewhere, today's path
       bool askOwed = false;
 #if defined(HAS_LIBAMCODEC)
       if (aml_presentation_validated())
@@ -12851,8 +12855,7 @@ void CVideoPlayer::HandleMessages()
                   OUTPUT::CSettingsMirror::Get().GetInt(
                       CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE) ==
                       STEREOSCOPIC_PLAYBACK_MODE_ASK &&
-                  DISPLAYSTATE::GetDecideInputs().userStereo == RenderStereoMode::UNDEFINED &&
-                  !m_renderManager.StereoAskDeclined();
+                  !m_renderManager.StereoAskAnswered();
       }
 #endif
       if (!askOwed)
@@ -12861,18 +12864,30 @@ void CVideoPlayer::HandleMessages()
         });
       else
       {
-        const unsigned int askEpoch = m_renderManager.StereoAskOwedAdd();
-        CLog::Log(LOGINFO, "VideoPlayer: 3D choice owed (stereo stream, playback mode Ask)");
+        const CRenderManager::SStereoAskToken askToken = m_renderManager.StereoAskOwedAdd();
+        CLog::Log(LOGINFO, "VideoPlayer: 3D choice owed (stereo stream, playback mode Ask; ask {})",
+                  askToken.seq);
         // the destructor waits for the outbound queue, so this outlives the job
-        m_outboundEvents->Submit([cb, this, askEpoch]() {
+        m_outboundEvents->Submit([cb, this, askToken]() {
           cb->OnAVChange();
-          // OnStreamChange ran here (the dialog, if any, is closed): a user mode, or none (main
-          // then decides for the 2D picture); RM raises the mode trigger for either
-          CGUIComponent* gui = CServiceBroker::GetGUI();
-          const bool chosen = gui && gui->GetStereoscopicsManager().GetStereoModeByUser() !=
-                                         RenderStereoMode::UNDEFINED;
-          CLog::Log(LOGINFO, "VideoPlayer: 3D choice {}", chosen ? "made" : "none (declined)");
-          m_renderManager.StereoAskDone(askEpoch, chosen);
+          // OnStreamChange ran here (the dialog, if any, is closed): a user mode (chosen); none
+          // with the GUI already in a stereo mode (no dialog: kept, review_rv4_3d #3); or none
+          // with the GUI in 2D (dismissed, or no 3D display: declined)
+          using Answer = CRenderManager::StereoAnswer;
+          Answer answer = Answer::DECLINED;
+          if (CGUIComponent* gui = CServiceBroker::GetGUI())
+          {
+            CStereoscopicsManager& stereo = gui->GetStereoscopicsManager();
+            if (stereo.GetStereoModeByUser() != RenderStereoMode::UNDEFINED)
+              answer = Answer::CHOSEN;
+            else if (stereo.GetStereoMode() != RenderStereoMode::OFF)
+              answer = Answer::KEPT;
+          }
+          CLog::Log(LOGINFO, "VideoPlayer: 3D choice {}",
+                    answer == Answer::CHOSEN ? "made"
+                    : answer == Answer::KEPT ? "kept (GUI already in stereo)"
+                                             : "none (declined)");
+          m_renderManager.StereoAskDone(askToken, answer);
         });
       }
     }

@@ -479,15 +479,32 @@ public:
   //! fullscreen after the session's first decision); CheckHeldStart compares a snapshot
   unsigned int GetResolutionDeclines() const { return m_resolutionDeclines; }
   //! bluray #15 B3 (validated SoCs): AV changes whose 3D "ask" is still owed (stereo stream,
-  //! playback mode Ask, no user choice), counted by P from the AV change to OnStreamChange's end.
-  //! StereoAskOwedAdd returns the file's epoch for StereoAskDone
-  unsigned int StereoAskOwedAdd();
-  //! the outbound job after OnStreamChange: a user mode (chosen) or none (declined: the mode is
-  //! then decided for the 2D picture). Raises the mode trigger either way (ruling 12-13); a job
-  //! of an earlier file changes nothing
-  void StereoAskDone(unsigned int epoch, bool chosen);
+  //! playback mode Ask, not answered with a 3D mode), counted by P from the AV change to
+  //! OnStreamChange's end. Each ask has a token: the file's epoch and the ask's sequence
+  enum class StereoAnswer
+  {
+    NONE, //!< no ask answered yet in this file
+    CHOSEN, //!< a user mode (the dialog's pick, or one set before)
+    KEPT, //!< no dialog: the GUI already renders a stereo mode (Kodi keeps it)
+    DECLINED, //!< no user mode and the GUI in 2D: dismissed, or no 3D display
+  };
+  struct SStereoAskToken
+  {
+    unsigned int epoch = 0;
+    unsigned int seq = 0;
+  };
+  SStereoAskToken StereoAskOwedAdd();
+  //! the outbound job after OnStreamChange. A job of an earlier file changes nothing. Raises the
+  //! mode trigger when main's pass was withheld for the ask (ruling 12-13: a KEPT or DECLINED
+  //! answer is then decided by main for the 3D or 2D picture)
+  void StereoAskDone(const SStereoAskToken& token, StereoAnswer answer);
   bool StereoAskOwed() const { return m_stereoAskOwed.load() > 0; }
-  bool StereoAskDeclined() const { return m_stereoAskDeclined.load(); }
+  //! an ask of this file was answered with a 3D mode (CHOSEN or KEPT): Kodi restores that mode
+  //! on every later stream change without a dialog, so no later ask is owed. A decline does not
+  //! latch: Kodi asks again on the next stream change, and that ask is owed (ruling 12-13)
+  bool StereoAskAnswered() const { return m_stereoAskAnswered.load(); }
+  //! main's pass met the ask before any answer and set nothing (P's sync commit holds on it)
+  bool StereoAskWithheld() const { return m_stereoAskWithheld.load(); }
   //! main's frames through FrameMove: its liveness while a 3D choice is owed (bluray #15 B3)
   uint64_t MainFrames() const { return m_mainFrames.load(std::memory_order_relaxed); }
   //! a mode decision is due: the session's first, or one for fullscreen video
@@ -1011,9 +1028,16 @@ protected:
   std::atomic<int> m_stereoAskOwed{0};
   std::atomic_bool m_txMidHandBackAsk{false};
   std::atomic<uint64_t> m_mainFrames{0};
-  std::atomic_bool m_stereoAskDeclined{false}; //!< this file's owed ask ended with none
+  //! bluray #15 B3: the last answer (StereoAnswer) and its count; written under m_statelock
+  std::atomic<int> m_stereoAskAnswer{0};
+  std::atomic<unsigned int> m_stereoAskAnswers{0};
+  std::atomic_bool m_stereoAskAnswered{false}; //!< latched by a CHOSEN or KEPT answer
+  std::atomic_bool m_stereoAskWithheld{false}; //!< written under m_statelock
   bool m_stereoAskDeclinePass = false; //!< under m_statelock: the decline's own pass is due
   unsigned int m_stereoAskEpoch = 0; //!< under m_statelock: bumped per file
+  unsigned int m_stereoAskSeq = 0; //!< under m_statelock: asks owed in this file
+  //! m_statelock held: a pass withheld for the ask; raised again if answered since its read
+  void StereoAskWithholdLocked(unsigned int answersAtPass);
   //! start order design §4: written under m_statelock (the gate and its set by the player,
   //! the configure's tag by V or main, the decision by main)
   std::atomic_bool m_modeFirstGate{false};
