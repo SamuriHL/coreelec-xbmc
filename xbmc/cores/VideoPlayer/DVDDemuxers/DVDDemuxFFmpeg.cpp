@@ -2537,9 +2537,16 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
           int discRate = 0;
           int discScale = 0;
           bool progressive = false;
-          if (std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)
-                  ->GetDiscVideoFrameRate(pStream->id, discRate, discScale, progressive) &&
-              progressive)
+          const bool known =
+              std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)->GetDiscVideoFrameRate(
+                  pStream->id, discRate, discScale, progressive);
+          // every VC-1 disc stream, so a field log tells 1080i from 1080p
+          CLog::Log(LOGINFO,
+                    "CDVDDemuxFFmpeg::AddStream - pid {:#06x}: VC-1, playlist {} {}/{}, "
+                    "demuxer {}/{}",
+                    pStream->id, !known ? "unknown" : progressive ? "progressive" : "interlaced",
+                    discRate, discScale, st->iFpsRate, st->iFpsScale);
+          if (known && progressive)
           {
             const double demuxFps = static_cast<double>(st->iFpsRate) / st->iFpsScale;
             const double discFps = static_cast<double>(discRate) / discScale;
