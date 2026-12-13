@@ -63,8 +63,14 @@ public:
   bool AttachVideo(CRenderManager* renderManager);
   //! a timekeeper started after this coordinator; used from the next attach
   void SetTickSource(int tickFd, uint32_t tickCrtc);
-  //! Returns with no presentation step running.
+  //! Returns with no presentation step running. Takes a detach RequestDetachVideo left for
+  //! this manager (and notes it: CRenderManager::NoteCDetached).
   void DetachVideo(CRenderManager* renderManager);
+  //! presentation #4 (I1): as DetachVideo, but never waits for C's presentation step. true:
+  //! detached here; false: C, in a step, detaches it at the step's end and notes it
+  //! (CRenderManager::NoteCDetached). The manager stays valid until then (its destructor
+  //! calls DetachVideo).
+  bool RequestDetachVideo(CRenderManager* renderManager);
 
   enum Plane
   {
@@ -600,6 +606,16 @@ private:
 
   std::mutex m_videoMutex; // held across a presentation step
   CRenderManager* m_video = nullptr;
+  //! presentation #4: a detach a stop left to C's step (taken under m_videoMutex)
+  std::atomic<CRenderManager*> m_detachReq{nullptr};
+  //! C, holding m_videoMutex: the detach a stop left, done and noted
+  void TakeDetachLocked();
+  //! a step's end: TakeDetachLocked after the step's locals, before the mutex is released
+  struct SDetachAtEnd
+  {
+    CPresentationCoordinator& coordinator;
+    ~SDetachAtEnd() { coordinator.TakeDetachLocked(); }
+  };
   std::atomic<bool> m_videoAttached{false};
   std::mutex m_vblankMutex;
   std::condition_variable m_vblankCond;

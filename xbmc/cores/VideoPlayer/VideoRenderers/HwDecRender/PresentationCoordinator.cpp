@@ -390,10 +390,58 @@ bool CPresentationCoordinator::AttachVideo(CRenderManager* renderManager)
 void CPresentationCoordinator::DetachVideo(CRenderManager* renderManager)
 {
   std::unique_lock lock = LOCKWAIT::Take(m_videoMutex, LOCKWAIT::VIDEO);
+  CRenderManager* pending = renderManager;
+  if (m_detachReq.compare_exchange_strong(pending, nullptr))
+    renderManager->NoteCDetached();
   if (m_video != renderManager)
     return;
   m_video = nullptr;
   m_videoAttached = false;
+}
+
+bool CPresentationCoordinator::RequestDetachVideo(CRenderManager* renderManager)
+{
+  // presentation #4 (I1): a stop never waits for C's step (its tick and tail, up to a wake
+  // tail's 124 ms). Published before the try, so a step that holds the mutex finds it at its
+  // end (TakeDetachLocked); one that missed it finds it at the next step's start
+  CRenderManager* none = nullptr;
+  if (!m_detachReq.compare_exchange_strong(none, renderManager))
+  {
+    // another manager's detach is still pending (two players stopping at once): today's wait
+    GRAPHICSTICK::GTLogF(LOGINFO, "CPresentationCoordinator - detach waits: another pending");
+    DetachVideo(renderManager);
+    return true;
+  }
+  std::unique_lock lock(m_videoMutex, std::try_to_lock);
+  if (!lock.owns_lock())
+    return false;
+  // a step that ended before the try took it (and noted it)
+  CRenderManager* own = renderManager;
+  if (!m_detachReq.compare_exchange_strong(own, nullptr))
+    return false;
+  // no step runs: done here, as DetachVideo
+  if (m_video == renderManager)
+  {
+    m_video = nullptr;
+    m_videoAttached = false;
+  }
+  return true;
+}
+
+void CPresentationCoordinator::TakeDetachLocked()
+{
+  if (!m_detachReq.load())
+    return;
+  CRenderManager* renderManager = m_detachReq.exchange(nullptr);
+  if (!renderManager)
+    return;
+  if (m_video == renderManager)
+  {
+    m_video = nullptr;
+    m_videoAttached = false;
+  }
+  // the last access to that manager from this step
+  renderManager->NoteCDetached();
 }
 
 uint64_t CPresentationCoordinator::Submit(int plane,
@@ -3368,6 +3416,10 @@ bool CPresentationCoordinator::RunVideoTick(SPresentTick& tick)
 
   const int64_t diagWait = MonotonicNs();
   std::unique_lock lock = LOCKWAIT::Take(m_videoMutex, LOCKWAIT::VIDEO);
+  // presentation #4: a stop's detach, at the step's start and at its end (the end's runs after
+  // every local below, under the mutex)
+  TakeDetachLocked();
+  const SDetachAtEnd detachAtEnd{*this};
   // TICKDIAG (P5-2: kept): a slow video mutex wait, logged through GTLOG
   if (MonotonicNs() - diagWait > 5000000)
     GRAPHICSTICK::GTLogF(LOGINFO, "TICKDIAG video mutex wait {} us",
@@ -3516,6 +3568,9 @@ void CPresentationCoordinator::RunWakeTail()
     return;
   }
   std::unique_lock lock = LOCKWAIT::Take(m_videoMutex, LOCKWAIT::VIDEO);
+  // presentation #4: as RunVideoTick
+  TakeDetachLocked();
+  const SDetachAtEnd detachAtEnd{*this};
   if (!m_video)
     return;
   const int64_t start = MonotonicNs();

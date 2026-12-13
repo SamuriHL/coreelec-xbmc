@@ -529,6 +529,8 @@ CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
 CRenderManager::~CRenderManager()
 {
   StopCoordinator();
+  // presentation #4: C is out of this manager before it goes
+  FinishCDetach();
   LogLead(m_fileGen);
   // UnInit normally ended the session already; this covers a manager torn down
   // without it, as the renderer's own destructor used to.
@@ -780,6 +782,31 @@ std::string CRenderManager::LockOwnerText(const SRMLockOwner& owner, int64_t atN
     site += StringUtils::Format("{}", owner.site);
   return StringUtils::Format("owner role={} tid={} site={} held_us={}", role, owner.tid, site,
                              owner.sinceNs ? (atNs - owner.sinceNs) / 1000 : -1);
+}
+
+void CRenderManager::TakeCReferences()
+{
+  // 5.V3-4: C's references, after C stopped (reset outside the locks, as V's swap does)
+  std::shared_ptr<CBaseRenderer> cRenderer;
+  std::vector<std::shared_ptr<CBaseRenderer>> cReleased;
+  {
+    std::unique_lock lock(m_statelock);
+    cRenderer = std::move(m_cRenderer);
+    cReleased.swap(m_cReleased);
+  }
+  // a decoder C's wake tail parked (m_wakeCodecHeld): C is detached, so no tail moves it now
+  ReleaseCodecFromC(nullptr);
+  DrainCodecsFromC();
+}
+
+void CRenderManager::DrainCLeftovers()
+{
+  if (!m_cDetached.load())
+    return;
+  if (!m_detachOwed.exchange(false))
+    return;
+  m_cDetached = false;
+  TakeCReferences();
 }
 
 void CRenderManager::ReleaseCodecFromC(std::shared_ptr<CAMLCodec>&& codec)
@@ -1674,6 +1701,8 @@ bool CRenderManager::IsPresenting()
 
 void CRenderManager::FrameMove()
 {
+  // presentation #4: what a stop left to C's step, once C noted the detach
+  DrainCLeftovers();
   TestMainStall("framemove");
   TestStall("start");
   TestStall("stop");
@@ -2251,19 +2280,12 @@ void CRenderManager::UnInit()
   // before the renderer goes: the coordinator releases frames through it
   StopCoordinator();
   m_decoderSideOnV = false;
-  {
-    // 5.V3-4: C's references, after C stopped (reset outside the locks, as V's swap does)
-    std::shared_ptr<CBaseRenderer> cRenderer;
-    std::vector<std::shared_ptr<CBaseRenderer>> cReleased;
-    {
-      std::unique_lock lock(m_statelock);
-      cRenderer = std::move(m_cRenderer);
-      cReleased.swap(m_cReleased);
-    }
-    // a decoder C's wake tail parked (m_wakeCodecHeld): C is detached, so no tail moves it now
-    ReleaseCodecFromC(nullptr);
-    DrainCodecsFromC();
-  }
+  // presentation #4: C still in the step the stop found keeps its references until it notes
+  // the detach (its tail's renderer copy must not be the last); main's next pass takes them
+  if (!m_detachOwed)
+    TakeCReferences();
+  else
+    DrainCLeftovers();
 
   // the GL teardown (and the overlays' settings save)
   const auto teardown =
@@ -6694,6 +6716,9 @@ bool CRenderManager::StartCoordinator()
       return false;
     stops = m_coordinatorStops;
   }
+  // presentation #4: the last stop's detach is done (and C's references from it gone) before C
+  // can tick this manager again: its next PresentTick would drop them on C
+  FinishCDetach();
   CPresentationCoordinator* coordinator = CPresentationCoordinator::Get();
   const bool delivers = coordinator && coordinator->AttachVideo(this);
   // V tests both under m_statelock (5.V2-4); a retry runs on V's configure, beside a stop on main.
@@ -6739,10 +6764,42 @@ void CRenderManager::StopCoordinator()
     presenter = m_presenterMode;
   }
   if (coordinator)
-    coordinator->DetachVideo(this);
+    DetachFromCoordinator(coordinator);
   if (presenter)
     aml_set_video_presenter_active(false);
 #endif
+}
+
+void CRenderManager::DetachFromCoordinator([[maybe_unused]] CPresentationCoordinator* coordinator)
+{
+#if defined(HAS_LIBAMCODEC)
+  // presentation #4 (I1): main never waits for C's step at a stop. Owed before the request, so
+  // C's note at its step's end always finds it
+  m_detachOwed = true;
+  if (coordinator->RequestDetachVideo(this))
+    m_detachOwed = false;
+  else
+    GRAPHICSTICK::GTLogF(LOGINFO, "RMDETACH left to C's step");
+#endif
+}
+
+void CRenderManager::FinishCDetach()
+{
+#if defined(HAS_LIBAMCODEC)
+  if (m_detachOwed && !m_cDetached)
+  {
+    // C's step has not ended since the stop: only then is this a wait on C (one step, after a
+    // whole close and open); the coordinator gone, no step runs
+    const int64_t start = SteadyNs();
+    if (CPresentationCoordinator* coordinator = CPresentationCoordinator::Get())
+      coordinator->DetachVideo(this);
+    GRAPHICSTICK::GTLogF(LOGINFO, "RMDETACH finished by a wait of {} us",
+                         (SteadyNs() - start) / 1000);
+    // without a coordinator nothing notes it: C runs no step
+    m_cDetached = true;
+  }
+#endif
+  DrainCLeftovers();
 }
 
 void CRenderManager::ShadowReference(SPresentResult& result, bool forced, const STickTiming* timing)

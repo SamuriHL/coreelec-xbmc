@@ -273,6 +273,9 @@ public:
   //! test (vconfigure_mainstall): the player arms its "stop" or "nextfile" event
   void ArmTestStall(const char* event);
   void UnInit();
+  //! presentation #4 (C, under its video mutex): a detach this manager left to C's step ran;
+  //! C does not touch this manager again
+  void NoteCDetached() { m_cDetached = true; }
   bool Flush(bool wait, bool saveBuffers, bool overlaysOnly = false);
   bool IsConfigured() const;
   void ToggleDebug();
@@ -903,6 +906,19 @@ protected:
   void ShadowReference(SPresentResult& result, bool forced, const STickTiming* timing);
   bool StartCoordinator(); //!< true: attached by this call
   void StopCoordinator();
+  //! presentation #4: detach from C without waiting for its step (m_detachOwed while C owes it)
+  void DetachFromCoordinator(CPresentationCoordinator* coordinator);
+  //! presentation #4: before an attach or the destructor, a detach still owed is done (a wait
+  //! only when C is still in the step the stop found), then DrainCLeftovers
+  void FinishCDetach();
+  //! presentation #4: C's references a stop left (C was in a step), once C noted the detach;
+  //! never on C
+  void DrainCLeftovers();
+  //! 5.V3-4: C's renderers and decoders, with C detached (reset outside the locks)
+  void TakeCReferences();
+  //! presentation #4: a stop found C in a step; C detaches at its end (NoteCDetached)
+  std::atomic<bool> m_detachOwed{false};
+  std::atomic<bool> m_cDetached{false};
 
   //! main's unlocked users take a copy under m_statelock
   std::shared_ptr<CBaseRenderer> m_pRenderer;
