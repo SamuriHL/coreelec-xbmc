@@ -13,6 +13,7 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "bluray/HDMVMenuNavigator.h"
+#include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogOK.h"
 #include "dialogs/GUIDialogSimpleMenu.h"
@@ -2333,6 +2334,16 @@ bool CDiscDirectoryHelper::GetEpisodePlaylists(
     const std::string& discPath{url.GetHostName()};
     CHDMVMenuNavigator::MenuStatedEpisodes menuStated;
     const auto cache{CServiceBroker::GetBlurayDiscCache()};
+    // The capability registers are the box's and the sink's: until a player
+    // has published them, publish what its open would, so the first scan
+    // does not run on the defaults and the open finds nothing to clear.
+    if (!CHDMVMenuNavigator::HasPlayerCapabilityPsrs())
+    {
+      uint32_t psr15{0};
+      std::array<uint32_t, 3> uhdPsrs{};
+      if (CDVDInputStreamBluray::ComputeCapabilityPsrs(psr15, uhdPsrs))
+        CHDMVMenuNavigator::SetPlayerCapabilityPsrs(psr15, uhdPsrs[0], uhdPsrs[1], uhdPsrs[2]);
+    }
     // read before the simulation snapshots the capability registers
     const uint64_t generation{cache->GetMenuStatedGeneration()};
     if (!cache->GetMenuStatedEpisodes(discPath, menuStated))

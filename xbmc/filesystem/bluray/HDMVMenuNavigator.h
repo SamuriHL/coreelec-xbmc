@@ -54,6 +54,8 @@ public:
                                       uint32_t psr25,
                                       uint32_t psr26,
                                       uint32_t psr27);
+  //! Whether SetPlayerCapabilityPsrs has run since start
+  static bool HasPlayerCapabilityPsrs();
 
   struct MenuStatedEpisodes
   {

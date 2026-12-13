@@ -1135,6 +1135,11 @@ void CHDMVMenuNavigator::SetPlayerCapabilityPsrs(uint32_t psr15,
   }
 }
 
+bool CHDMVMenuNavigator::HasPlayerCapabilityPsrs()
+{
+  return SnapshotCapabilityPsrs().valid;
+}
+
 CHDMVMenuNavigator::MenuStatedEpisodes CHDMVMenuNavigator::GetMenuStatedEpisodes(
     const CURL& url,
     const std::map<unsigned int, PlaylistInformation>& playlists,

@@ -135,6 +135,11 @@ public:
       declared range instead of the DV-session rule, as with DV disabled.
       Cleared when a playlist starts. Player thread. */
   void SetMenuOnlyNativeGraphics(bool on);
+  /*! The capability PSRs an open would report (PSR15 audio; PSR25/26/27
+      UHD), derived from the sink and display alone. False when the sink's
+      audio caps are unreadable: an open then reports none to the navigator
+      either. Any thread. */
+  static bool ComputeCapabilityPsrs(uint32_t& psr15, std::array<uint32_t, 3>& uhdPsrs);
 
 
   /* IMenus */

@@ -3930,9 +3930,12 @@ void CDVDInputStreamBluray::SetupPlayerSettings()
 #endif
 }
 
-void CDVDInputStreamBluray::ApplyUHDCapabilities()
+namespace
 {
 #if (BLURAY_VERSION >= BLURAY_VERSION_CODE(1, 0, 2))
+//! PSR25 UHD capability, PSR26 UHD display capability, PSR27 HDR preference
+std::array<uint32_t, 3> DeriveUHDCapabilities()
+{
   // Report REAL UHD capability registers instead of libbluray's 0xffffffff
   // placeholder. PSR25/26 are genuine CAPABILITY SETS - every format the
   // player/display pair can do, OR'd together - like PSR15. Bit layout,
@@ -3951,102 +3954,57 @@ void CDVDInputStreamBluray::ApplyUHDCapabilities()
   // test; that under-reported capabilities to BD-J discs (RegisterAccess
   // does real Java '&' tests) and is retired with the VM fix.
   // PSR27 stays a single value: it is the HDR *preference*, not a set.
+  // player output capability: what this box can put on the wire with the
+  // connected display (HDR10 is the UHD baseline and always offered; the
+  // passthrough formats depend on the sink accepting them)
+  uint32_t uhdCap = 0x01;
+  uint32_t uhdDisplayCap = 0x02;  // reaching an HDR10-capable path is baseline
+  if (aml_dv_source_engages_core())
+    uhdCap |= 0x02;
+  if (aml_display_support_hdr_hlg())
+    uhdCap |= 0x04;
+  if (aml_display_support_hdr10plus())
+    uhdCap |= 0x20;
+  // PSR26 bit 0 is the display's UHD resolution, beside bit 1's HDR10. The
+  // S&M enumeration above starts at 0x02, and Universal's BD-J framework
+  // (M3GAN 2.0) tests both, naming the neither-bit state DISPLAY_HD_SDR; a
+  // UHD title without both plays its "UHD not available" playlist.
+  const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  for (size_t i = RES_DESKTOP; i < displaySettings.ResolutionInfoSize(); ++i)
   {
-    // player output capability: what this box can put on the wire with the
-    // connected display (HDR10 is the UHD baseline and always offered; the
-    // passthrough formats depend on the sink accepting them)
-    uint32_t uhdCap = 0x01;
-    uint32_t uhdDisplayCap = 0x02;  // reaching an HDR10-capable path is baseline
-    if (aml_dv_source_engages_core())
-      uhdCap |= 0x02;
-    if (aml_display_support_hdr_hlg())
-      uhdCap |= 0x04;
-    if (aml_display_support_hdr10plus())
-      uhdCap |= 0x20;
-    // PSR26 bit 0 is the display's UHD resolution, beside bit 1's HDR10. The
-    // S&M enumeration above starts at 0x02, and Universal's BD-J framework
-    // (M3GAN 2.0) tests both, naming the neither-bit state DISPLAY_HD_SDR; a
-    // UHD title without both plays its "UHD not available" playlist.
-    const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
-    for (size_t i = RES_DESKTOP; i < displaySettings.ResolutionInfoSize(); ++i)
+    if (displaySettings.GetResolutionInfo(i).iScreenHeight >= 2160)
     {
-      if (displaySettings.GetResolutionInfo(i).iScreenHeight >= 2160)
-      {
-        uhdDisplayCap |= 0x01;
-        break;
-      }
-    }
-    if (DISPLAYSTATE::Has2160(uhdDisplayCap & 0x01))
       uhdDisplayCap |= 0x01;
-    else
-      uhdDisplayCap &= ~0x01u;
-    // display capability, straight from the EDID caps
-    if (aml_display_support_dv())
-      uhdDisplayCap |= 0x04;
-    if (aml_display_support_hdr_hlg())
-      uhdDisplayCap |= 0x08;
-    if (aml_display_support_hdr10plus())
-      uhdDisplayCap |= 0x10;
-    // preference: the format the session would actually pick
-    uint32_t hdrPreference;
-    if (aml_dv_source_engages_core())
-      hdrPreference = 0x02;
-    else if (aml_display_support_hdr10plus())
-      hdrPreference = 0x20;
-    else
-      hdrPreference = 0x01;
-
-    CLog::Log(LOGINFO,
-              "CDVDInputStreamBluray: UHD capability PSRs (sets): "
-              "UHD_CAP 0x{:02x} UHD_DISPLAY_CAP 0x{:02x} HDR_PREFERENCE 0x{:02x}",
-              uhdCap, uhdDisplayCap, hdrPreference);
-    bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_UHD_CAP, uhdCap);
-    bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_UHD_DISPLAY_CAP, uhdDisplayCap);
-    bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_HDR_PREFERENCE, hdrPreference);
-    m_uhdCapPsrs = {uhdCap, uhdDisplayCap, hdrPreference};
-    PublishCapabilityPsrs();
+      break;
+    }
   }
+  if (DISPLAYSTATE::Has2160(uhdDisplayCap & 0x01))
+    uhdDisplayCap |= 0x01;
+  else
+    uhdDisplayCap &= ~0x01u;
+  // display capability, straight from the EDID caps
+  if (aml_display_support_dv())
+    uhdDisplayCap |= 0x04;
+  if (aml_display_support_hdr_hlg())
+    uhdDisplayCap |= 0x08;
+  if (aml_display_support_hdr10plus())
+    uhdDisplayCap |= 0x10;
+  // preference: the format the session would actually pick
+  uint32_t hdrPreference;
+  if (aml_dv_source_engages_core())
+    hdrPreference = 0x02;
+  else if (aml_display_support_hdr10plus())
+    hdrPreference = 0x20;
+  else
+    hdrPreference = 0x01;
+
+  return {uhdCap, uhdDisplayCap, hdrPreference};
+}
 #endif
-}
 
-void CDVDInputStreamBluray::PublishCapabilityPsrs()
+//! PSR15 from a readable sink descriptor
+uint32_t DeriveAudioCapability(const AMLHdmiAudioCaps& caps)
 {
-  // The simplified-menu navigator simulates the disc's HDMV program and must
-  // branch on its capability checks with the values this player reports.
-  if (m_audioCapPsr && m_uhdCapPsrs[0])
-    XFILE::CHDMVMenuNavigator::SetPlayerCapabilityPsrs(m_audioCapPsr, m_uhdCapPsrs[0],
-                                                       m_uhdCapPsrs[1], m_uhdCapPsrs[2]);
-}
-
-void CDVDInputStreamBluray::ApplyAudioCapability()
-{
-  // Report the player's REAL audio capability (PSR15) derived from the connected
-  // HDMI sink, instead of libbluray's static 0xAAAA "every surround format"
-  // default. A disc's HDMV/BD-J startup logic reads PSR15 to decide which audio
-  // experience to offer; feeding the true chain lets a reduced sink (a TV with
-  // no HD-audio AVR, or a stereo-only output) branch the way a reference player
-  // would, rather than the player always claiming every format.
-  //
-  // PSR15 is a genuine capability OR-mask, NOT the single-format subset-select
-  // idiom of the UHD PSRs. Bits are per libbluray player_settings.h; each
-  // codec's max-channel count (parsed from aud_cap by AMLUtils) selects its
-  // surround (>2 ch) vs stereo-only bit.
-  //
-  // Clobber note: psr_init_UHD()/psr_init_3D() do NOT touch PSR15 (verified in
-  // libbluray register.c), so this single write in SetupPlayerSettings survives
-  // disc-type detection - no re-apply after bd_get_disc_info() is required.
-  const AMLHdmiAudioCaps caps = aml_get_hdmi_audio_caps();
-
-  // No readable sink descriptor -> keep libbluray's full default rather than
-  // under-report (matches "if hardware truth is unavailable, don't regress").
-  if (!caps.valid)
-  {
-    CLog::Log(LOGINFO,
-              "CDVDInputStreamBluray: audio capability PSR15 - no aud_cap node, "
-              "leaving libbluray default");
-    return;
-  }
-
   // Surround bit when >2 ch (or channel count unknown), stereo-only bit for
   // 1-2 ch, nothing when the codec is absent. Each ACAP format is a 2-bit
   // field - exactly one state bit is set, never both.
@@ -4098,6 +4056,67 @@ void CDVDInputStreamBluray::ApplyAudioCapability()
   acap |= pick(caps.dtshd_ch, BLURAY_ACAP_DTSHD_EXT_SURROUND,
                BLURAY_ACAP_DTSHD_EXT_STEREO_ONLY);
 
+  return acap;
+}
+} // namespace
+
+void CDVDInputStreamBluray::ApplyUHDCapabilities()
+{
+#if (BLURAY_VERSION >= BLURAY_VERSION_CODE(1, 0, 2))
+  {
+    const auto [uhdCap, uhdDisplayCap, hdrPreference] = DeriveUHDCapabilities();
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray: UHD capability PSRs (sets): "
+              "UHD_CAP 0x{:02x} UHD_DISPLAY_CAP 0x{:02x} HDR_PREFERENCE 0x{:02x}",
+              uhdCap, uhdDisplayCap, hdrPreference);
+    bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_UHD_CAP, uhdCap);
+    bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_UHD_DISPLAY_CAP, uhdDisplayCap);
+    bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_HDR_PREFERENCE, hdrPreference);
+    m_uhdCapPsrs = {uhdCap, uhdDisplayCap, hdrPreference};
+    PublishCapabilityPsrs();
+  }
+#endif
+}
+
+void CDVDInputStreamBluray::PublishCapabilityPsrs()
+{
+  // The simplified-menu navigator simulates the disc's HDMV program and must
+  // branch on its capability checks with the values this player reports.
+  if (m_audioCapPsr && m_uhdCapPsrs[0])
+    XFILE::CHDMVMenuNavigator::SetPlayerCapabilityPsrs(m_audioCapPsr, m_uhdCapPsrs[0],
+                                                       m_uhdCapPsrs[1], m_uhdCapPsrs[2]);
+}
+
+void CDVDInputStreamBluray::ApplyAudioCapability()
+{
+  // Report the player's REAL audio capability (PSR15) derived from the connected
+  // HDMI sink, instead of libbluray's static 0xAAAA "every surround format"
+  // default. A disc's HDMV/BD-J startup logic reads PSR15 to decide which audio
+  // experience to offer; feeding the true chain lets a reduced sink (a TV with
+  // no HD-audio AVR, or a stereo-only output) branch the way a reference player
+  // would, rather than the player always claiming every format.
+  //
+  // PSR15 is a genuine capability OR-mask, NOT the single-format subset-select
+  // idiom of the UHD PSRs. Bits are per libbluray player_settings.h; each
+  // codec's max-channel count (parsed from aud_cap by AMLUtils) selects its
+  // surround (>2 ch) vs stereo-only bit.
+  //
+  // Clobber note: psr_init_UHD()/psr_init_3D() do NOT touch PSR15 (verified in
+  // libbluray register.c), so this single write in SetupPlayerSettings survives
+  // disc-type detection - no re-apply after bd_get_disc_info() is required.
+  const AMLHdmiAudioCaps caps = aml_get_hdmi_audio_caps();
+
+  // No readable sink descriptor -> keep libbluray's full default rather than
+  // under-report (matches "if hardware truth is unavailable, don't regress").
+  if (!caps.valid)
+  {
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray: audio capability PSR15 - no aud_cap node, "
+              "leaving libbluray default");
+    return;
+  }
+
+  const uint32_t acap{DeriveAudioCapability(caps)};
   CLog::Log(LOGINFO,
             "CDVDInputStreamBluray: audio capability PSR15 0x{:04x} from sink "
             "(ch: PCM {} MAT {} DD+ {} AC-3 {} DTS-HD {} DTS {})",
@@ -4106,6 +4125,20 @@ void CDVDInputStreamBluray::ApplyAudioCapability()
   bd_set_player_setting(m_bd, BLURAY_PLAYER_SETTING_AUDIO_CAP, acap);
   m_audioCapPsr = acap;
   PublishCapabilityPsrs();
+}
+
+bool CDVDInputStreamBluray::ComputeCapabilityPsrs(uint32_t& psr15, std::array<uint32_t, 3>& uhdPsrs)
+{
+#if (BLURAY_VERSION >= BLURAY_VERSION_CODE(1, 0, 2))
+  const AMLHdmiAudioCaps caps = aml_get_hdmi_audio_caps();
+  if (!caps.valid)
+    return false;
+  psr15 = DeriveAudioCapability(caps);
+  uhdPsrs = DeriveUHDCapabilities();
+  return true;
+#else
+  return false;
+#endif
 }
 
 bool CDVDInputStreamBluray::OpenStream(CFileItem &item)
