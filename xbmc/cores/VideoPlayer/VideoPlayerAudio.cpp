@@ -1041,8 +1041,8 @@ void CVideoPlayerAudio::WorkerFinishPendingOnEvents(DVDAudioFrame& audioframe)
     {
       lateLogged = true;
       CLog::Log(LOGWARNING,
-                "CVideoPlayerAudio - close: the last frame not taken after the sink's delay + "
-                "the frame + 2 s ({} ms), still writing",
+                "CVideoPlayerAudio - close: the last frame not taken by the sink in time (the "
+                "sink's delay + the frame + 2 s, {} ms), still writing",
                 duration_cast<milliseconds>(limit).count());
     }
     uint64_t events = 0;

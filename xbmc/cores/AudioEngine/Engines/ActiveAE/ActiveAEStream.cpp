@@ -475,7 +475,8 @@ void CActiveAEStream::Drain(bool wait)
     }
   }
   // rp-review 12-12 player_core #6 step 2 (D9): the engine's own bounds stay; a hit is logged
-  else
+  // on validated SoCs (elsewhere today's lines)
+  else if (aml_presentation_validated())
     CLog::Log(LOGERROR, "RPTIMEOUT aedrain: no reply to DRAINSTREAM in 2 s");
 
   if (m_currentBuffer)
@@ -516,8 +517,11 @@ void CActiveAEStream::Drain(bool wait)
 
     m_inMsgEvent.Wait(timer.GetTimeLeft());
   }
-  CLog::Log(LOGERROR, "RPTIMEOUT aedrain: CActiveAEStream::Drain - timeout out (no STREAMDRAINED "
-                      "in 2 s)");
+  if (aml_presentation_validated())
+    CLog::Log(LOGERROR, "RPTIMEOUT aedrain: CActiveAEStream::Drain - timeout out (no "
+                        "STREAMDRAINED in 2 s)");
+  else
+    CLog::Log(LOGERROR, "CActiveAEStream::Drain - timeout out");
 }
 
 bool CActiveAEStream::IsDraining()
