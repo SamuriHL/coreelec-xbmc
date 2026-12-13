@@ -489,6 +489,8 @@ public:
   //! the player dropped its re-cue (a flush, a seek, a close): a later crossing
   //! of the seam a re-cue went back over is a new one again
   void CancelRecueReplay() { m_recueReplayItem = -1; }
+  //! the replayed crossing could not glide (review L8): the switch takes the full seek
+  bool TakeRecueReplayRefused() { return std::exchange(m_recueReplayRefused, false); }
 
   /* disc carries BD-J titles: the menu->title decoder keep-alive is scoped to
    * HDMV-only discs until the BD-J interaction (avformat teardown crash under
@@ -688,6 +690,7 @@ protected:
   //! RV4: a re-cue read back over the seam into this playitem, whose transition
   //! the player has already run: the re-read's crossing glides without one
   int m_recueReplayItem = -1;
+  bool m_recueReplayRefused = false;
   std::optional<int64_t> m_seamPlaylistStep;
   std::vector<SeamMark> m_seamMarks;
   //! the last glided seams' title-byte positions, for the demuxer's corrupt-PES judgement

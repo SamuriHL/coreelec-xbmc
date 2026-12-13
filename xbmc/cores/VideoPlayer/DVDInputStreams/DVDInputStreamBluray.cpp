@@ -1854,9 +1854,19 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
     return true;
   }
   if (replay)
-    CLog::Log(LOGWARNING,
-              "CDVDInputStreamBluray - re-cue replay of the seam into playitem {} not glided",
-              m_event.param);
+  {
+    // something changed since the first crossing (the menu state, say): a hold
+    // here would run a non-seamless transition on streams already past the
+    // seam. Keep the transport running and let the player take the full seek
+    // a refused re-cue takes; it flushes what this read brought.
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray - no re-cue from title byte {}: the seam into playitem {} "
+              "cannot glide again, full seek",
+              m_lastDataReadStart, m_event.param);
+    m_seamlessHoldTaken = true;
+    m_recueReplayRefused = true;
+    return true;
+  }
   return false;
 }
 

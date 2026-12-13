@@ -9254,6 +9254,21 @@ void CVideoPlayer::Process()
           m_CurrentVideo.id >= 0 &&
           (m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_INSYNC ||
            (m_seamByPos && !m_pInputBluray->IsNavigationMode()) || m_earlyGlide));
+      if (m_pInputBluray->TakeRecueReplayRefused())
+      {
+        // RV4 / review L8: the re-read could not glide over the seam it went
+        // back across: the switch takes the full seek a refused re-cue takes,
+        // handled at the top of the next pass, before anything more is read
+        CLog::Log(LOGINFO, "VideoPlayer: re-cue replay refused, the switch takes the full seek");
+        CDVDMsgPlayerSeek::CMode mode;
+        mode.time = (int)GetUpdatedTime();
+        mode.backward = true;
+        mode.accurate = true;
+        mode.trickplay = true;
+        mode.sync = true;
+        m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+        continue;
+      }
       if (m_pInputBluray->TakePendingSeamlessTransition())
       {
         // Re-classified here, one iteration after the glide armed it: if the
