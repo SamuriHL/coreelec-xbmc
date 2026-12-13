@@ -2621,10 +2621,11 @@ CVideoPlayer::DiscClockHold CVideoPlayer::UpdateDiscClockHold(bool readerAtEnd)
     return hold;
   }
   // armed by the first entry it holds (ApplyDiscTimelineEvents). rp-review 12-12 bluray #15
-  // B10: on validated SoCs no timer: the hold ends with the sync commit or the start's release,
-  // whose owners (E1 hold, start gate, transaction, first-picture wait) have their own bounds
-  if (!aml_presentation_validated() && m_discClockWaitSince &&
-      std::chrono::steady_clock::now() - *m_discClockWaitSince > 15s)
+  // B10: as B7, on validated SoCs not counted while an owner holds the start
+  if (aml_presentation_validated() && m_discClockWaitSince && !m_discClockGateExpired &&
+      StartOwnerHolds())
+    m_discClockWaitSince = std::chrono::steady_clock::now();
+  if (m_discClockWaitSince && std::chrono::steady_clock::now() - *m_discClockWaitSince > 15s)
   {
     if (!m_discClockGateExpired)
       CLog::Log(LOGERROR, "RPTIMEOUT discclock: disc timeline waited 15 s for its streams' "
@@ -2632,6 +2633,12 @@ CVideoPlayer::DiscClockHold CVideoPlayer::UpdateDiscClockHold(bool readerAtEnd)
     m_discClockGateExpired = true;
   }
   return m_discClockGateExpired ? DiscClockHold::NONE : hold;
+}
+
+bool CVideoPlayer::StartOwnerHolds() const
+{
+  return m_startHeld || StartGateShut() || TxOpen() || m_displayLost ||
+         m_renderManager.StereoAskOwed();
 }
 
 bool CVideoPlayer::ClockOnStreams()
@@ -2657,20 +2664,19 @@ bool CVideoPlayer::NoStreamLeftToOpen() const
 bool CVideoPlayer::BdjStartInstant(double stampPts, double clock, int64_t& startNs)
 {
   // a start the application cannot be left waiting on (no sync ever comes:
-  // a stream that never starts). rp-review 12-12 bluray #15 B7: on validated SoCs no timer (it
-  // also counted through E1's hold): the start ends at its sync commit or scheduled start, whose
-  // owners have their own bounds, or below when no stream is left to open
+  // a stream that never starts). rp-review 12-12 bluray #15 B7: on validated SoCs the 15 s does
+  // not count while an owner holds the start (E1, the start gate, a transaction, a display loss,
+  // an owed 3D choice): left for a decoder that never presents (a peer we do not own)
   const bool validated = aml_presentation_validated();
-  if (!validated)
+  if (validated && m_bdjStartWaitSince && StartOwnerHolds())
+    m_bdjStartWaitSince = std::chrono::steady_clock::now();
+  if (!m_bdjStartWaitSince)
+    m_bdjStartWaitSince = std::chrono::steady_clock::now();
+  else if (std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
   {
-    if (!m_bdjStartWaitSince)
-      m_bdjStartWaitSince = std::chrono::steady_clock::now();
-    else if (std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
-    {
-      CLog::Log(LOGERROR, "RPTIMEOUT bdjstart: BD-J start not presented in 15 s, released");
-      startNs = 0;
-      return true;
-    }
+    CLog::Log(LOGERROR, "RPTIMEOUT bdjstart: BD-J start not presented in 15 s, released");
+    startNs = 0;
+    return true;
   }
 
   int64_t ns = 0;
