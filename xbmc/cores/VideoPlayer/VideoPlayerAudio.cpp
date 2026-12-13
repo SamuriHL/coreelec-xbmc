@@ -817,6 +817,8 @@ bool CVideoPlayerAudio::WaitDrainTail()
   m_messageQueue.Put(std::make_shared<CDVDMsg>(CDVDMsg::AUDIO_DRAIN), 0);
   const auto since = std::chrono::steady_clock::now();
   const double queued = m_messageQueue.GetTimeSize();
+  CLog::Log(LOGINFO, "CVideoPlayerAudio::CloseStream - drain begins, {:.2f}s queued, {} bytes", queued,
+            m_messageQueue.GetDataSize());
   const char* why = nullptr;
   bool aborted = false;
   while (!m_drainTail.Wait(20ms))

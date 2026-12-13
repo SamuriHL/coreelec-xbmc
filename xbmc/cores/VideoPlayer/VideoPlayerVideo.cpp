@@ -332,6 +332,8 @@ void CVideoPlayerVideo::CloseStream(bool bWaitForBuffers)
     m_messageQueue.SetDrain(true);
     const auto since = std::chrono::steady_clock::now();
     const double queued = m_messageQueue.GetTimeSize();
+    CLog::Log(LOGINFO, "CVideoPlayerVideo::CloseStream - drain begins, {:.2f}s queued, {} bytes", queued,
+              m_messageQueue.GetDataSize());
     const char* why = nullptr;
     while (!m_drained.Wait(20ms))
     {
