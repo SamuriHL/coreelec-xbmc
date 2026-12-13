@@ -3602,6 +3602,8 @@ void CVideoPlayer::HoldStart(std::optional<unsigned int> decisions,
   m_startHeldDeclines = m_renderManager.GetResolutionDeclines();
   m_startHeldAskLogged = false;
   m_startHeldAsk.Reset();
+  m_startHeldAskSeq = 0;
+  m_startHeldForAsk = false;
   m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerAudio->SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerVideo->SetSpeed(DVD_PLAYSPEED_PAUSE);
@@ -3641,10 +3643,30 @@ void CVideoPlayer::CheckHeldStart()
   const bool mainDecides = m_startHeldDecisions || m_startHeldMidSeq;
   if (AskPauseTick(m_startHeldAsk, m_startHeldSince) &&
       !std::exchange(m_startHeldAskLogged, true))
-    CLog::Log(LOGINFO, "VideoPlayer: E1 start held for the 3D choice");
+    CLog::Log(LOGINFO, "VideoPlayer: E1 start held for the 3D choice (3DASK {})",
+              m_renderManager.StereoAskSeq());
   const auto held = std::chrono::steady_clock::now() - m_startHeldSince;
+  // review_rv4_3d_r2 #1: a hold taken only for the ask ends at its answer when that sets no
+  // mode (KEPT, DECLINED) and nothing else is pending; CHOSEN waits for its decision
+  const auto askAnswer = m_renderManager.StereoAskLastAnswer();
+  std::optional<unsigned int> pendingDecisions;
+  const bool askAnsweredNoMode =
+      validated && m_startHeldForAsk && !m_renderManager.StereoAskOwed() &&
+      !m_renderManager.StereoAskWithheld() &&
+      m_renderManager.StereoAskAnsweredSeq() >= m_startHeldAskSeq &&
+      (askAnswer == CRenderManager::StereoAnswer::DECLINED ||
+       askAnswer == CRenderManager::StereoAnswer::KEPT) &&
+      !(m_startHeldMidSeq ? TxMidHoldPending()
+                          : m_renderManager.IsResolutionUpdatePending(pendingDecisions));
   if (validated && mainDecides && m_renderManager.GetResolutionDeclines() != m_startHeldDeclines)
     ReleaseHeldStart("no decision outside fullscreen video");
+  else if (askAnsweredNoMode)
+  {
+    m_startHeldMidSeq.reset();
+    ReleaseHeldStart(askAnswer == CRenderManager::StereoAnswer::KEPT
+                         ? "3D ask answered: kept, no mode change"
+                         : "3D ask answered: declined, no mode change");
+  }
   else if (m_startHeldMidSeq && m_midTx.counted != *m_startHeldMidSeq)
   {
     CLog::Log(LOGINFO, "MIDPLAY hold released seq={}", m_midTx.counted);
@@ -4477,7 +4499,8 @@ void CVideoPlayer::TxMidPlayPass()
   {
     m_midTx.handback = false;
     if (m_renderManager.TakeTxMidHandBackAsk())
-      CLog::Log(LOGINFO, "MIDPLAY handback met the 3D ask: not counted");
+      CLog::Log(LOGINFO, "MIDPLAY handback met the 3D ask: not counted (3DASK {})",
+                m_renderManager.StereoAskSeq());
     else
       ++m_midTx.counted;
   }
@@ -7492,7 +7515,8 @@ void CVideoPlayer::CheckStartGate()
   // is owed does not count toward CN's 12 s cap (nor the no-video hold's, same arm)
   if (AskPauseTick(m_startGateAsk, m_startGateSince) &&
       !std::exchange(m_startGateAskLogged, true))
-    CLog::Log(LOGINFO, "VideoPlayer: start gate held for the 3D choice (set {})", m_startGateGen);
+    CLog::Log(LOGINFO, "VideoPlayer: start gate held for the 3D choice (set {}, 3DASK {})",
+              m_startGateGen, m_renderManager.StereoAskSeq());
   // 5.E2-12b D1 (r2 H-A): only row 3b's step opens a no-video hold; CN's 12 s cap, counted from
   // the previous arm and re-armed while the display is lost, is its one bound
   if (m_txNoVideoHold)
@@ -7851,6 +7875,9 @@ void CVideoPlayer::OpenStartGate(const char* why, bool bound)
   CLog::Log(bound ? LOGWARNING : LOGINFO,
             "VideoPlayer: start gate opened after {:.3f}s (set {}): {}{}", shut, m_startGateGen, why,
             AskPauseField(m_startGateAsk));
+  if (m_startGateAskLogged)
+    CLog::Log(LOGINFO, "3DASK {} start gate released (set {}): {}", m_renderManager.StereoAskSeq(),
+              m_startGateGen, why);
   if (aml_transaction_shadow_on())
     LogWordBoundary(false, why);
 }
@@ -8172,6 +8199,12 @@ void CVideoPlayer::TxStartAfterGuard(TxStartPath path, const STxStartDone& done,
 
 void CVideoPlayer::ReleaseHeldStart(const char* why)
 {
+  if (m_startHeldAskSeq)
+    CLog::Log(LOGINFO, "3DASK {} E1 hold released after {:.3f}s: {}{}",
+              std::exchange(m_startHeldAskSeq, 0u),
+              std::chrono::duration<double>(std::chrono::steady_clock::now() - m_startHeldSince)
+                  .count(),
+              why, AskPauseField(m_startHeldAsk));
   // 5.E2-11 D1.5: an E1-held guarded start's release is START under the guard; the verdict first
   if (TxGuardedStartOn() && std::string_view(why) != "flush")
   {
@@ -10503,12 +10536,16 @@ void CVideoPlayer::HandlePlaySpeed()
       // bluray #15 B3 (ruling 12-13): an owed 3D choice holds too: main's ask pass may have
       // consumed the trigger already, and the answer raises it again. So does a pass main
       // withheld before P counted the ask (review_rv4_3d #7); E1's 12 s bounds that one
-      const bool holdStart =
-          !txSync && m_heldStartEnabled && m_CurrentVideo.id >= 0 && videoPictured &&
-          ((midSync ? TxMidHoldPending()
-                    : m_renderManager.IsResolutionUpdatePending(heldDecisions)) ||
-           (aml_presentation_validated() &&
-            (m_renderManager.StereoAskOwed() || m_renderManager.StereoAskWithheld())));
+      const bool holdable =
+          !txSync && m_heldStartEnabled && m_CurrentVideo.id >= 0 && videoPictured;
+      const bool modePending =
+          holdable && (midSync ? TxMidHoldPending()
+                               : m_renderManager.IsResolutionUpdatePending(heldDecisions));
+      const bool askOwedAtHold = holdable && aml_presentation_validated() &&
+                                 m_renderManager.StereoAskOwed();
+      const bool askWithheldAtHold = holdable && aml_presentation_validated() &&
+                                     m_renderManager.StereoAskWithheld();
+      const bool holdStart = modePending || askOwedAtHold || askWithheldAtHold;
       // A start scheduled on the clock (design §15, step 2.2) that no mode set
       // holds: held and released at once, so it resumes on a vblank a lead
       // ahead with the audio landing there. The clock starts at the first
@@ -10638,6 +10675,18 @@ void CVideoPlayer::HandlePlaySpeed()
               static_cast<int>(OUTPUT::COutputWorker::StartPhase::NONE));
         if (holdStart)
           m_discTime.SetStartHeld(true);
+        // bluray #15 B3 (validated SoCs): a hold for the 3D ask, and whether only for it (no
+        // mode decision pending, none withheld): CheckHeldStart ends that one at a KEPT or
+        // DECLINED answer, which sets no mode (review_rv4_3d_r2 #1)
+        if (holdStart && (askOwedAtHold || askWithheldAtHold))
+        {
+          m_startHeldAskSeq = m_renderManager.StereoAskSeq();
+          m_startHeldForAsk = !modePending && !askWithheldAtHold;
+          CLog::Log(LOGINFO, "3DASK {} E1 start held at sync commit ({}{}{})", m_startHeldAskSeq,
+                    askOwedAtHold ? "ask owed" : "pass withheld",
+                    modePending ? ", mode decision pending" : "",
+                    m_startHeldForAsk ? ", for the ask only" : "");
+        }
         // the clock ran from the discontinuity to the pause (up to 0.9 ms
         // measured): stand it at the first picture again
         m_clock.Discontinuity(clock);
@@ -12859,14 +12908,22 @@ void CVideoPlayer::HandleMessages()
       }
 #endif
       if (!askOwed)
+      {
+#if defined(HAS_LIBAMCODEC)
+        // review_rv4_3d_r2 #4: nothing owed now: a withheld pass waits for no answer
+        if (aml_presentation_validated())
+          m_renderManager.StereoAskNotOwed();
+#endif
         m_outboundEvents->Submit([=]() {
           cb->OnAVChange();
         });
+      }
       else
       {
         const CRenderManager::SStereoAskToken askToken = m_renderManager.StereoAskOwedAdd();
-        CLog::Log(LOGINFO, "VideoPlayer: 3D choice owed (stereo stream, playback mode Ask; ask {})",
-                  askToken.seq);
+        CLog::Log(LOGINFO, "VideoPlayer: 3D choice owed (stereo stream, playback mode Ask; "
+                           "3DASK {}, set {})",
+                  askToken.seq, askToken.gen);
         // the destructor waits for the outbound queue, so this outlives the job
         m_outboundEvents->Submit([cb, this, askToken]() {
           cb->OnAVChange();
@@ -12883,10 +12940,11 @@ void CVideoPlayer::HandleMessages()
             else if (stereo.GetStereoMode() != RenderStereoMode::OFF)
               answer = Answer::KEPT;
           }
-          CLog::Log(LOGINFO, "VideoPlayer: 3D choice {}",
+          CLog::Log(LOGINFO, "VideoPlayer: 3D choice {} (3DASK {})",
                     answer == Answer::CHOSEN ? "made"
                     : answer == Answer::KEPT ? "kept (GUI already in stereo)"
-                                             : "none (declined)");
+                                             : "none (declined)",
+                    askToken.seq);
           m_renderManager.StereoAskDone(askToken, answer);
         });
       }

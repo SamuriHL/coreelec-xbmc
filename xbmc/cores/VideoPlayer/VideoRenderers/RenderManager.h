@@ -492,6 +492,7 @@ public:
   {
     unsigned int epoch = 0;
     unsigned int seq = 0;
+    unsigned int gen = 0; //!< the start gate's set the ask was owed in (its answer's set)
   };
   SStereoAskToken StereoAskOwedAdd();
   //! the outbound job after OnStreamChange. A job of an earlier file changes nothing. Raises the
@@ -499,12 +500,21 @@ public:
   //! answer is then decided by main for the 3D or 2D picture)
   void StereoAskDone(const SStereoAskToken& token, StereoAnswer answer);
   bool StereoAskOwed() const { return m_stereoAskOwed.load() > 0; }
-  //! an ask of this file was answered with a 3D mode (CHOSEN or KEPT): Kodi restores that mode
-  //! on every later stream change without a dialog, so no later ask is owed. A decline does not
-  //! latch: Kodi asks again on the next stream change, and that ask is owed (ruling 12-13)
+  //! an ask of this file was answered with a user mode (CHOSEN): Kodi restores it on every later
+  //! stream change without a dialog, so no later ask is owed. KEPT and DECLINED do not latch:
+  //! Kodi asks again on the next stream change, and that ask is owed (ruling 12-13)
   bool StereoAskAnswered() const { return m_stereoAskAnswered.load(); }
-  //! main's pass met the ask before any answer and set nothing (P's sync commit holds on it)
+  //! main's pass met the ask before its answer and set nothing (P's sync commit holds on it)
   bool StereoAskWithheld() const { return m_stereoAskWithheld.load(); }
+  //! the newest ask owed in this file (0: none), and the newest answered with its answer
+  unsigned int StereoAskSeq() const { return m_stereoAskSeqNow.load(); }
+  unsigned int StereoAskAnsweredSeq() const { return m_stereoAskAnsweredSeq.load(); }
+  StereoAnswer StereoAskLastAnswer() const
+  {
+    return static_cast<StereoAnswer>(m_stereoAskAnswer.load());
+  }
+  //! P: an AV change that owes no ask, with none owed: a withheld pass is decided now
+  void StereoAskNotOwed();
   //! main's frames through FrameMove: its liveness while a 3D choice is owed (bluray #15 B3)
   uint64_t MainFrames() const { return m_mainFrames.load(std::memory_order_relaxed); }
   //! a mode decision is due: the session's first, or one for fullscreen video
@@ -1036,8 +1046,13 @@ protected:
   bool m_stereoAskDeclinePass = false; //!< under m_statelock: the decline's own pass is due
   unsigned int m_stereoAskEpoch = 0; //!< under m_statelock: bumped per file
   unsigned int m_stereoAskSeq = 0; //!< under m_statelock: asks owed in this file
-  //! m_statelock held: a pass withheld for the ask; raised again if answered since its read
-  void StereoAskWithholdLocked(unsigned int answersAtPass);
+  std::atomic<unsigned int> m_stereoAskSeqNow{0}; //!< m_stereoAskSeq for readers
+  std::atomic<unsigned int> m_stereoAskAnsweredSeq{0}; //!< written under m_statelock
+  unsigned int m_stereoAskAnswerGen = 0; //!< under m_statelock: the answered ask's set
+  //! m_statelock held: a pass withheld for the ask; raised again if answered since its read.
+  //! A pass of an earlier file (straddling BeginFile) records nothing
+  void StereoAskWithholdLocked(unsigned int answersAtPass, unsigned int epochAtPass,
+                               const char* why);
   //! start order design §4: written under m_statelock (the gate and its set by the player,
   //! the configure's tag by V or main, the decision by main)
   std::atomic_bool m_modeFirstGate{false};

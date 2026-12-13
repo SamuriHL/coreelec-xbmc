@@ -2030,49 +2030,77 @@ CRenderManager::SStereoAskToken CRenderManager::StereoAskOwedAdd()
   MAINCOUPLING_ACCESSOR("RM m_statelock");
   std::unique_lock lock(m_statelock);
   ++m_stereoAskOwed;
-  return {m_stereoAskEpoch, ++m_stereoAskSeq};
+  m_stereoAskSeqNow = ++m_stereoAskSeq;
+  return {m_stereoAskEpoch, m_stereoAskSeq, m_modeFirstGen.load()};
 }
 
 void CRenderManager::StereoAskDone(const SStereoAskToken& token, StereoAnswer answer)
 {
   MAINCOUPLING_ACCESSOR("RM m_statelock");
   std::unique_lock lock(m_statelock);
+  const char* name = answer == StereoAnswer::CHOSEN ? "chosen"
+                     : answer == StereoAnswer::KEPT ? "kept"
+                                                    : "declined";
   if (token.epoch != m_stereoAskEpoch)
   {
-    CLog::Log(LOGINFO, "CRenderManager - 3D ask of an earlier file ended: ignored");
+    CLog::Log(LOGINFO, "3DASK {} answered ({}) for an earlier file: ignored", token.seq, name);
     return;
   }
-  // one outbound thread: answers arrive in the asks' order, so this is the newest answered
+  // one outbound thread: answers arrive in the asks' order, so this is the newest answered.
+  // Answer, count and owed change together under the lock (main reads them together)
   m_stereoAskAnswer = static_cast<int>(answer);
+  m_stereoAskAnswerGen = token.gen;
+  m_stereoAskAnsweredSeq = token.seq;
   ++m_stereoAskAnswers;
-  if (answer == StereoAnswer::CHOSEN || answer == StereoAnswer::KEPT)
+  if (answer == StereoAnswer::CHOSEN)
     m_stereoAskAnswered = true;
   if (m_stereoAskOwed > 0)
     --m_stereoAskOwed;
+  // the decided 2D pass of any decline posts no AV change (OnStreamChange would ask at once)
+  if (answer == StereoAnswer::DECLINED)
+    m_stereoAskDeclinePass = true;
   // a pass withheld for the ask is decided now: a choice's own trigger may not come (a choice
   // that leaves the GUI's stereo mode as it was), a kept or declined answer has none. With
-  // none withheld nothing is owed to main (a pick's own trigger decides, as today): raising
-  // anyway made a choice re-decide on every AV change (review_rv4_3d #1)
-  if (m_stereoAskWithheld.exchange(false))
-  {
-    m_stereoAskDeclinePass = answer == StereoAnswer::DECLINED;
+  // none withheld nothing is owed to main (a pick's own trigger decides, as today)
+  const bool raise = m_stereoAskWithheld.exchange(false);
+  if (raise)
     RaiseTriggerLocked(answer == StereoAnswer::CHOSEN ? "3d choice"
                        : answer == StereoAnswer::KEPT ? "3d kept"
                                                       : "3d declined");
-  }
-  CLog::Log(LOGINFO, "CRenderManager - 3D ask {} answered ({}), owed {}", token.seq,
-            answer == StereoAnswer::CHOSEN ? "chosen"
-            : answer == StereoAnswer::KEPT ? "kept"
-                                           : "declined",
-            m_stereoAskOwed.load());
+  CLog::Log(LOGINFO, "3DASK {} answered ({}), set {}, owed {}: {}", token.seq, name, token.gen,
+            m_stereoAskOwed.load(),
+            raise ? "withheld pass raised" : "no pass withheld");
 }
 
-void CRenderManager::StereoAskWithholdLocked(unsigned int answersAtPass)
+void CRenderManager::StereoAskNotOwed()
 {
+  MAINCOUPLING_ACCESSOR("RM m_statelock");
+  std::unique_lock lock(m_statelock);
+  if (m_stereoAskOwed.load() > 0 || !m_stereoAskWithheld.exchange(false))
+    return;
+  RaiseTriggerLocked("3d not asked");
+  CLog::Log(LOGINFO, "3DASK an AV change owed no ask: withheld pass raised");
+}
+
+void CRenderManager::StereoAskWithholdLocked(unsigned int answersAtPass,
+                                             unsigned int epochAtPass,
+                                             const char* why)
+{
+  if (epochAtPass != m_stereoAskEpoch)
+  {
+    CLog::Log(LOGINFO, "3DASK pass of an earlier file not withheld");
+    return;
+  }
   if (m_stereoAskAnswers.load() != answersAtPass)
+  {
     RaiseTriggerLocked("3d answered");
-  else
-    m_stereoAskWithheld = true;
+    CLog::Log(LOGINFO, "3DASK {} answered during the pass ({}): raised again",
+              m_stereoAskAnsweredSeq.load(), why);
+    return;
+  }
+  m_stereoAskWithheld = true;
+  CLog::Log(LOGINFO, "3DASK {} pass withheld ({}), set {}", m_stereoAskSeq, why,
+            m_modeFirstGen.load());
 }
 
 void CRenderManager::BeginFile()
@@ -2083,6 +2111,9 @@ void CRenderManager::BeginFile()
     std::unique_lock lock(m_statelock);
     ++m_stereoAskEpoch;
     m_stereoAskSeq = 0;
+    m_stereoAskSeqNow = 0;
+    m_stereoAskAnsweredSeq = 0;
+    m_stereoAskAnswerGen = 0;
     m_stereoAskOwed = 0;
     m_stereoAskAnswer = static_cast<int>(StereoAnswer::NONE);
     m_stereoAskAnswered = false;
@@ -4397,6 +4428,11 @@ void CRenderManager::UpdateResolution()
         int width, height;
         std::string stereoMode;
         bool askDeclinePass = false; // bluray #15 B3: the pass a 3D decline raised
+        // bluray #15 B3: the ask's state, read together under the consume lock
+        unsigned int askAnswers = 0;
+        StereoAnswer askAnswer = StereoAnswer::NONE;
+        int askOwed = 0;
+        unsigned int askEpoch = 0;
         StreamHdrType hdrType;
         float multiplesLimit; // REL21-2: the prediction V took with the picture
         bool fracArmed;
@@ -4451,6 +4487,15 @@ void CRenderManager::UpdateResolution()
           multiplesLimit = m_pictureMultiplesLimit;
           m_bTriggerUpdateResolution = false;
           askDeclinePass = std::exchange(m_stereoAskDeclinePass, false);
+          askAnswers = m_stereoAskAnswers.load();
+          askAnswer = static_cast<StereoAnswer>(m_stereoAskAnswer.load());
+          askOwed = m_stereoAskOwed.load();
+          askEpoch = m_stereoAskEpoch;
+          // a KEPT or DECLINED answer answers only the set it was asked in: a later set's
+          // ask (Kodi asks again) is waited for even when this pass comes before P owes it
+          if (askAnswer != StereoAnswer::CHOSEN && ModeFirstTagged() &&
+              m_stereoAskAnswerGen != m_modeFirstGen.load())
+            askAnswer = StereoAnswer::NONE;
           // E2-8b (code review A-L3): a hand-back's trigger is consumed here; TxFileEnded drops
           // only one still owed
           m_txOutcome.handedBack = false;
@@ -4489,22 +4534,28 @@ void CRenderManager::UpdateResolution()
           CServiceBroker::GetGUI()->GetStereoscopicsManager().GetStereoModeByUser();
         STEREOSCOPIC_PLAYBACK_MODE playbackMode =
           static_cast<STEREOSCOPIC_PLAYBACK_MODE>(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE));
+#if defined(HAS_LIBAMCODEC)
+        // bluray #15 B3 (validated SoCs): the setting as P reads it for the ask (the mirror)
+        if (aml_presentation_validated())
+          playbackMode = static_cast<STEREOSCOPIC_PLAYBACK_MODE>(
+              OUTPUT::CSettingsMirror::Get().GetInt(
+                  CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE));
+#endif
         // ruling 12-12/12-13 (bluray #15 B3, validated SoCs): the "ask" case (stereo stream,
         // Ask, no user mode) is no longer the ask branch's silent no-op. With no ask owed and
-        // the last answer KEPT (the GUI renders 3D) or DECLINED (dismissed, or no 3D display),
-        // main decides the 3D or the 2D picture's mode. Otherwise the pass is withheld below:
-        // an ask is owed, or none answered yet (P may not have counted the AV change's ask)
-        const unsigned int askAnswers = m_stereoAskAnswers.load();
-        const auto askAnswer = static_cast<StereoAnswer>(m_stereoAskAnswer.load());
+        // this set's answer KEPT (the GUI renders 3D) or DECLINED (dismissed, or no 3D
+        // display), main decides the 3D or the 2D picture's mode. Otherwise the pass is withheld
+        // below: an ask is owed, or none answered for this set (P may not have owed it yet)
         const bool askCase = aml_presentation_validated() && !stereoMode.empty() &&
                              stereoMode != "mono" &&
                              playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
                              user_stereo_mode == RenderStereoMode::UNDEFINED;
         const bool askDecided =
-            askCase && !StereoAskOwed() &&
+            askCase && askOwed == 0 &&
             (askAnswer == StereoAnswer::KEPT || askAnswer == StereoAnswer::DECLINED);
         const bool askHeld =
-            askCase && !askDecided && (StereoAskOwed() || askAnswer == StereoAnswer::NONE);
+            askCase && !askDecided && (askOwed > 0 || askAnswer == StereoAnswer::NONE);
+        const char* askWhy = askOwed > 0 ? "ask owed" : "no answer for this set yet";
         if (stereoMode.empty() || stereoMode == "mono" ||
             playbackMode != STEREOSCOPIC_PLAYBACK_MODE_ASK ||
             user_stereo_mode != RenderStereoMode::UNDEFINED || askDecided)
@@ -4512,8 +4563,9 @@ void CRenderManager::UpdateResolution()
           const bool is3D =
               !stereoMode.empty() && !(askDecided && askAnswer == StereoAnswer::DECLINED);
           if (askDecided)
-            CLog::Log(LOGINFO, "CRenderManager - 3D choice {}: mode decided for {}",
-                      is3D ? "kept (GUI in stereo)" : "declined", is3D ? "3D" : "2D");
+            CLog::Log(LOGINFO, "CRenderManager - 3D choice {}: mode decided for {} (3DASK {})",
+                      is3D ? "kept (GUI in stereo)" : "declined", is3D ? "3D" : "2D",
+                      m_stereoAskAnsweredSeq.load());
           // Whether we may CHOOSE a different display mode. Separate from whether
           // the window update runs at all: on Amlogic the HDMI colour attributes
           // for a Dolby Vision engage or release are decided inside
@@ -4743,7 +4795,7 @@ void CRenderManager::UpdateResolution()
               m_sessionModeDecided = true;
             }
             else
-              StereoAskWithholdLocked(askAnswers);
+              StereoAskWithholdLocked(askAnswers, askEpoch, askWhy);
             m_resolutionInFlight = false;
             // bluray #15 B3: a gated set met by an owed ask stays PENDING (m_modeFirstInFlight)
             if (!askHeld)
@@ -4764,7 +4816,7 @@ void CRenderManager::UpdateResolution()
           if (!askHeld)
             CountModeFirstDecision(modeFirstGen);
           else
-            StereoAskWithholdLocked(askAnswers);
+            StereoAskWithholdLocked(askAnswers, askEpoch, askWhy);
         }
         // the decline's own pass posts no AV change: OnStreamChange would ask again (today a
         // decline runs no pass at all)

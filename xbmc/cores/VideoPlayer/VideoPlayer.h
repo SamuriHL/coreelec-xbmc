@@ -1776,6 +1776,9 @@ protected:
   //! bluray #15 B3: RM's declines at the hold (validated SoCs)
   unsigned int m_startHeldDeclines = 0;
   bool m_startHeldAskLogged = false;
+  //! bluray #15 B3: the ask this hold waits for (0: none), and whether it waits for nothing else
+  unsigned int m_startHeldAskSeq = 0;
+  bool m_startHeldForAsk = false;
   SAskPause m_startHeldAsk;
   double m_startReleasedClock = DVD_NOPTS_VALUE; //!< clock at the last release
   //! disc segment generation (6.1): advances at every BdSegmentTransition
