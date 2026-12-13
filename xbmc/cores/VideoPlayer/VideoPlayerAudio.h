@@ -63,6 +63,12 @@ public:
   void SetStartGated(bool gated) override { m_startGated = gated; }
   //! rp-review 12-12 player_core #6 step 2: a stop ends a draining close's last write (main)
   void AbortDrain() override;
+  //! rp-review 12-12 player_core #6 step 3: P's segment drain state (all three called on P):
+  //! queue the tail marker; the marker taken; the state's end (logged). A CloseStream after
+  //! BeginDrainState does not wait for the tail again
+  void BeginDrainState();
+  bool DrainStateTail();
+  void EndDrainState(const char* why);
 
   void SetDynamicRangeCompression(long drc) override { m_audioSink.SetDynamicRangeCompression(drc); }
   float GetDynamicRangeAmplification() const override { return 0.0f; }
@@ -229,6 +235,9 @@ protected:
   //! rp-review 12-12 player_core #6: a hooked draining close waits for its tail marker (P)
   bool WaitDrainTail();
   CEvent m_drainTail{true, true}; //!< A took the last AUDIO_DRAIN
+  bool m_drainState = false; //!< P's segment drain state is on (P only)
+  std::chrono::steady_clock::time_point m_drainStateSince; //!< P only
+  double m_drainStateQueued = 0.0; //!< P only
   bool m_startOnPartial = false;
   DVDAudioFrame m_padFrame;
   std::shared_ptr<CDVDMsgGeneralSynchronize> m_pendingSync;

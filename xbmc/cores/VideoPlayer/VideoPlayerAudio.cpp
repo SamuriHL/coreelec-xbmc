@@ -220,12 +220,14 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
 {
   bool bWait = bWaitForBuffers && m_speed > 0 && !CServiceBroker::GetActiveAE()->IsSuspended();
   m_closeDraining = bWait;
+  // rp-review 12-12 player_core #6 step 3: P's segment drain state already took the tail
+  const bool drainState = std::exchange(m_drainState, false);
   // rp-review 12-12 player_core #6 step 2: a hooked close's last frame ends on events (D8)
-  m_closeOnEvents = bWait && m_drainHeldHook;
+  m_closeOnEvents = bWait && (m_drainHeldHook || drainState);
 
   // wait until buffers are empty; a gated queue is not decoded (with the clock paused the
   // wait's budget is 30 s)
-  if (bWait && !m_startGated)
+  if (bWait && !m_startGated && !drainState)
   {
     // a display mode change pauses the clock mid-drain; that is not a stall
     // a stop inside the wait: the tail is flushed, not played out
@@ -804,6 +806,38 @@ void CVideoPlayerAudio::Process()
     close(m_wakeFd);
     m_wakeFd = -1;
   }
+}
+
+void CVideoPlayerAudio::BeginDrainState()
+{
+  // rp-review 12-12 player_core #6 step 3: P's segment drain state. The AUDIO_DRAIN queued behind
+  // the segment's last packet is the tail marker; P keeps running and reads it (DrainStateTail),
+  // then closes with a drain (the sink's own play-out) or a flush. The drain flag makes A take
+  // the tail whatever it asks for, as the waits did; a pause still holds it (priority only)
+  m_drainTail.Reset();
+  m_drainState = true;
+  m_messageQueue.SetDrain(true);
+  m_messageQueue.Put(std::make_shared<CDVDMsg>(CDVDMsg::AUDIO_DRAIN), 0);
+  m_drainStateSince = std::chrono::steady_clock::now();
+  m_drainStateQueued = m_messageQueue.GetTimeSize();
+  CLog::Log(LOGINFO, "CVideoPlayerAudio::CloseStream - drain begins, {:.2f}s queued, {} bytes",
+            m_drainStateQueued, m_messageQueue.GetDataSize());
+}
+
+bool CVideoPlayerAudio::DrainStateTail()
+{
+  return m_drainTail.Signaled();
+}
+
+void CVideoPlayerAudio::EndDrainState(const char* why)
+{
+  m_messageQueue.SetDrain(false);
+  CLog::Log(LOGINFO,
+            "CVideoPlayerAudio::CloseStream - drain ended ({}) after {} ms, {:.2f}s queued", why,
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - m_drainStateSince)
+                .count(),
+            m_drainStateQueued);
 }
 
 bool CVideoPlayerAudio::WaitDrainTail()

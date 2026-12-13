@@ -78,6 +78,11 @@ public:
   //! 5.E2-7 (R5): P's held predicate for its next draining close (empty: the clock's pause)
   void SetDrainHeldHook(std::function<EDrainHeld()> hook) { m_drainHeldHook = std::move(hook); }
   void AbortDrain() override;
+  //! rp-review 12-12 player_core #6 step 3: P's segment drain state (all three called on P):
+  //! start the tail (BeginDrain) with the drain flag; the tail drained; the state's end (logged)
+  void BeginDrainState();
+  bool DrainStateTail();
+  void EndDrainState(const char* why);
   bool IsRewindStalled() const override { return m_rewindStalled; }
   bool IsFlushQueued() const override { return m_flushesQueued > 0; }
   double GetCurrentPts() override;
@@ -192,6 +197,8 @@ protected:
   std::function<EDrainHeld()> m_drainHeldHook; //!< set and called on P only
   std::atomic_bool m_drainAbort{false};
   std::atomic_bool m_drainFlushed{false}; //!< a flush is queued: the drained stream is gone
+  std::chrono::steady_clock::time_point m_drainStateSince; //!< P only
+  double m_drainStateQueued = 0.0; //!< P only
   int m_vcNoneRun = 0; //!< E1/phase 0: consecutive VC_NONE from the decoder
 
   // written by V at a codec change, read by P's Flush

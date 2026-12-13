@@ -419,6 +419,37 @@ void CVideoPlayerVideo::AbortDrain()
   m_drained.Set();
 }
 
+void CVideoPlayerVideo::BeginDrainState()
+{
+  // rp-review 12-12 player_core #6 step 3: P's segment drain state. The VIDEO_DRAIN BeginDrain
+  // queues behind the segment's last packet is the tail marker; m_drained is set once V took
+  // every message before it and the decoder handed out its last picture (V holds it while the
+  // clock is paused). P keeps running and reads it (DrainStateTail), then closes the stream
+  BeginDrain();
+  m_messageQueue.SetDrain(true);
+  m_drainStateSince = std::chrono::steady_clock::now();
+  m_drainStateQueued = m_messageQueue.GetTimeSize();
+  CLog::Log(LOGINFO, "CVideoPlayerVideo::CloseStream - drain begins, {:.2f}s queued, {} bytes",
+            m_drainStateQueued, m_messageQueue.GetDataSize());
+}
+
+bool CVideoPlayerVideo::DrainStateTail()
+{
+  // a stop's AbortDrain sets it too: not a tail
+  return m_drained.Signaled() && !m_drainAbort;
+}
+
+void CVideoPlayerVideo::EndDrainState(const char* why)
+{
+  m_messageQueue.SetDrain(false);
+  CLog::Log(LOGINFO,
+            "CVideoPlayerVideo::CloseStream - drain ended ({}) after {} ms, {:.2f}s queued", why,
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - m_drainStateSince)
+                .count(),
+            m_drainStateQueued);
+}
+
 bool CVideoPlayerVideo::AcceptsData() const
 {
   bool full = m_messageQueue.IsFull();

@@ -600,6 +600,33 @@ protected:
    *        (CDVDInputStreamBluray's seamless glide), so the demuxer is part
    *        way through the incoming clip and must not be flushed. */
   void BdSegmentTransition(bool glided = false);
+  //! the end of a non-seamless transition, after its closes (today's tail; SEGDRAIN's end)
+  void BdSegmentCloseTail(bool drain);
+  /* rp-review 12-12 player_core #6 step 3 (docs/rp_review_20261212/design_drain_pstate.md):
+   * a hooked DRAIN transition's tails play out in a P state, SEGDRAIN. P keeps its loop; the
+   * reader holds at the boundary (no demuxer) until both streams are closed. P only. */
+  struct SSegDrain
+  {
+    bool active = false;
+    bool ending = false;
+    bool audio = false; //!< audio still open in the state
+    bool audioDrains = false; //!< its tail is played out (else flushed at its turn)
+    bool video = false;
+    bool videoDrains = false;
+    std::chrono::steady_clock::time_point since{};
+  };
+  SSegDrain m_segDrain;
+  //! true when the transition's closes were left to SEGDRAIN
+  bool SegDrainBegin();
+  //! each loop pass: closes a stream whose tail is in (audio first, today's order)
+  void SegDrainPass();
+  //! a stop, a next file, a flush, an open or a message that changes the timeline: the rest is
+  //! flushed, then the caller runs as after today's closes
+  void SegDrainEnd(const char* why);
+  void SegDrainCloseAudio(bool tail, const char* why);
+  void SegDrainCloseVideo(const char* why);
+  void SegDrainFinish(const char* why);
+  bool SegDrainKeeps(CDVDMsg& msg) const;
   //! real_player E1 (docs/real_player_disc_session_design.md §3): a start is
   //! committed with the clock paused until the output mode is final
   //! 5.G-3: midSeq, a path session's hold: released when P's count passes it

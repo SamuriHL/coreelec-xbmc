@@ -3152,6 +3152,9 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   if (drain && m_CurrentVideo.id >= 0 &&
       m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_INSYNC && !m_bAbortRequest)
     m_VideoPlayerVideo->BeginDrain();
+  // rp-review 12-12 player_core #6 step 3: on the hooked path the tails play out in a P state
+  if (drain && SegDrainBegin())
+    return;
   {
     CTxDrainSite txSite(m_txDrainSite, "BdSegmentTransition");
     CloseStream(m_CurrentAudio, drain);
@@ -3172,6 +3175,11 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   // the close is synchronous: an arm the decoder did not take must not reach
   // a later close (a stop blanks)
   aml_keep_frame_arm(false);
+  BdSegmentCloseTail(drain);
+}
+
+void CVideoPlayer::BdSegmentCloseTail(bool drain)
+{
 #if defined(HAVE_LIBBLURAY)
   // The drained tail is presented now, give or take the render queue (the
   // closes wait for it, up to 3 s, and only for a stream in sync), and the
@@ -3198,6 +3206,169 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   m_seamStepArmedDts = DVD_NOPTS_VALUE;
   m_stillJoinCorrection = DVD_NOPTS_VALUE;
   m_stillJoinOldEnd = false;
+}
+
+bool CVideoPlayer::SegDrainBegin()
+{
+  // rp-review 12-12 player_core #6 step 3 (design_drain_pstate.md): the hooked path only (a
+  // subset of validated SoCs); elsewhere today's synchronous closes
+  if (m_bAbortRequest || !aml_transaction_loss_base() || aml_transaction_skip("drainhook"))
+    return false;
+  auto* audio = dynamic_cast<CVideoPlayerAudio*>(m_VideoPlayerAudio.get());
+  auto* video = dynamic_cast<CVideoPlayerVideo*>(m_VideoPlayerVideo.get());
+  // today's test for a draining close, and step 1's: players paused by P (a user pause, or a
+  // held start a player has not taken yet) present no tail, so they do not drain
+  const auto drains = [this](const CCurrentStream& current)
+  {
+    return current.id >= 0 && current.syncState == IDVDStreamPlayer::SYNC_INSYNC &&
+           m_streamPlayerSpeed != DVD_PLAYSPEED_PAUSE;
+  };
+  const bool audioDrains = audio && drains(m_CurrentAudio);
+  const bool videoDrains = video && drains(m_CurrentVideo);
+  if (!audioDrains && !videoDrains)
+    return false;
+  m_segDrain = {};
+  m_segDrain.active = true;
+  m_segDrain.audio = m_CurrentAudio.id >= 0;
+  m_segDrain.audioDrains = audioDrains;
+  m_segDrain.video = m_CurrentVideo.id >= 0;
+  m_segDrain.videoDrains = videoDrains;
+  m_segDrain.since = std::chrono::steady_clock::now();
+  CLog::Log(LOGINFO, "SEGDRAIN begins (audio {}, video {})",
+            audioDrains ? "drains" : (m_segDrain.audio ? "flushed" : "none"),
+            videoDrains ? "drains" : (m_segDrain.video ? "flushed" : "none"));
+  if (audioDrains)
+    audio->BeginDrainState();
+  if (videoDrains)
+    video->BeginDrainState();
+  // a stream that does not drain closes at its turn in today's order (audio, then video)
+  SegDrainPass();
+  return true;
+}
+
+void CVideoPlayer::SegDrainPass()
+{
+  if (!m_segDrain.active)
+    return;
+  if (m_bAbortRequest)
+  {
+    SegDrainEnd("stop");
+    return;
+  }
+  if (m_segDrain.audio)
+  {
+    const char* why = nullptr;
+    bool tail = false;
+    auto* audio = dynamic_cast<CVideoPlayerAudio*>(m_VideoPlayerAudio.get());
+    if (!m_segDrain.audioDrains)
+      why = "not draining";
+    else if (audio && audio->DrainStateTail())
+    {
+      why = "tail reached";
+      tail = true;
+    }
+    else if (!m_VideoPlayerAudio->IsPlayerRunning())
+      why = "the audio thread ended";
+    else if (IAE* ae = CServiceBroker::GetActiveAE(); ae && ae->IsSuspended())
+      why = "the engine suspended";
+    if (why)
+      SegDrainCloseAudio(tail, why);
+  }
+  // the video closes after the audio, as today's transition (its tail plays on meanwhile)
+  if (!m_segDrain.audio && m_segDrain.video)
+  {
+    const char* why = nullptr;
+    auto* video = dynamic_cast<CVideoPlayerVideo*>(m_VideoPlayerVideo.get());
+    if (!m_segDrain.videoDrains)
+      why = "not draining";
+    else if (video && video->DrainStateTail())
+      why = "drained";
+    else if (!m_VideoPlayerVideo->IsPlayerRunning())
+      why = "the video thread ended";
+    if (why)
+      SegDrainCloseVideo(why);
+  }
+  if (!m_segDrain.audio && !m_segDrain.video)
+    SegDrainFinish("both tails");
+}
+
+void CVideoPlayer::SegDrainCloseAudio(bool tail, const char* why)
+{
+  m_segDrain.audio = false;
+  if (m_segDrain.audioDrains)
+  {
+    if (auto* audio = dynamic_cast<CVideoPlayerAudio*>(m_VideoPlayerAudio.get()))
+      audio->EndDrainState(why);
+  }
+  CLog::Log(LOGINFO, "SEGDRAIN audio closed ({})", why);
+  // with the tail in, the close plays the sink's own buffer out (today's sink drain)
+  CloseStream(m_CurrentAudio, tail);
+}
+
+void CVideoPlayer::SegDrainCloseVideo(const char* why)
+{
+  m_segDrain.video = false;
+  if (m_segDrain.videoDrains)
+  {
+    if (auto* video = dynamic_cast<CVideoPlayerVideo*>(m_VideoPlayerVideo.get()))
+      video->EndDrainState(why);
+  }
+  CLog::Log(LOGINFO, "SEGDRAIN video closed ({})", why);
+  // as today's transition: the last picture stays on screen across the decoder reinit (design
+  // 4.3), not for DV profile 5; the close after the tail is today's close after its wait
+  const bool keepFrame = m_keepFrameEnabled && m_CurrentVideo.id >= 0 && !m_bAbortRequest &&
+                         m_CurrentVideo.hint.dovi.dv_profile != 5;
+  aml_keep_frame_arm(keepFrame);
+  CloseStream(m_CurrentVideo, false);
+  // 5.E2-12b-2 D4 point (1): the video close returned
+  TxRow3cPoint(1);
+  aml_keep_frame_arm(false);
+}
+
+void CVideoPlayer::SegDrainFinish(const char* why)
+{
+  BdSegmentCloseTail(true);
+  // 5.E2-10 §3: the superseded start's bound waits for the reopen, which waited for the tails
+  if (m_txSuperseded)
+    m_txSupersededAt = std::chrono::steady_clock::now();
+  CLog::Log(LOGINFO, "SEGDRAIN ended ({}) after {} ms", why,
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - m_segDrain.since)
+                .count());
+  m_segDrain = {};
+}
+
+void CVideoPlayer::SegDrainEnd(const char* why)
+{
+  if (!m_segDrain.active || m_segDrain.ending)
+    return;
+  m_segDrain.ending = true;
+  if (m_segDrain.audio)
+    SegDrainCloseAudio(false, why);
+  if (m_segDrain.video)
+    SegDrainCloseVideo(why);
+  SegDrainFinish(why);
+}
+
+bool CVideoPlayer::SegDrainKeeps(CDVDMsg& msg) const
+{
+  // a pause or a resume holds or continues the tail; the players' reports and the replies
+  // change no timeline; a key press reaches the disc (its effect on playback arrives as one of
+  // the others). Everything else ends the tail first and then runs as after today's closes.
+  // Inside an open (superseded) start a speed is parked until START, which only the reopen
+  // after the tails brings: kept, a resume would never reach the paused tail (review)
+  if (msg.IsType(CDVDMsg::PLAYER_SETSPEED))
+  {
+    const auto& speed = static_cast<CDVDMsgPlayerSetSpeed&>(msg);
+    return !TxOpen() && !speed.IsTempo() &&
+           (speed.GetSpeed() == DVD_PLAYSPEED_PAUSE || speed.GetSpeed() == DVD_PLAYSPEED_NORMAL);
+  }
+  return msg.IsType(CDVDMsg::PLAYER_STARTED) || msg.IsType(CDVDMsg::PLAYER_REPORT_STATE) ||
+         msg.IsType(CDVDMsg::PLAYER_AVCHANGE) || msg.IsType(CDVDMsg::GENERAL_SYNCHRONIZE) ||
+         msg.IsType(CDVDMsg::PLAYER_TX_REPLY) ||
+         msg.IsType(CDVDMsg::PLAYER_SET_UPDATE_STREAM_DETAILS) ||
+         msg.IsType(CDVDMsg::PLAYER_DISPLAY_RETURNED) || msg.IsType(CDVDMsg::PLAYER_ABORT) ||
+         msg.IsType(CDVDMsg::GENERAL_GUI_ACTION);
 }
 
 void CVideoPlayer::PublishSegmentGen()
@@ -3595,6 +3766,9 @@ void CVideoPlayer::TxEndSuperseded(const char* refusal)
 
 void CVideoPlayer::TxSupersededBound()
 {
+  // rp-review 12-12 player_core #6 step 3: the reopen waits for the tails; counted from their end
+  if (m_segDrain.active)
+    return;
   if (!m_txSuperseded || !TxOpen() ||
       std::chrono::steady_clock::now() - m_txSupersededAt < 12s)
     return;
@@ -8686,6 +8860,9 @@ void CVideoPlayer::Process()
     // check if in an edit (cut or commercial break) that should be automatically skipped
     CheckAutoSceneSkip();
 
+    // rp-review 12-12 player_core #6 step 3: a stream whose tail is in closes (SEGDRAIN)
+    SegDrainPass();
+
     // handle messages send to this thread, like seek or demuxer reset requests
     HandleMessages();
 
@@ -8707,6 +8884,14 @@ void CVideoPlayer::Process()
     // should we open a new demuxer?
     if (!m_pDemuxer)
     {
+      // rp-review 12-12 player_core #6 step 3: the reader holds at the boundary while the old
+      // segment's tails play out; the next segment opens once SEGDRAIN has closed them
+      if (m_segDrain.active)
+      {
+        UpdatePlayState(200);
+        CThread::Sleep(10ms);
+        continue;
+      }
       // a disc screen with no playlist: keep handling input and presenting
       // the disc's graphics until it starts one (see Prepare)
       if (const int waitState = DiscWaitState(true))
@@ -11538,6 +11723,9 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
 void CVideoPlayer::OnExit()
 {
   CLog::Log(LOGINFO, "CVideoPlayer::OnExit()");
+  // rp-review 12-12 player_core #6 step 3: a stop in the tails; as today's stop inside the wait,
+  // the transition's closes and its tail run before the exit's own
+  SegDrainEnd(m_bAbortRequest ? "stop" : "exit");
   TxMidPlayEnd("stop");
   TxMidClearJobs();
   // 5.E2-8a (D5): a stop before START, ahead of the word's stop and the closes
@@ -11752,6 +11940,8 @@ void CVideoPlayer::OnExit()
 // can take a next file (docs/phase5_e2_7_impl.md D3, D7)
 void CVideoPlayer::HandleOpenFile(const std::shared_ptr<CDVDMsg>& pMsg)
 {
+  // rp-review 12-12 player_core #6 step 3: also reached from TxFrozenPass's inbox
+  SegDrainEnd("next file");
   TxMidPlayEnd("next file");
   // 5.E2-8a (D5): a next file before the engaged start's START
   // 5.E2-8b D5b: a next file after an earlier exit, before BeginFile clears RM's record
@@ -11853,6 +12043,14 @@ void CVideoPlayer::HandleMessages()
 
   while (!TxSpeedWaits() && m_messenger.Get(pMsg, 0ms) == MSGQ_OK)
   {
+    // rp-review 12-12 player_core #6 step 3: a message that changes the timeline ends the
+    // segment's tails first (flushed), and then runs as after today's closes
+    if (m_segDrain.active && !SegDrainKeeps(*pMsg))
+    {
+      CLog::Log(LOGINFO, "SEGDRAIN message {} ends the tails",
+                static_cast<int>(pMsg->GetMessageType()));
+      SegDrainEnd("message");
+    }
     if (pMsg->IsType(CDVDMsg::PLAYER_OPENFILE) &&
         m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) == 0)
     {
@@ -13793,6 +13991,11 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
   if (m_bStop)
     return false;
 
+  // rp-review 12-12 player_core #6 step 3: a stream player still playing a tail out is closed
+  // before it opens anything new
+  if (current.type == StreamType::AUDIO || current.type == StreamType::VIDEO)
+    SegDrainEnd("open");
+
   if (current.type == StreamType::AUDIO || current.type == StreamType::VIDEO)
   {
     EndReplayForStreams("stream opened");
@@ -14775,6 +14978,8 @@ void CVideoPlayer::FlushStreamless(const char* why)
 
 void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
 {
+  // rp-review 12-12 player_core #6 step 3: the segment's tails go with the flush
+  SegDrainEnd("flush");
   m_starveResumeArmed = false;
   m_heldStallResume = false;
   // nothing given before the flush is left in the queues
