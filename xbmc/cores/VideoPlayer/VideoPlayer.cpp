@@ -3497,9 +3497,8 @@ void CVideoPlayer::HoldStart(std::optional<unsigned int> decisions,
     m_startHeldDecisions = decisions.value_or(m_renderManager.GetResolutionDecisions());
   m_startHeldSince = std::chrono::steady_clock::now();
   // bluray #15 B3: the declines this hold answers are the ones after now
-  CGUIComponent* gui = CServiceBroker::GetGUI();
   m_startHeldDeclines = m_renderManager.GetResolutionDeclines();
-  m_startHeldAskDeclines = gui ? gui->GetStereoscopicsManager().AskDeclines() : 0;
+  m_startHeldAskDeclines = m_stereoAskDeclines.load();
   m_startHeldAskLogged = false;
   m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerAudio->SetSpeed(DVD_PLAYSPEED_PAUSE);
@@ -3535,12 +3534,9 @@ void CVideoPlayer::CheckHeldStart()
   // rp-review 12-12 bluray #15 B3 (validated SoCs): main's declines are events for a hold main
   // decides (decisions snapshot or a MIDPLAY hand-back); the user's 3D choice (ruling 12-12) is
   // waited for, and the dialog's open time does not count toward the 12 s
-  CGUIComponent* gui = CServiceBroker::GetGUI();
-  const CStereoscopicsManager* stereo =
-      aml_presentation_validated() && gui ? &gui->GetStereoscopicsManager() : nullptr;
-  const bool validated = stereo != nullptr;
+  const bool validated = aml_presentation_validated();
   const bool mainDecides = m_startHeldDecisions || m_startHeldMidSeq;
-  if (validated && stereo->IsAskOpen())
+  if (validated && m_renderManager.StereoAskOwed())
   {
     if (!std::exchange(m_startHeldAskLogged, true))
       CLog::Log(LOGINFO, "VideoPlayer: E1 start held for the 3D choice");
@@ -3549,7 +3545,7 @@ void CVideoPlayer::CheckHeldStart()
   const auto held = std::chrono::steady_clock::now() - m_startHeldSince;
   if (validated && mainDecides && m_renderManager.GetResolutionDeclines() != m_startHeldDeclines)
     ReleaseHeldStart("no decision outside fullscreen video");
-  else if (validated && stereo->AskDeclines() != m_startHeldAskDeclines)
+  else if (validated && m_stereoAskDeclines.load() != m_startHeldAskDeclines)
     ReleaseHeldStart("3D choice declined");
   else if (m_startHeldMidSeq && m_midTx.counted != *m_startHeldMidSeq)
   {
@@ -12707,9 +12703,44 @@ void CVideoPlayer::HandleMessages()
       CServiceBroker::GetDataCacheCore().SignalVideoInfoChange();
       CServiceBroker::GetDataCacheCore().SignalSubtitleInfoChange();
       IPlayerCallback *cb = &m_callback;
-      m_outboundEvents->Submit([=]() {
-        cb->OnAVChange();
-      });
+      // rp-review 12-12 bluray #15 B3 (ruling): a 3D choice is owed from this AV change, before
+      // OnStreamChange opens the dialog: a stereo picture (V set it before posting this), the
+      // playback mode Ask and no user choice yet. It ends when OnStreamChange returns; no user
+      // mode then is a decline. Elsewhere, or not owed, today's path
+      bool askOwed = false;
+#if defined(HAS_LIBAMCODEC)
+      if (aml_presentation_validated())
+      {
+        const std::string stereo = m_processInfo->GetVideoStereoMode();
+        askOwed = !stereo.empty() && stereo != "mono" &&
+                  OUTPUT::CSettingsMirror::Get().GetInt(
+                      CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE) ==
+                      STEREOSCOPIC_PLAYBACK_MODE_ASK &&
+                  DISPLAYSTATE::GetDecideInputs().userStereo == RenderStereoMode::UNDEFINED;
+      }
+#endif
+      if (!askOwed)
+        m_outboundEvents->Submit([=]() {
+          cb->OnAVChange();
+        });
+      else
+      {
+        m_renderManager.AddStereoAskOwed(1);
+        CLog::Log(LOGINFO, "VideoPlayer: 3D choice owed (stereo stream, playback mode Ask)");
+        // the destructor waits for the outbound queue, so this outlives the job
+        m_outboundEvents->Submit([cb, this]() {
+          cb->OnAVChange();
+          // OnStreamChange ran here (the dialog, if any, is closed): with a user mode main decides
+          // (the choice's own trigger); with none, nothing will
+          CGUIComponent* gui = CServiceBroker::GetGUI();
+          const bool chosen = gui && gui->GetStereoscopicsManager().GetStereoModeByUser() !=
+                                         RenderStereoMode::UNDEFINED;
+          if (!chosen)
+            ++m_stereoAskDeclines;
+          CLog::Log(LOGINFO, "VideoPlayer: 3D choice {}", chosen ? "made" : "none (declined)");
+          m_renderManager.AddStereoAskOwed(-1);
+        });
+      }
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_ABORT))
     {

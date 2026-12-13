@@ -4570,13 +4570,12 @@ void CRenderManager::UpdateResolution()
         }
 #endif
         // ruling 12-12 (bluray #15 B3): a held start waits for the user's 3D choice: the pass
-        // that met the open "ask" dialog set nothing and is no decision; the choice triggers
-        // again (a dialog closed without one is a decline, AskDeclines)
+        // that met an owed "ask" (known from the AV change, before the dialog exists) set
+        // nothing and is no decision; the choice triggers again (none is a decline, P's count)
         const bool askHeld =
             aml_presentation_validated() && m_startHeld && !stereoMode.empty() &&
             stereoMode != "mono" && playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
-            user_stereo_mode == RenderStereoMode::UNDEFINED &&
-            CServiceBroker::GetGUI()->GetStereoscopicsManager().IsAskOpen();
+            user_stereo_mode == RenderStereoMode::UNDEFINED && StereoAskOwed();
         if (askHeld)
           CLog::Log(LOGINFO, "CRenderManager - held start waits for the 3D choice: not counted");
         // after the mode set: a real change has already run OnLostDisplay

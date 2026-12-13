@@ -740,8 +740,6 @@ void CStereoscopicsManager::OnStreamChange()
   {
   case STEREOSCOPIC_PLAYBACK_MODE_ASK: // Ask
     {
-      // bluray #15 B3: a held start waits for the answer (published before the pause)
-      m_askOpen = true;
       CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
 
       CGUIDialogSelect* pDlgSelect = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
@@ -783,10 +781,6 @@ void CStereoscopicsManager::OnStreamChange()
 
         SetStereoModeByUser(mode);
       }
-      else
-        ++m_askDeclines;
-      // after the choice's trigger: a decision pass in between already sees the user's mode
-      m_askOpen = false;
 
       CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_UNPAUSE);
     }

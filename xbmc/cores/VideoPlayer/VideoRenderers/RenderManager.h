@@ -478,6 +478,10 @@ public:
   //! bluray #15 B3 (validated SoCs): main will not decide for the held start (it left
   //! fullscreen after the session's first decision); CheckHeldStart compares a snapshot
   unsigned int GetResolutionDeclines() const { return m_resolutionDeclines; }
+  //! bluray #15 B3 (validated SoCs): AV changes whose 3D "ask" is still owed (stereo stream,
+  //! playback mode Ask, no user choice), counted by P from the AV change to OnStreamChange's end
+  void AddStereoAskOwed(int delta) { m_stereoAskOwed += delta; }
+  bool StereoAskOwed() const { return m_stereoAskOwed.load() > 0; }
   //! a mode decision is due: the session's first, or one for fullscreen video
   //! (UpdateResolution decides only then, so a windowed trigger waits for the user).
   //! 5.B2-2: also while a consumed trigger's set runs; decisions gets the count read
@@ -987,6 +991,7 @@ protected:
   std::atomic_bool m_startHeld{false};
   std::atomic<unsigned int> m_resolutionDeclines{0};
   std::atomic_bool m_heldDeclined{false}; //!< this hold's decline is counted
+  std::atomic<int> m_stereoAskOwed{0};
   //! start order design §4: written under m_statelock (the gate and its set by the player,
   //! the configure's tag by V or main, the decision by main)
   std::atomic_bool m_modeFirstGate{false};
