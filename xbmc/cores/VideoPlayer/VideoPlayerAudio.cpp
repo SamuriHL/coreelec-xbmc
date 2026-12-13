@@ -808,7 +808,7 @@ void CVideoPlayerAudio::Process()
   }
 }
 
-void CVideoPlayerAudio::BeginDrainState()
+double CVideoPlayerAudio::BeginDrainState()
 {
   // rp-review 12-12 player_core #6 step 3: P's segment drain state. The AUDIO_DRAIN queued behind
   // the segment's last packet is the tail marker; P keeps running and reads it (DrainStateTail),
@@ -822,6 +822,7 @@ void CVideoPlayerAudio::BeginDrainState()
   m_drainStateQueued = m_messageQueue.GetTimeSize();
   CLog::Log(LOGINFO, "CVideoPlayerAudio::CloseStream - drain begins, {:.2f}s queued, {} bytes",
             m_drainStateQueued, m_messageQueue.GetDataSize());
+  return m_drainStateQueued;
 }
 
 bool CVideoPlayerAudio::DrainStateTail()

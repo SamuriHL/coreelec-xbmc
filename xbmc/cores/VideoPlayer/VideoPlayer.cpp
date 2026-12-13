@@ -3283,9 +3283,9 @@ bool CVideoPlayer::SegDrainBegin()
             audioDrains ? "drains" : (m_segDrain.audio ? "flushed" : "none"),
             videoDrains ? "drains" : (m_segDrain.video ? "flushed" : "none"));
   if (audioDrains)
-    audio->BeginDrainState();
+    m_segDrain.queued = audio->BeginDrainState();
   if (videoDrains)
-    video->BeginDrainState();
+    m_segDrain.queued = std::max(m_segDrain.queued, video->BeginDrainState());
   // a stream that does not drain closes at its turn in today's order (audio, then video)
   SegDrainPass();
   return true;
@@ -3352,7 +3352,24 @@ void CVideoPlayer::SegDrainPass()
       SegDrainCloseVideo(why);
   }
   if (!m_segDrain.audio && !m_segDrain.video)
+  {
     SegDrainFinish("both tails");
+    return;
+  }
+  // review L3: a marker that does not come leaves the boundary held with nothing logged; one
+  // line at the queued time + 3 s names what is owed (log only, the tails are not cut)
+  const auto open = std::chrono::steady_clock::now() - m_segDrain.since;
+  if (!m_segDrain.lateLogged &&
+      open > std::chrono::duration<double>(m_segDrain.queued + 3.0))
+  {
+    m_segDrain.lateLogged = true;
+    CLog::Log(LOGWARNING,
+              "SEGDRAIN still open after {} ms ({:.2f}s queued): owed audio {}, video {}{}",
+              std::chrono::duration_cast<std::chrono::milliseconds>(open).count(),
+              m_segDrain.queued, m_segDrain.audio ? "tail" : "none",
+              m_segDrain.video ? "drained" : "none",
+              m_clock.IsPaused() ? " (clock paused)" : "");
+  }
 }
 
 void CVideoPlayer::SegDrainCloseAudio(bool tail, const char* why)

@@ -615,6 +615,8 @@ protected:
     bool videoDrains = false;
     bool videoClosed = false; //!< SegDrainCloseVideo ran (its TxRow3cPoint(1) with it)
     std::chrono::steady_clock::time_point since{};
+    double queued = 0.0; //!< the longer tail's queued seconds at the start
+    bool lateLogged = false; //!< "still open" logged (queued + 3 s; log only)
   };
   SSegDrain m_segDrain;
   //! true when the transition's closes were left to SEGDRAIN

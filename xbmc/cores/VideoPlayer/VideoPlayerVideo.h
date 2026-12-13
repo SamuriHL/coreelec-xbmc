@@ -80,7 +80,7 @@ public:
   void AbortDrain() override;
   //! rp-review 12-12 player_core #6 step 3: P's segment drain state (all three called on P):
   //! start the tail (BeginDrain) with the drain flag; the tail drained; the state's end (logged)
-  void BeginDrainState();
+  double BeginDrainState(); //!< \return the seconds queued
   bool DrainStateTail();
   void EndDrainState(const char* why);
   bool IsRewindStalled() const override { return m_rewindStalled; }

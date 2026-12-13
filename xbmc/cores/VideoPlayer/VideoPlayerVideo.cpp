@@ -419,7 +419,7 @@ void CVideoPlayerVideo::AbortDrain()
   m_drained.Set();
 }
 
-void CVideoPlayerVideo::BeginDrainState()
+double CVideoPlayerVideo::BeginDrainState()
 {
   // rp-review 12-12 player_core #6 step 3: P's segment drain state. The VIDEO_DRAIN BeginDrain
   // queues behind the segment's last packet is the tail marker; m_drained is set once V took
@@ -431,6 +431,7 @@ void CVideoPlayerVideo::BeginDrainState()
   m_drainStateQueued = m_messageQueue.GetTimeSize();
   CLog::Log(LOGINFO, "CVideoPlayerVideo::CloseStream - drain begins, {:.2f}s queued, {} bytes",
             m_drainStateQueued, m_messageQueue.GetDataSize());
+  return m_drainStateQueued;
 }
 
 bool CVideoPlayerVideo::DrainStateTail()

@@ -66,7 +66,7 @@ public:
   //! rp-review 12-12 player_core #6 step 3: P's segment drain state (all three called on P):
   //! queue the tail marker; the marker taken; the state's end (logged). A CloseStream after
   //! BeginDrainState does not wait for the tail again
-  void BeginDrainState();
+  double BeginDrainState(); //!< \return the seconds queued
   bool DrainStateTail();
   void EndDrainState(const char* why);
 
