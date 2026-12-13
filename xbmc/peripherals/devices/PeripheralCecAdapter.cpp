@@ -29,10 +29,13 @@
 #include "pictures/GUIWindowSlideShow.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
 #include "interfaces/legacy/configini.h"
 
+#include <algorithm>
 #include <mutex>
 
 #include <libcec/cec.h>
@@ -146,8 +149,11 @@ void CPeripheralCecAdapter::ResetMembers(void)
   m_bSendInactiveSource = false;
   m_bShutdownOnStandby = false;
 
-  m_currentButton.iButton = 0;
-  m_currentButton.iDuration = 0;
+  m_currentButton = {};
+  m_heldButton = 0;
+  m_heldRepeating = false;
+  m_heldInterval = 0;
+  m_holdReleasePending = false;
   m_standbySent.SetValid(false);
   m_configuration.Clear();
 }
@@ -880,6 +886,12 @@ void CPeripheralCecAdapter::GetNextKey(void)
   m_bHasButton = false;
   if (m_bIsReady)
   {
+    // A held key's release in the queue is no key: pass it on as a stop signal, in order.
+    while (!m_buttonQueue.empty() && m_buttonQueue.front().bHoldRelease)
+    {
+      m_holdReleasePending = true;
+      m_buttonQueue.erase(m_buttonQueue.begin());
+    }
     std::vector<CecButtonPress>::iterator it = m_buttonQueue.begin();
     if (it != m_buttonQueue.end())
     {
@@ -890,16 +902,26 @@ void CPeripheralCecAdapter::GetNextKey(void)
   }
 }
 
-void CPeripheralCecAdapter::PushCecKeypress(const CecButtonPress& key)
+void CPeripheralCecAdapter::PushCecKeypress(const CecButtonPress& received)
 {
-  CLog::Log(LOGDEBUG, "{} - received key {:2x} duration {}", __FUNCTION__, key.iButton,
-            key.iDuration);
+  CLog::Log(LOGDEBUG, "{} - received key {:2x} duration {}", __FUNCTION__, received.iButton,
+            received.iDuration);
+
+  // Read before taking m_critSection: no settings lock is taken under it.
+  bool smoothHold = false;
+  const auto settingsComponent = CServiceBroker::GetSettingsComponent();
+  if (settingsComponent && settingsComponent->GetSettings())
+    smoothHold =
+        settingsComponent->GetSettings()->GetBool(CSettings::SETTING_LOOKANDFEEL_SMOOTHHOLDSCROLL);
 
   std::unique_lock lock(m_critSection);
+  CecButtonPress key = received;
+  if (TrackHeldKey(key, smoothHold))
+    return;
   // avoid the queue getting too long
   if (m_configuration.iButtonRepeatRateMs && m_buttonQueue.size() > 5)
     return;
-  if (m_configuration.iButtonRepeatRateMs == 0 && key.iDuration > 0)
+  if (m_configuration.iButtonRepeatRateMs == 0 && key.iDuration > 0 && !key.bHoldRepeat)
   {
     if (m_currentButton.iButton == key.iButton && m_currentButton.iDuration == 0)
     {
@@ -929,6 +951,78 @@ void CPeripheralCecAdapter::PushCecKeypress(const CecButtonPress& key)
   }
 
   m_buttonQueue.push_back(key);
+}
+
+bool CPeripheralCecAdapter::TrackHeldKey(CecButtonPress& key, bool smoothHold)
+{
+  // With no repeat rate set, libCEC passes every "pressed" repeat of a held key on as a new
+  // press; only the release carries a duration. A direction key pressed again before its
+  // release is held: its repeats get the time held, so lists take the hold path, and its
+  // release becomes a stop signal instead of a key. A press followed by its release (a tap)
+  // stays a press.
+  const bool direction = key.iButton == XINPUT_IR_REMOTE_UP ||
+                         key.iButton == XINPUT_IR_REMOTE_DOWN ||
+                         key.iButton == XINPUT_IR_REMOTE_LEFT ||
+                         key.iButton == XINPUT_IR_REMOTE_RIGHT;
+  if (!smoothHold || m_configuration.iButtonRepeatRateMs != 0 || !direction)
+  {
+    m_heldButton = 0;
+    m_heldRepeating = false;
+    m_heldInterval = 0;
+    return false;
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  if (key.iDuration == 0)
+  {
+    // libCEC forgets a key without a repeat or release for this long
+    const std::chrono::milliseconds releaseDelay(m_configuration.iButtonReleaseDelayMs
+                                                     ? m_configuration.iButtonReleaseDelayMs
+                                                     : CEC_BUTTON_TIMEOUT);
+    // Many TVs send no release after a hold, so a new press of the same key can come within
+    // that time: once the repeats show their pace, a press more than twice as long after the
+    // last one is a new press. The first repeat comes after the remote's repeat delay, so only
+    // the time between repeats counts.
+    const auto gap = static_cast<unsigned int>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - m_heldLastPress).count());
+    const bool fresh = m_heldInterval > 0 && gap > 2 * m_heldInterval;
+    if (m_heldButton == key.iButton && now - m_heldLastPress <= releaseDelay && !fresh)
+    {
+      if (m_heldRepeating)
+        m_heldInterval = m_heldInterval ? (3 * m_heldInterval + gap) / 4 : gap;
+      const auto held = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_heldStart);
+      key.iDuration = std::max<unsigned int>(1, static_cast<unsigned int>(held.count()));
+      key.bHoldRepeat = true;
+      m_heldRepeating = true;
+    }
+    else
+    {
+      m_heldButton = key.iButton;
+      m_heldStart = now;
+      m_heldRepeating = false;
+      m_heldInterval = 0;
+    }
+    m_heldLastPress = now;
+    return false;
+  }
+
+  if (key.iButton != m_heldButton)
+    return false;
+  const bool repeating = m_heldRepeating;
+  m_heldButton = 0;
+  m_heldRepeating = false;
+  m_heldInterval = 0;
+  if (!repeating)
+  {
+    // While the GUI is busy, the release of a tap replaces its press in the queue. Its duration
+    // (libCEC's, from the first press of the key: the start of the hold before, when that had no
+    // release) must not send the tap down the hold path.
+    key.iDuration = 1;
+    return false;
+  }
+  key.bHoldRelease = true;
+  m_buttonQueue.push_back(key);
+  return true;
 }
 
 void CPeripheralCecAdapter::PushCecKeypress(const cec_keypress& key)
@@ -1226,6 +1320,14 @@ unsigned int CPeripheralCecAdapter::GetHoldTime(void)
     GetNextKey();
 
   return m_bHasButton ? m_currentButton.iDuration : 0;
+}
+
+bool CPeripheralCecAdapter::TakeCecHoldRelease()
+{
+  std::unique_lock lock(m_critSection);
+  const bool release = m_holdReleasePending;
+  m_holdReleasePending = false;
+  return release;
 }
 
 void CPeripheralCecAdapter::ResetButton(void)

@@ -39,6 +39,10 @@ void CGUIPanelContainer::Process(unsigned int currentTime, CDirtyRegionList &dir
   if (!m_layout || !m_focusedLayout)
     return;
 
+  UpdateHoldGlide(currentTime);
+  UpdateHoldTick(currentTime);
+  UpdateSkinTweens(currentTime);
+
   UpdateScrollOffset(currentTime);
 
   int offset = (int)(m_scroller.GetValue() / m_layout->Size(m_orientation));
@@ -183,6 +187,7 @@ void CGUIPanelContainer::Render()
 
 bool CGUIPanelContainer::OnAction(const CAction &action)
 {
+  EndHoldFor(action);
   switch (action.GetID())
   {
   case ACTION_PAGE_UP:

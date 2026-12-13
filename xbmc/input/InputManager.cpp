@@ -302,6 +302,9 @@ void CInputManager::ProcessCec()
   for (auto* handler : m_cecInputProviders)
   {
     std::optional<CKey> key = handler->GetCecKey();
+    // A held key was let go: a list scrolling on it stops now.
+    if (handler->TakeCecHoldRelease())
+      QueueCecHoldRelease();
     if (key)
       QueueCecKey(*key);
   }
@@ -320,14 +323,19 @@ void CInputManager::ProcessQueuedActions()
     ExecuteInputAction(action);
 
   // Process CEC keys
-  std::vector<CKey> queuedCecKeys;
+  std::vector<std::optional<CKey>> queuedCecKeys;
   {
     std::unique_lock lock(m_cecKeyMutex);
     queuedCecKeys.swap(m_queuedCecKeys);
   }
 
-  for (const CKey& key : queuedCecKeys)
-    OnKey(key);
+  for (const std::optional<CKey>& key : queuedCecKeys)
+  {
+    if (key)
+      OnKey(*key);
+    else
+      OnKeyReleaseReported();
+  }
 }
 
 void CInputManager::QueueAction(const CAction& action)
@@ -350,6 +358,12 @@ void CInputManager::QueueCecKey(const CKey& key)
 {
   std::unique_lock lock(m_cecKeyMutex);
   m_queuedCecKeys.emplace_back(key);
+}
+
+void CInputManager::QueueCecHoldRelease()
+{
+  std::unique_lock lock(m_cecKeyMutex);
+  m_queuedCecKeys.emplace_back(std::nullopt);
 }
 
 bool CInputManager::Process(int windowId, float frameTime)
@@ -376,6 +390,7 @@ bool CInputManager::OnEvent(XBMC_Event& newEvent)
       break;
     }
     case XBMC_KEYUP:
+      OnKeyReleaseReported();
       m_Keyboard.ProcessKeyUp();
       OnKeyUp(m_Keyboard.TranslateKey(newEvent.key.keysym));
       break;
@@ -753,9 +768,11 @@ bool CInputManager::ExecuteInputAction(const CAction& action)
   // where we execute after the action as held actions aren't fired every time.
   if (action.GetHoldTime())
   {
+    m_actionSoundHandled = false;
     bResult = g_application.OnAction(action);
-    if (bResult && gui)
+    if (bResult && gui && !m_actionSoundHandled)
       gui->GetAudioManager().PlayActionSound(action);
+    m_actionSoundHandled = false;
   }
   else
   {

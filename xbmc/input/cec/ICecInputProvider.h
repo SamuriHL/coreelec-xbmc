@@ -23,5 +23,12 @@ public:
    * \brief Try to get a keypress from a CEC peripheral
    */
   virtual std::optional<CKey> GetCecKey() = 0;
+
+  /*!
+   * \brief Whether a held key was let go since the last call (see
+   * CInputManager::OnKeyReleaseReported). Call it after GetCecKey(): a release that came
+   * before the key it returns is reported then.
+   */
+  virtual bool TakeCecHoldRelease() { return false; }
 };
 } // namespace KODI::CEC

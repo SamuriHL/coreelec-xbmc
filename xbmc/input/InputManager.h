@@ -21,6 +21,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -175,6 +176,18 @@ public:
    */
   bool IsControllerEnabled() const;
 
+  /*! \brief The release of a key was reported (a keyboard key, a held CEC key; some remotes
+   * report none)
+   *
+   * A list scrolling on a held key stops when GetKeyReleaseCount() changes, or when the next
+   * repeat is late.
+   */
+  void OnKeyReleaseReported() { m_keyReleaseCount++; }
+  unsigned int GetKeyReleaseCount() const { return m_keyReleaseCount; }
+
+  /*! \brief The control handling a held action plays its own move sounds */
+  void SetActionSoundHandled() { m_actionSoundHandled = true; }
+
   /*! \brief Returns whether or not we can handle a given built-in command.
    *
    */
@@ -275,6 +288,11 @@ private:
    */
   void QueueCecKey(const CKey& key);
 
+  /*!
+   * \brief Queue the release of a held CEC key, in order with the CEC keys
+   */
+  void QueueCecHoldRelease();
+
   /*! \brief Determine if an action should be processed or just
    *   cancel the screensaver
    *
@@ -307,7 +325,8 @@ private:
   std::vector<CAction> m_queuedActions;
   CCriticalSection m_actionMutex;
 
-  std::vector<CKey> m_queuedCecKeys;
+  // CEC keys in order; std::nullopt where a held CEC key was let go
+  std::vector<std::optional<CKey>> m_queuedCecKeys;
   CCriticalSection m_cecKeyMutex;
   CCriticalSection m_cecHandlingMutex;
 
@@ -326,6 +345,8 @@ private:
 
   // Input state
   bool m_enableController = true;
+  unsigned int m_keyReleaseCount = 0;
+  bool m_actionSoundHandled = false;
 
   // Settings
   static const std::string SETTING_INPUT_ENABLE_CONTROLLER;
