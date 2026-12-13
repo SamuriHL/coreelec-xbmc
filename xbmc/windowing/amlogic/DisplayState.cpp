@@ -53,7 +53,7 @@ std::shared_ptr<const DisplayState> s_rtOwned; // publishers only (never concurr
 std::atomic<uint64_t> s_publishedEpoch{0}; //!< the published state's epoch (0: none), lock-free
 std::vector<std::shared_ptr<const DisplayState>> s_rtRetired; // publishers only
 uint64_t s_epoch = 0; // publishers are never concurrent
-uint64_t s_capsEpoch = 0;
+uint64_t s_capsEpoch = 0; // under s_publishMutex (FillCaps runs only inside a publish)
 
 std::atomic<uint64_t> s_modePublishes{0};
 std::atomic<uint64_t> s_commits{0};
@@ -274,6 +274,10 @@ void FillCaps(DisplayState& s, const CAMLDisplay& display, std::optional<bool> h
   }
 }
 
+//! display #6 (D6): publishers only, outermost: Current() -> fill -> Store() as one step, and
+//! s_capsEpoch's increment (publishers are not always serial: Store's note). Readers never take
+//! it; taken before m_drmSection (FillLink, aml_committed_refresh) and s_storeMutex
+std::mutex s_publishMutex;
 std::mutex s_storeMutex; //!< publishers only (readers never take it)
 std::mutex s_liveMutex; //!< P5-48: LiveDisplayCheck's wait and its wakes
 std::condition_variable s_liveCv;
@@ -593,6 +597,7 @@ uint64_t PublishMode(const CAMLDisplay& display, const RESOLUTION_INFO& res, boo
 {
   if (!aml_displaystate_on())
     return 0;
+  std::lock_guard publishLock(s_publishMutex);
   DisplayState s = Current();
   bool held = false;
   const float refresh = display.aml_committed_refresh(res, held);
@@ -614,6 +619,7 @@ void PublishCaps(const CAMLDisplay& display,
 {
   if (!aml_displaystate_on())
     return;
+  std::lock_guard publishLock(s_publishMutex);
   DisplayState s = Current();
   if (desktopMode)
     s.desktopMode = *desktopMode;
@@ -624,6 +630,7 @@ void PublishSeed(const CAMLDisplay& display, const RESOLUTION_INFO* res, bool wi
 {
   if (!aml_displaystate_on())
     return;
+  std::lock_guard publishLock(s_publishMutex);
   DisplayState s;
   if (res)
   {
@@ -1743,6 +1750,7 @@ void PublishDvMode(unsigned int oldMode, unsigned int mode, DvWriter writer)
   uint64_t epoch = 0;
   if (s_state.load())
   {
+    std::lock_guard publishLock(s_publishMutex);
     DisplayState s = Current();
     Store(s, "dvmode");
     epoch = s.epoch;
