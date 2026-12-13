@@ -2424,7 +2424,12 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
       // waiting for its clip's packets (design 15.55); bounded by the
       // playlist's end, by a reader waiting inside its read (a probe: no
       // packet can come until the read returns, which may wait on this mark),
-      // and by 15 s of running clock (and of wall time: a clock jump forward)
+      // and by 15 s of running clock (and of wall time: a clock jump forward).
+      // rp-review 12-12 bluray #15 B9: the reader leaving the clip is already
+      // an event (ResolvePendingMarks: a packet past the clip or of a later
+      // title-byte generation; a segment transition or flush voids the mark),
+      // so the 15 s fires only when no packet comes at all: a read stalled in
+      // libbluray, which the player does not own. Kept, RPTIMEOUT bdjmark
       if (ev.markPendingClock == DVD_NOPTS_VALUE || clock < ev.markPendingClock)
         ev.markPendingClock = clock;
       const bool timedOut =
