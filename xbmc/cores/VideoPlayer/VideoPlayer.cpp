@@ -12169,16 +12169,19 @@ void CVideoPlayer::HandleMessages()
   std::shared_ptr<CDVDMsg> pMsg = nullptr;
 
   // rp-review 12-12 player_core #6 step 3: while the tails play out (SEGDRAIN) only the kept
-  // messages and a next file are taken; the rest stay queued, in order, and run after the
-  // closes, as they did after today's wait. The boundary's own DEMUXER_RESET or BD-J
-  // GENERAL_FLUSH, queued by NextStream() before the transition, must not cut the tail (review)
+  // messages are taken; the rest stay queued, in order, and run after the closes, as they did
+  // after today's wait. The boundary's own DEMUXER_RESET or BD-J GENERAL_FLUSH, queued by
+  // NextStream() before the transition, must not cut the tail (review)
+  // A next file ends the tails at once (flushed), and the queue then runs in its own order: a
+  // seek, chapter or stream select pressed before it runs before it, in the closed state, as after
+  // today's wait, never on the new file (review M4)
   const auto next = [this, &pMsg]
   {
+    if (m_segDrain.active && m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) > 0)
+      SegDrainEnd("next file");
     if (!m_segDrain.active)
       return m_messenger.Get(pMsg, 0ms);
-    return m_messenger.GetFirstOf(
-        pMsg, [this](CDVDMsg& m) { return SegDrainKeeps(m) || m.IsType(CDVDMsg::PLAYER_OPENFILE); },
-        0ms);
+    return m_messenger.GetFirstOf(pMsg, [this](CDVDMsg& m) { return SegDrainKeeps(m); }, 0ms);
   };
   while (!TxSpeedWaits() && next() == MSGQ_OK)
   {
