@@ -2406,6 +2406,9 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
           CLog::Log(LOGERROR, "RPTIMEOUT bdjsegment: BD-J start (seq {}) waited 15 s for its "
                               "segment", ev.bdjReleaseSeq);
           ev.awaitSegment = false;
+          // bluray #15 B7 (validated SoCs): the start's own 15 s counts from here, not the wait's
+          if (aml_presentation_validated())
+            m_bdjStartWaitSince.reset();
         }
         else if (ev.awaitSegment && !m_bdjStartWaitSince)
           m_bdjStartWaitSince = std::chrono::steady_clock::now();
@@ -3559,6 +3562,9 @@ void CVideoPlayer::ArmBdjStartForSegment()
       ev.stampPts = DVD_NOPTS_VALUE;
       ev.presentPts = DVD_NOPTS_VALUE;
       ev.markPending = false;
+      // bluray #15 B7 (validated SoCs): the segment wait ended; the start's 15 s starts anew
+      if (aml_presentation_validated())
+        m_bdjStartWaitSince.reset();
     }
 }
 
