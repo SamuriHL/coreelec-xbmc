@@ -127,7 +127,7 @@ struct SDriveJob
   OUTPUT::Lane lane{OUTPUT::Lane::SETTINGS};
   Backups backups; //!< main's (m_hdrType, m_stereo_mode, m_bFullScreen, m_nativeGUI, created)
   CPresentationCoordinator* coordinator{nullptr};
-  CGraphicsPlaneAML* graphicsPlane{nullptr};
+  CGraphicsPlaneAML* graphicsPlane{nullptr}; //!< used on W only: W stops before G is freed
 
   // the reply
   OUTPUT::DriveReply kind{OUTPUT::DriveReply::FAILED};
@@ -577,9 +577,12 @@ bool CWinSystemAmlogicGLESContext::DestroyWindowSystem()
   OUTPUT::COutputWorker::Get().Stop();
 
   // off while the coordinator runs and the GUI plane is still up to carry it
+  // the jobs' raw copies of G and C (SDriveJob, m_wGraphicsPlane, m_wCoordinator) end with W:
+  // its stop above ran or dropped every job, and a job built after it reads these nulls
   if (m_graphicsPlane)
   {
     m_graphicsPlane->Stop();
+    m_wGraphicsPlane = nullptr;
     m_graphicsPlane.reset();
   }
 
@@ -587,6 +590,7 @@ bool CWinSystemAmlogicGLESContext::DestroyWindowSystem()
   {
     DetachGuiSurface();
     m_coordinator->Stop();
+    m_wCoordinator = nullptr;
     m_coordinator.reset();
   }
 
