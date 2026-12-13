@@ -182,6 +182,40 @@ void aml_knob_force_process_init()
 
 bool aml_knob_force_process() { return s_knobForceProcess.load(); }
 
+void aml_vc1_validated_init()
+{
+  const int id = aml_get_cpufamily_id();
+  if (id != AML_T7)
+  {
+    CLog::Log(LOGINFO, "VC1VALIDATED not written on {} (the driver's own SoC list)",
+              aml_get_cpufamily_name(id));
+    return;
+  }
+  constexpr const char* PARAM = "/sys/module/amvdec_vc1/parameters/vc1_validated";
+  CSysfsPath param{PARAM};
+  if (!param.Exists())
+  {
+    CLog::Log(LOGINFO, "VC1VALIDATED not written (kernel unpatched: no vc1_validated)");
+    return;
+  }
+  // latched by the driver at each decoder open, so the next VC-1 open takes it
+  const bool optIn = aml_presentation_validated();
+  const int want = optIn ? 1 : -1;
+  int got = -2;
+  try
+  {
+    param.Set(want);
+    got = aml_read_sysfs_int(PARAM).value_or(-2);
+  }
+  catch (const std::exception& e)
+  {
+    CLog::Log(LOGWARNING, "VC1VALIDATED write failed: {}", e.what());
+  }
+  CLog::Log(got == want ? LOGINFO : LOGWARNING,
+            "VC1VALIDATED vc1_validated {} on T7 (reads back {}; opt-in {})", want, got,
+            optIn ? "on" : "off");
+}
+
 bool aml_geometrytick_validated()
 {
   // 5.V3 (Q5 (b)): G12B joins after its look through VRROOM input 0.

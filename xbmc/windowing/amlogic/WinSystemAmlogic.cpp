@@ -2474,6 +2474,7 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
     aml_presenter_set_test_cstall(OUTPUT::TestCStallMs(), OUTPUT::TestCStallNth());
     aml_displaystate_init();
     aml_knob_force_process_init(); // 5.K: before W, read once; DisplayState carries it
+    aml_vc1_validated_init(); // before any decoder opens; T7 only
     OUTPUT::COutputWorker::Get().Start();
     // 5.B2-5b: from here on W runs main's mode sets
     OUTPUT::NoteModeSetsOnW(OUTPUT::COutputWorker::Get().Active() && ModeSetsOnWSwitch());

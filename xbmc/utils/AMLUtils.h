@@ -82,6 +82,10 @@ bool aml_graphics_plane_validated();
 // was written and read back; false = the unpatched rule (REGIME no-toggle from 5.G2).
 void aml_knob_force_process_init();
 bool aml_knob_force_process();
+// media_modules 0011/0015: amvdec_vc1.vc1_validated (-1: the driver's own SoC list, S6 and
+// G12B). Written once at init, before any decoder opens, on T7 only: 1 with the experimental
+// opt-in, -1 without it (the param outlives a Kodi restart). Any other SoC: nothing written.
+void aml_vc1_validated_init();
 //! 5.V3's list (Q5): the SoCs its switch is on by default on (S6; G12B from 5.G-6)
 bool aml_geometrytick_validated();
 //! 5.C: the decoder keeps the stream's speed across its open and a display
