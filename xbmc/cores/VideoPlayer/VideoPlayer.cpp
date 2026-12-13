@@ -3299,6 +3299,14 @@ void CVideoPlayer::SegDrainPass()
     SegDrainEnd("stop");
     return;
   }
+  // step 1's rule: players paused by P present no tail. Inside an open (superseded) start the
+  // resume stays queued until the reopen, which waits for the tails (e.g. a 15 s loss converted
+  // to a pause): flushed, and the queued speed runs after the closes, as today
+  if (TxOpen() && m_streamPlayerSpeed == DVD_PLAYSPEED_PAUSE)
+  {
+    SegDrainEnd("paused in an open start");
+    return;
+  }
   if (m_segDrain.audio)
   {
     const char* why = nullptr;
