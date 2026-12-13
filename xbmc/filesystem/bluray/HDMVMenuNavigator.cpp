@@ -42,6 +42,9 @@ constexpr size_t MAX_NAVIGATION_FILE_SIZE{4 * 1024 * 1024};
 // start). Menu clips can be hundreds of MB of looping video; the composition
 // is within the first few. Bounded so a broken disc cannot make us read it all.
 constexpr size_t MAX_M2TS_PROBE_SIZE{24 * 1024 * 1024};
+// Read in growing prefixes up to the cap: the first complete composition in a
+// prefix is the one the whole probe would yield
+constexpr std::array<size_t, 3> M2TS_PROBE_STEPS{1024 * 1024, 4 * 1024 * 1024, MAX_M2TS_PROBE_SIZE};
 constexpr unsigned int MAX_VM_STEPS{20000};
 constexpr unsigned int MAX_CALL_DEPTH{16};
 constexpr unsigned int MAX_MENUS_FOLLOWED{12};
@@ -976,9 +979,18 @@ IgLocation FindIgLocation(const CURL& url, unsigned int playlist)
 {
   IgLocation location;
   BlurayPlaylistInformation info;
-  std::map<unsigned int, ClipInformation> clipCache;
-  if (!CMPLSParser::ReadMPLS(url, playlist, info, clipCache, StreamDetails::DEFER))
-    return location;
+  // the listing that runs this scan has read every playlist into the disc
+  // cache under the same key (the disc root): only a miss reads the .mpls
+  const std::string& discRoot{url.GetHostName()};
+  const auto cache{CServiceBroker::GetBlurayDiscCache()};
+  if (discRoot.empty() || !cache->GetPlaylistInfo(discRoot, playlist, info))
+  {
+    std::map<unsigned int, ClipInformation> clipCache;
+    if (!CMPLSParser::ReadMPLS(url, playlist, info, clipCache, StreamDetails::DEFER))
+      return location;
+    if (!discRoot.empty())
+      cache->SetPlaylistInfo(discRoot, playlist, info);
+  }
 
   for (const PlayItemInformation& playItem : info.playItems)
   {
@@ -1005,6 +1017,28 @@ IgLocation FindIgLocation(const CURL& url, unsigned int playlist)
     }
   }
   return location;
+}
+
+IgComposition ReadMenuComposition(const std::string& discRoot,
+                                  unsigned int playlist,
+                                  const IgLocation& location)
+{
+  const std::string clipPath{
+      URIUtils::AddFileToFolder("BDMV", "STREAM", fmt::format("{:05}.m2ts", location.clip))};
+  for (const size_t probe : M2TS_PROBE_STEPS)
+  {
+    const std::vector<std::byte> m2ts{ReadDiscFile(discRoot, clipPath, probe)};
+    if (m2ts.empty())
+      return {};
+    IgComposition composition{ParseFirstComposition(ExtractElementaryStream(m2ts, location.pid))};
+    if (composition.valid)
+      return composition;
+    if (m2ts.size() < probe)
+      break; // the whole clip was read
+  }
+  CLog::LogF(LOGDEBUG, "playlist {} clip {} PID {:#x}: no interactive composition found", playlist,
+             location.clip, location.pid);
+  return {};
 }
 
 // Present a page's buttons in the order the disc states: the numeric-select
@@ -1183,32 +1217,30 @@ CHDMVMenuNavigator::MenuStatedEpisodes CHDMVMenuNavigator::GetMenuStatedEpisodes
     menuQueue.push_back({firstMenu, state});
     std::set<std::pair<unsigned int, decltype(VmState::gpr)>> menusVisited{
         {firstMenu, state.gpr}};
+    std::map<unsigned int, IgComposition> compositions;
+    unsigned int menusProcessed{0};
     std::vector<unsigned int> episodePlaylists;
     std::set<unsigned int> episodeSeen;
     std::set<unsigned int> playAllSeen;
 
-    while (!menuQueue.empty() && menusVisited.size() <= MAX_MENUS_FOLLOWED)
+    while (!menuQueue.empty())
     {
       const MenuVisit visit{std::move(menuQueue.front())};
       menuQueue.pop_front();
+      ++menusProcessed;
       const unsigned int menuPlaylist{visit.playlist};
 
-      const IgLocation& location{igLocations.at(menuPlaylist)};
-      const std::vector<std::byte> m2ts{
-          ReadDiscFile(discRoot,
-                       URIUtils::AddFileToFolder("BDMV", "STREAM",
-                                                 fmt::format("{:05}.m2ts", location.clip)),
-                       MAX_M2TS_PROBE_SIZE)};
-      if (m2ts.empty())
-        continue;
-      const IgComposition composition{
-          ParseFirstComposition(ExtractElementaryStream(m2ts, location.pid))};
+      // one read and parse per menu clip, however many register states walk it
+      auto compositionIt{compositions.find(menuPlaylist)};
+      if (compositionIt == compositions.end())
+        compositionIt =
+            compositions
+                .emplace(menuPlaylist,
+                         ReadMenuComposition(discRoot, menuPlaylist, igLocations.at(menuPlaylist)))
+                .first;
+      const IgComposition& composition{compositionIt->second};
       if (!composition.valid)
-      {
-        CLog::LogF(LOGDEBUG, "playlist {} clip {} PID {:#x}: no interactive composition found",
-                   menuPlaylist, location.clip, location.pid);
         continue;
-      }
       CLog::LogF(LOGDEBUG, "playlist {} menu: {} page(s), ui model {}", menuPlaylist,
                  composition.pages.size(), composition.popupUi ? "pop-up" : "always-on");
 
@@ -1227,8 +1259,10 @@ CHDMVMenuNavigator::MenuStatedEpisodes CHDMVMenuNavigator::GetMenuStatedEpisodes
                 std::ranges::find(episodeTargets, played) == episodeTargets.end())
               episodeTargets.emplace_back(played);
             // buttons can also lead to further menus (page structure aside); a
-            // menu playlist ends the run, so buttonState is what it shows with
+            // menu playlist ends the run, so buttonState is what it shows with.
+            // Nothing is queued past the cap on menus processed.
             if (menuPlaylists.contains(played) &&
+                menusProcessed + menuQueue.size() < MAX_MENUS_FOLLOWED &&
                 menusVisited.emplace(played, buttonState.gpr).second)
               menuQueue.push_back({played, buttonState});
           }
