@@ -3260,13 +3260,21 @@ void CVideoPlayer::SegDrainPass()
     const char* why = nullptr;
     bool tail = false;
     auto* audio = dynamic_cast<CVideoPlayerAudio*>(m_VideoPlayerAudio.get());
+    // a paused tail is closed on its resume: a close now would flush the sink (A's speed 0)
+    const bool paused = m_streamPlayerSpeed == DVD_PLAYSPEED_PAUSE || m_clock.IsPaused();
     if (!m_segDrain.audioDrains)
       why = "not draining";
     else if (audio && audio->DrainStateTail())
     {
-      why = "tail reached";
-      tail = true;
+      if (!paused)
+      {
+        why = "tail reached";
+        tail = true;
+      }
     }
+    // a stream out of sync (a re-sync in the tail) takes no data: its marker never comes
+    else if (m_CurrentAudio.syncState != IDVDStreamPlayer::SYNC_INSYNC)
+      why = "left sync";
     else if (!m_VideoPlayerAudio->IsPlayerRunning())
       why = "the audio thread ended";
     else if (IAE* ae = CServiceBroker::GetActiveAE(); ae && ae->IsSuspended())
@@ -3283,6 +3291,8 @@ void CVideoPlayer::SegDrainPass()
       why = "not draining";
     else if (video && video->DrainStateTail())
       why = "drained";
+    else if (m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC)
+      why = "left sync";
     else if (!m_VideoPlayerVideo->IsPlayerRunning())
       why = "the video thread ended";
     if (why)
@@ -3354,9 +3364,9 @@ bool CVideoPlayer::SegDrainKeeps(CDVDMsg& msg) const
 {
   // a pause or a resume holds or continues the tail; the players' reports and the replies
   // change no timeline; a key press reaches the disc (its effect on playback arrives as one of
-  // the others). Everything else ends the tail first and then runs as after today's closes.
+  // the others). Everything else stays queued until the tails are closed (HandleMessages).
   // Inside an open (superseded) start a speed is parked until START, which only the reopen
-  // after the tails brings: kept, a resume would never reach the paused tail (review)
+  // after the tails brings: taken now, a resume would never reach a paused tail
   if (msg.IsType(CDVDMsg::PLAYER_SETSPEED))
   {
     const auto& speed = static_cast<CDVDMsgPlayerSetSpeed&>(msg);
@@ -8819,7 +8829,8 @@ void CVideoPlayer::Process()
     }
     // 5.E2-9b D1.4 (r7 L3, L5): a speed an exit kept while lost, applied on the first pass back,
     // before anything below reads the speed
-    if (m_txPendingSpeed != INT_MIN && !TxOpen())
+    // rp-review 12-12 player_core #6 step 3: not on a draining tail (an ff/rw/tempo speed)
+    if (m_txPendingSpeed != INT_MIN && !TxOpen() && !m_segDrain.active)
     {
       const int pending = m_txPendingSpeed;
       if (m_startHeld)
@@ -8854,11 +8865,14 @@ void CVideoPlayer::Process()
     // the stall check would take a scheduled display resume's lead for a stall
     if (m_displayResumeScheduled.exchange(false))
       m_syncTimer.Set(1350ms);
-    if (m_audioOffsetToAudio)
+    // rp-review 12-12 player_core #6 step 3: neither re-lands a draining audio stream nor skips
+    // on a time that is not the tail's; both run after the tails, as after today's wait
+    if (m_audioOffsetToAudio && !m_segDrain.active)
       ApplyAudioOffset();
 
     // check if in an edit (cut or commercial break) that should be automatically skipped
-    CheckAutoSceneSkip();
+    if (!m_segDrain.active)
+      CheckAutoSceneSkip();
 
     // rp-review 12-12 player_core #6 step 3: a stream whose tail is in closes (SEGDRAIN)
     SegDrainPass();
@@ -8888,7 +8902,6 @@ void CVideoPlayer::Process()
       // segment's tails play out; the next segment opens once SEGDRAIN has closed them
       if (m_segDrain.active)
       {
-        UpdatePlayState(200);
         CThread::Sleep(10ms);
         continue;
       }
@@ -12041,16 +12054,20 @@ void CVideoPlayer::HandleMessages()
 {
   std::shared_ptr<CDVDMsg> pMsg = nullptr;
 
-  while (!TxSpeedWaits() && m_messenger.Get(pMsg, 0ms) == MSGQ_OK)
+  // rp-review 12-12 player_core #6 step 3: while the tails play out (SEGDRAIN) only the kept
+  // messages and a next file are taken; the rest stay queued, in order, and run after the
+  // closes, as they did after today's wait. The boundary's own DEMUXER_RESET or BD-J
+  // GENERAL_FLUSH, queued by NextStream() before the transition, must not cut the tail (review)
+  const auto next = [this, &pMsg]
   {
-    // rp-review 12-12 player_core #6 step 3: a message that changes the timeline ends the
-    // segment's tails first (flushed), and then runs as after today's closes
-    if (m_segDrain.active && !SegDrainKeeps(*pMsg))
-    {
-      CLog::Log(LOGINFO, "SEGDRAIN message {} ends the tails",
-                static_cast<int>(pMsg->GetMessageType()));
-      SegDrainEnd("message");
-    }
+    if (!m_segDrain.active)
+      return m_messenger.Get(pMsg, 0ms);
+    return m_messenger.GetFirstOf(
+        pMsg, [this](CDVDMsg& m) { return SegDrainKeeps(m) || m.IsType(CDVDMsg::PLAYER_OPENFILE); },
+        0ms);
+  };
+  while (!TxSpeedWaits() && next() == MSGQ_OK)
+  {
     if (pMsg->IsType(CDVDMsg::PLAYER_OPENFILE) &&
         m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) == 0)
     {
