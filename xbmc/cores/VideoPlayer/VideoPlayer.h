@@ -1043,6 +1043,8 @@ protected:
   void PublishHoldOnDisplayLoss();
   //! a display gone for 15 s becomes an ordinary pause (user ruling Q6)
   void ConvertLostDisplayToPause();
+  //! bluray #15 B5: a loss that met a pause already told the disc clock's owner it is a pause
+  std::atomic_bool m_lostPauseToDiscTime{false};
   //! 5.E2-7 (C2): the conversion's halves (speeds; callback and PVR), the reset's body and the
   //! PLAYER_OPENFILE branch, each moved out unchanged
   void ConvertToPauseSpeeds();

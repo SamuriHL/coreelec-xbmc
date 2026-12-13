@@ -6948,9 +6948,20 @@ void CVideoPlayer::TxSpanConvertPass()
     return;
   }
   auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
-  if (!winSystem || winSystem->DisconnectedForMs() < 15000 ||
-      UserSpeed() == DVD_PLAYSPEED_PAUSE || !CanPause())
+  if (!winSystem || winSystem->DisconnectedForMs() < 15000)
     return;
+  if (UserSpeed() == DVD_PLAYSPEED_PAUSE || !CanPause())
+  {
+    // rp-review 12-12 bluray #15 B5: a span that met a pause is a pause from here as well: disc
+    // time runs through it, told once
+    if (std::exchange(m_txSpanDiscLost, false))
+    {
+      CLog::Log(LOGINFO, "TXLOSS span: display lost for {} ms in a pause: disc time runs",
+                winSystem->DisconnectedForMs());
+      m_discTime.SetDisplayLost(false);
+    }
+    return;
+  }
   m_txSpanConverted = true;
   CLog::Log(LOGINFO, "VideoPlayer: display lost for {} ms, now an ordinary pause",
             winSystem->DisconnectedForMs());
@@ -8421,9 +8432,21 @@ void CVideoPlayer::PublishHoldOnDisplayLoss()
 void CVideoPlayer::ConvertLostDisplayToPause()
 {
   auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
-  if (!winSystem || winSystem->DisconnectedForMs() < 15000 ||
-      UserSpeed() == DVD_PLAYSPEED_PAUSE || !CanPause())
+  if (!winSystem || winSystem->DisconnectedForMs() < 15000)
     return;
+  if (UserSpeed() == DVD_PLAYSPEED_PAUSE || !CanPause())
+  {
+    // rp-review 12-12 bluray #15 B5: a loss that met a pause (or a stream that cannot pause) is
+    // a pause from here as well: disc time runs through it, told once, as after a conversion
+    if (aml_presentation_validated() && m_lossState.load() == LossState::LOST &&
+        !m_lostPauseToDiscTime.exchange(true))
+    {
+      CLog::Log(LOGINFO, "VideoPlayer: display lost for {} ms in a pause: disc time runs",
+                winSystem->DisconnectedForMs());
+      m_discTime.SetDisplayLost(false);
+    }
+    return;
+  }
   LossState expected = LossState::LOST;
   if (!m_lossState.compare_exchange_strong(expected, LossState::CONVERTING))
     return;
@@ -16635,6 +16658,7 @@ void CVideoPlayer::OnLostDisplay()
   m_renderManager.SetDisplayLost(true);
   m_clock.Pause(true);
   m_lossState = LossState::LOST;
+  m_lostPauseToDiscTime = false;
   m_discTime.SetDisplayLost(true);
   if (wordT)
     OUTPUT::COutputWorker::Get().WordFrozen(wordT, newcomer, ToWordHead(WordHeadNow(LossState::LOST)));
