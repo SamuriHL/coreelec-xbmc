@@ -26743,5 +26743,5 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#60399"
-msgid "Send Dolby Vision video to a display-led TV with the title's own colour format and metadata, without converting it first. This is the most precise output. Turn it off if colours look wrong on your TV. Applies to Dolby Vision titles only."
+msgid "Experimental. Send Dolby Vision video to a display-led TV in the title's own colour format and metadata, without converting it first. Turn it off if colours look wrong on your TV. Applies to Dolby Vision titles only."
 msgstr ""
