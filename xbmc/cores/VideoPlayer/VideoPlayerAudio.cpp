@@ -157,6 +157,7 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
   m_packetsDropped = false;
   // a previous CloseStream left the create-abort set
   m_audioSink.AbortCreate(false);
+  m_drainAbort = false;
   m_sinkCreateFailed = false;
 
 
@@ -219,6 +220,8 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
 {
   bool bWait = bWaitForBuffers && m_speed > 0 && !CServiceBroker::GetActiveAE()->IsSuspended();
   m_closeDraining = bWait;
+  // rp-review 12-12 player_core #6 step 2: a hooked close's last frame ends on events (D8)
+  m_closeOnEvents = bWait && m_drainHeldHook;
 
   // wait until buffers are empty; a gated queue is not decoded (with the clock paused the
   // wait's budget is 30 s)
@@ -935,6 +938,11 @@ void CVideoPlayerAudio::WorkerFinishPending(DVDAudioFrame& audioframe)
   // a stop (not a draining close) flushes it right after, as today's write never held it
   if (!m_closeDraining || (!m_padPending && audioframe.framesOut >= audioframe.nb_frames))
     return;
+  if (m_closeOnEvents)
+  {
+    WorkerFinishPendingOnEvents(audioframe);
+    return;
+  }
   // one deadline, not re-armed: a stopped sink cannot hold the close
   const auto end = std::chrono::steady_clock::now() +
                    std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -958,6 +966,63 @@ void CVideoPlayerAudio::WorkerFinishPending(DVDAudioFrame& audioframe)
     poll(&fd, 1, m_audioSink.ArmSpaceWake() ? 50 : 1);
   }
   CLog::Log(LOGWARNING, "CVideoPlayerAudio - close: the last frame not taken by the sink in time");
+}
+
+void CVideoPlayerAudio::WorkerFinishPendingOnEvents(DVDAudioFrame& audioframe)
+{
+  // rp-review 12-12 player_core #6 step 2 (D8): a hooked draining close's last frame ends on the
+  // sink's events, not on a deadline: the sink takes it (a buffer back wakes the fd), the engine
+  // suspends, the sink has no stream, a stop (AbortDrain), or the clock is held (a display hold:
+  // its RESUME is P's, and P waits for this thread). The old deadline is kept as a log only.
+  // The poll's 50 ms reads the states that have no fd of their own
+  using namespace std::chrono;
+  const auto since = steady_clock::now();
+  const auto limit = duration_cast<steady_clock::duration>(duration<double>(
+      m_audioSink.GetDelay() / DVD_TIME_BASE + audioframe.duration / DVD_TIME_BASE + 2.0));
+  bool lateLogged = false;
+  const char* why = nullptr;
+  for (;;)
+  {
+    if (m_padPending)
+    {
+      m_padFrame.framesOut += m_audioSink.AddPackets(m_padFrame);
+      if (m_padFrame.framesOut >= m_padFrame.nb_frames)
+        m_padPending = false;
+    }
+    if (!m_padPending && audioframe.framesOut < audioframe.nb_frames)
+      audioframe.framesOut += m_audioSink.AddPackets(audioframe);
+    if (!m_padPending && audioframe.framesOut >= audioframe.nb_frames)
+      return;
+    if (m_drainAbort)
+      why = "stop";
+    else if (m_audioSink.IsEngineSuspended())
+      why = "the engine suspended";
+    else if (!m_audioSink.HasStream())
+      why = "the sink has no stream";
+    else if (m_pClock->IsPaused())
+      why = "the clock is held";
+    if (why)
+      break;
+    if (!lateLogged && steady_clock::now() - since > limit)
+    {
+      lateLogged = true;
+      CLog::Log(LOGWARNING,
+                "CVideoPlayerAudio - close: the last frame not taken after the sink's delay + "
+                "the frame + 2 s ({} ms), still writing",
+                duration_cast<milliseconds>(limit).count());
+    }
+    uint64_t events = 0;
+    [[maybe_unused]] ssize_t n = read(m_wakeFd, &events, sizeof(events));
+    struct pollfd fd = {m_wakeFd, POLLIN, 0};
+    poll(&fd, 1, m_audioSink.ArmSpaceWake() ? 50 : 1);
+  }
+  CLog::Log(LOGINFO, "CVideoPlayerAudio - close: the last frame's write ended ({}) after {} ms",
+            why, duration_cast<milliseconds>(steady_clock::now() - since).count());
+}
+
+void CVideoPlayerAudio::AbortDrain()
+{
+  m_drainAbort = true;
 }
 
 bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)

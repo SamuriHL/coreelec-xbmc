@@ -312,6 +312,12 @@ void CAudioSinkAE::AbortCreate(bool abort)
   m_abortCreate = abort;
 }
 
+bool CAudioSinkAE::HasStream()
+{
+  std::unique_lock lock(m_critSection);
+  return m_pAudioStream != nullptr;
+}
+
 bool CAudioSinkAE::IsEngineSuspended() const
 {
   IAE* ae = CServiceBroker::GetActiveAE();

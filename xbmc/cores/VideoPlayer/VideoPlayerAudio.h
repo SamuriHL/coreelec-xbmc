@@ -61,6 +61,8 @@ public:
   }
   void FlushMessages() override { m_messageQueue.Flush(); }
   void SetStartGated(bool gated) override { m_startGated = gated; }
+  //! rp-review 12-12 player_core #6 step 2: a stop ends a draining close's last write (main)
+  void AbortDrain() override;
 
   void SetDynamicRangeCompression(long drc) override { m_audioSink.SetDynamicRangeCompression(drc); }
   float GetDynamicRangeAmplification() const override { return 0.0f; }
@@ -216,10 +218,13 @@ protected:
                                bool immediate,
                                bool pending);
   void WorkerFinishPending(DVDAudioFrame& audioframe);
+  void WorkerFinishPendingOnEvents(DVDAudioFrame& audioframe);
   bool m_worker = false;
   int m_wakeFd = -1;
   bool m_padPending = false;
   std::atomic_bool m_closeDraining{false};
+  std::atomic_bool m_closeOnEvents{false}; //!< a hooked close: the last write ends on events
+  std::atomic_bool m_drainAbort{false}; //!< the player stops (main's AbortDrain)
   std::function<EDrainHeld()> m_drainHeldHook; //!< set and called on P only
   //! rp-review 12-12 player_core #6: a hooked draining close waits for its tail marker (P)
   bool WaitDrainTail();

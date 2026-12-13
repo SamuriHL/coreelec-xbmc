@@ -67,6 +67,8 @@ public:
   //! which must not cut a draining close short.
   void AbortCreate(bool abort);
   bool IsEngineSuspended() const;
+  //! false: nothing can take a frame (no stream, e.g. a failed re-create)
+  bool HasStream();
 
   double GetClock() override;
   double GetClockSpeed() override;

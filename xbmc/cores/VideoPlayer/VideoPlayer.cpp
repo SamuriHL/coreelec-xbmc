@@ -1353,6 +1353,7 @@ bool CVideoPlayer::CloseFile(bool reopen)
 
   // a draining close in progress must not hold up the stop
   m_VideoPlayerVideo->AbortDrain();
+  m_VideoPlayerAudio->AbortDrain();
 
   // wait for the main thread to finish up
   // since this main thread cleans up all other resources and threads
