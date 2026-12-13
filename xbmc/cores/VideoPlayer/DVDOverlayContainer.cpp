@@ -306,6 +306,8 @@ void CDVDOverlayContainer::PostUntimedSnapshot()
 void CDVDOverlayContainer::NotePresentedSegment(unsigned int gen)
 {
   std::unique_lock lock(*this);
+  if (gen > m_presentedSegment.load())
+    m_presentedSegment = gen;
   if (gen <= m_releasedSegment)
     return;
   bool released = false;

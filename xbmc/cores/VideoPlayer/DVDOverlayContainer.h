@@ -11,6 +11,7 @@
 #include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "threads/CriticalSection.h"
 
+#include <atomic>
 #include <memory>
 
 class CDVDInputStreamNavigator;
@@ -56,6 +57,8 @@ public:
   //! a picture of this segment generation is being presented: menu pages that
   //! waited for it (6.1) become current
   void NotePresentedSegment(unsigned int gen);
+  //! bluray #15 B12: the newest segment generation a picture was presented of (lock free)
+  unsigned int PresentedSegment() const { return m_presentedSegment.load(); }
   //! every menu page still waiting for its picture becomes current
   void ReleasePendingMenu();
   bool HasPendingMenu();
@@ -94,6 +97,7 @@ private:
 
   VecOverlays m_overlays;
   unsigned int m_releasedSegment = 0; //!< pages of this generation or older are current
+  std::atomic<unsigned int> m_presentedSegment{0}; //!< the newest generation presented
   uint64_t m_untimedChanges = 0; //!< 5.G2 GT-5: the change counter
   bool m_destroying = false; //!< 5.G2 GT-5: in the destructor: no registration, no post
 };

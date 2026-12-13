@@ -1831,6 +1831,9 @@ protected:
     uint32_t markGen = 0;
     double markPendingClock = DVD_NOPTS_VALUE;
     std::chrono::steady_clock::time_point markPendingSince{};
+    // bluray #15 B12: the read side's segment generation at the push (never older than the
+    // stamp's own): due once a picture of a later generation is presented
+    unsigned int segmentGen = 0;
   };
   std::deque<SDiscTimelineEvent> m_discTimelineEvents;
   std::deque<DemuxPacket*> m_pendingElPackets;

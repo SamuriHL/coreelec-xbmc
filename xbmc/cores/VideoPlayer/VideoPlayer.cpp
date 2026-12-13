@@ -2491,7 +2491,12 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
         m_discClockWaitSince = std::chrono::steady_clock::now();
       break;
     }
-    if (!flushAll && due != DVD_NOPTS_VALUE && clock < due)
+    // rp-review 12-12 bluray #15 B12: a picture of a later segment is on screen, so every
+    // picture of this entry's segment was presented: its stamp's timeline is gone, due now
+    // (only this comparison; the waits above still apply)
+    const bool timelineLeft = !flushAll && aml_presentation_validated() &&
+                              m_overlayContainer.PresentedSegment() > ev.segmentGen;
+    if (!flushAll && due != DVD_NOPTS_VALUE && clock < due && !timelineLeft)
     {
       // A stamp further ahead than the maximum queue depth (plus margin)
       // cannot be a real future position - the clock was corrected
@@ -15287,6 +15292,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       // player thread, so that IS the decision position). No packet yet ->
       // no queue between VM and viewer -> apply immediately via NOPTS.
       m_discTimelineEvents.push_back({m_CurrentVideo.dts, menuState, nullptr});
+      m_discTimelineEvents.back().segmentGen = m_segmentGen;
       break;
     }
     case BD_EVENT_PLAYLIST:
@@ -15297,6 +15303,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       // early. Demux machinery reads m_titleInfo directly and is unaffected.
       const auto& ui = *static_cast<std::shared_ptr<const BlurayTitleUiSnapshot>*>(pData);
       m_discTimelineEvents.push_back({m_CurrentVideo.dts, 0, ui});
+      m_discTimelineEvents.back().segmentGen = m_segmentGen;
       break;
     }
     case BD_EVENT_BDJ_PRESENTATION_STAMP:
@@ -15362,7 +15369,9 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
             m_discTimelineEvents.back().bdjReleaseSeq != 0 &&
             m_discTimelineEvents.back().presentPts == DVD_NOPTS_VALUE &&
             !m_discTimelineEvents.back().endOfPlaylist && !m_discTimelineEvents.back().markPending &&
-            m_discTimelineEvents.back().stampPts == stamp)
+            m_discTimelineEvents.back().stampPts == stamp &&
+            (!aml_presentation_validated() ||
+             m_discTimelineEvents.back().segmentGen == m_segmentGen))
         {
           m_discTimelineEvents.back().awaitSegment |=
               holdsStart(m_discTimelineEvents.back().bdjReleaseSeq, upto);
@@ -15374,6 +15383,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
         ev.awaitSegment = holdsStart(pushed, upto);
         ev.presentPts = presentPts;
         ev.endOfPlaylist = endBatch && upto == seq;
+        ev.segmentGen = m_segmentGen;
         m_discTimelineEvents.push_back(ev);
         pushed = upto;
       };
@@ -15411,6 +15421,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
             ev.markGen = readGen;
             ev.markPendingSince = std::chrono::steady_clock::now();
             ev.endOfPlaylist = endBatch && mark.seq == seq;
+            ev.segmentGen = m_segmentGen;
             m_discTimelineEvents.push_back(ev);
             m_bdjMarksPending = true;
             CLog::Log(LOGDEBUG, "CVideoPlayer: BD-J mark (seq {}) waits for its clip's packets",
