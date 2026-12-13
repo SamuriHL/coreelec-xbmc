@@ -1886,7 +1886,6 @@ bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job,
   // rule S1', main's handler
   CPresentationCoordinator* const coordinator = m_coordinator.get();
   const uint64_t newEpoch = job.uiEpoch;
-  const auto start = std::chrono::steady_clock::now();
   bool forgot = false;
   {
     // 1. the asserts first: every buffer main locked is in C's returned list, and C holds no
@@ -1897,15 +1896,11 @@ bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job,
       return !coordinator->HoldsUiEpochBelow(newEpoch) &&
              static_cast<int>(m_guiReturned.size()) == m_guiLocked;
     };
-    bool ok = drained();
-    // 2. bounded by the lost-flip bound (FLIP_LOST_NS), inside main's own request (D3). After
-    //    S1' everything is returned before the reply, so a wait here detects an m_guiLocked leak
-    //    (a count with no buffer behind it), not a flip still landing
-    while (!ok && std::chrono::steady_clock::now() - start < 500ms)
-    {
-      KODI::TIME::Sleep(10ms);
-      ok = drained();
-    }
+    // 2. read once, never waited for (I1): S1''s reclaim (ReclaimPlane, on W or C) handed every
+    //    buffer below the epoch back before the reply was queued, and a submit after it is
+    //    refused at once, so a miss here is an m_guiLocked leak (a count with no buffer behind
+    //    it), which no wait would end
+    const bool ok = drained();
     if (!ok)
     {
       // 3. no retry, nothing left unbounded
