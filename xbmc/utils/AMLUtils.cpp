@@ -54,7 +54,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <map>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -67,6 +69,20 @@ extern "C"
 }
 
 #include <amcodec/codec.h>
+
+namespace
+{
+// CSysfsPath::Get<int>() hands back an uninitialised int when nothing could be
+// read (a missing file sets failbit, not badbit): nullopt here instead
+std::optional<int> aml_read_sysfs_int(const char* path)
+{
+  std::ifstream file(path);
+  int value = 0;
+  if (!(file >> value))
+    return std::nullopt;
+  return value;
+}
+} // namespace
 
 int aml_get_cpufamily_id()
 {
@@ -134,7 +150,8 @@ static std::atomic<bool> s_knobForceProcess{false};
 
 void aml_knob_force_process_init()
 {
-  CSysfsPath knob{"/sys/module/aml_media/parameters/knob_force_process"};
+  constexpr const char* KNOB = "/sys/module/aml_media/parameters/knob_force_process";
+  CSysfsPath knob{KNOB};
   if (!knob.Exists())
   {
     s_knobForceProcess = false;
@@ -150,7 +167,7 @@ void aml_knob_force_process_init()
   try
   {
     knob.Set(want);
-    got = knob.Get<int>().value_or(-1);
+    got = aml_read_sysfs_int(KNOB).value_or(-1);
   }
   catch (const std::exception& e)
   {
@@ -403,7 +420,7 @@ bool aml_support_dolby_vision()
       if (!support_info.Exists())
         break;
 
-      const auto val = support_info.Get<int>();
+      const auto val = aml_read_sysfs_int("/sys/class/amdolby_vision/support_info");
       if (val.has_value() && (val.value() & 7) == 7)
       {
         support_dv = 1;
@@ -1021,7 +1038,8 @@ static void dv_teardown_to_bypass()
   //    all, so none of that ever runs: the VSIF stays latched and only a reboot
   //    clears it. Six vsyncs at 23.976 is 250ms, and a 24p title has just closed,
   //    so the bound has to clear that with room.
-  CSysfsPath dv_status{"/sys/module/aml_media/parameters/dolby_vision_status"};
+  constexpr const char* DV_STATUS = "/sys/module/aml_media/parameters/dolby_vision_status";
+  CSysfsPath dv_status{DV_STATUS};
   if (!dv_status.Exists())
   {
     // Without the status we cannot tell whether the transition completed, and
@@ -1035,10 +1053,10 @@ static void dv_teardown_to_bypass()
     // "the teardown finished" and falling through on a read error lands on
     // exactly the branch that strands the VSIF.
     const auto start = std::chrono::steady_clock::now();
-    while (dv_status.Get<int>().value_or(-1) != 0 &&
+    while (aml_read_sysfs_int(DV_STATUS).value_or(-1) != 0 &&
            (std::chrono::steady_clock::now() - start) < std::chrono::milliseconds(400))
       usleep(10000);
-    if (dv_status.Get<int>().value_or(-1) != 0)
+    if (aml_read_sysfs_int(DV_STATUS).value_or(-1) != 0)
       CLog::Log(LOGWARNING, "aml_dv_release_disc_engage: DV core still busy after "
                             "400ms - the SDR transition may not have been emitted, "
                             "sink could stay DV-latched");
@@ -1658,7 +1676,8 @@ int aml_dv_fix_tier()
   // the kernel owns the SoC matrix (0051); it is fixed at probe
   static const int tier = []
   {
-    const int value = CSysfsPath(DV_FIX_TIER).Get<int>().value_or(0);
+    // a kernel without 0051 (no param) or an unreadable one: tier 0
+    const int value = aml_read_sysfs_int(DV_FIX_TIER).value_or(0);
     return value >= 0 && value <= 2 ? value : 0;
   }();
   return tier;
