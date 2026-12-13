@@ -372,6 +372,9 @@ protected:
   std::atomic_bool m_guiInputsStale{false};
   //! W counts a reply main gave up on, main uncounts it when it takes it (P5-9's timer waits)
   std::atomic_int m_lateReplies{0};
+  //! main: its last pump with no request out was a modal's nested one (fold sessions), where
+  //! late replies wait for the modal to close: D12, the retry and owed Restore do not wait there
+  std::atomic_bool m_pumpNested{false};
   //! main: hotplug tables applied (a late reply posted before one maps its resolution by value)
   uint64_t m_hotplugTables{0};
 

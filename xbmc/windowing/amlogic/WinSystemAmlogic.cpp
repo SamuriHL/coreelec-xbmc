@@ -258,6 +258,9 @@ bool CWinSystemAmlogic::MessagePump()
   {
     const bool nested =
         CServiceBroker::GetGUI() && CServiceBroker::GetGUI()->GetWindowManager().IsNested();
+    // D12: only under fold, whose run order refuses a late reply older than a Restore applied
+    // meanwhile (transaction_off keeps today's wait)
+    m_pumpNested = nested && aml_transaction_fold();
     if (m_lateReplies == 0 || nested)
     {
       m_guiInputsStale = false;
@@ -834,9 +837,11 @@ void CWinSystemAmlogic::OwedRestoreCheck(const char* why)
     std::unique_lock lock(m_replyMutex);
     replyQueued = !m_replies.empty();
   }
-  // HotplugRetryTick's wait: no Restore beside main's set or an unapplied reply
+  // HotplugRetryTick's wait: no Restore beside main's set or an unapplied reply. D12: a late
+  // reply held by a modal's nested pump is not waited for (applied after the modal closes, its
+  // run order decides)
   if (IsHotplugPending() || replyQueued || m_applyingReply || m_mainRequests > 0 ||
-      m_guiInputsStale || m_lateReplies > 0)
+      m_guiInputsStale || (m_lateReplies > 0 && !m_pumpNested))
   {
     OUTPUT::COutputWorker::Get().PostAfter(OUTPUT::Lane::RESTORE, "owed restore", 50ms,
                                            [this, why] { OwedRestoreCheck(why); });
@@ -1938,7 +1943,8 @@ void CWinSystemAmlogic::HotplugRetryTick(uint64_t gen)
       (OUTPUT::SettleGatesOnW() ? m_resetPending.load()
                                 : (m_delayDispReset || m_resetPending) && IsPresentationReady()) ||
       replyQueued ||
-      m_applyingReply || m_mainRequests > 0 || m_guiInputsStale || m_lateReplies > 0)
+      m_applyingReply || m_mainRequests > 0 || m_guiInputsStale ||
+      (m_lateReplies > 0 && !m_pumpNested))
   {
     PostHotplugRetryTick(gen, 50ms);
     return;
