@@ -606,7 +606,19 @@ void CVideoPlayerAudio::Process()
       {
         if (speed != m_speed)
         {
-          if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
+          // From one playing speed to another the stream was never paused: a resume
+          // makes the sink write a period of silence into the running audio, which
+          // then plays that much late for the rest of the stream
+          if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC && IsPlayingSpeed(m_speed) &&
+              aml_presentation_validated())
+          {
+            m_stalled = false;
+            CLog::Log(LOGINFO,
+                      "CVideoPlayerAudio: speed {} -> {} between playing speeds, the sink "
+                      "is not resumed",
+                      m_speed, static_cast<int>(speed));
+          }
+          else if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
           {
             // a lost display's hold resumes at the return
             if (!HeldForDisplay())
