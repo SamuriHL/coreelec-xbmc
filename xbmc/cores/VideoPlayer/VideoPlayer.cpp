@@ -2865,9 +2865,18 @@ bool CVideoPlayer::WaitStartAtBoundary()
   }
   // rp-review 12-12 bluray #15 B1: an open transaction start owns the start in progress (its
   // settle can withhold the first picture for seconds): held until it resolves, under its own
-  // bounds, as for a shut start gate. Only while its picture can come from what is queued
-  if (aml_presentation_validated() && TxOpen() &&
-      (m_CurrentVideo.id < 0 || starting(m_CurrentVideo, m_VideoPlayerVideo->HasData())))
+  // bounds, as for a shut start gate. Only while its picture can come from what is queued.
+  // Its video closed (or its open failed): no picture owner, released at once. A menu-domain
+  // start has no bound that does not need its picture: the 3 s below (its decoder, a dead peer)
+  if (aml_presentation_validated() && TxOpen() && m_CurrentVideo.id < 0)
+  {
+    if (!std::exchange(m_txBoundaryOpenLogged, true))
+      CLog::Log(LOGINFO, "TXSTART boundary released: the open start has no video");
+    m_boundaryStartWaitSince = {};
+    return false;
+  }
+  if (aml_presentation_validated() && TxOpen() && !m_txMenuDomain &&
+      starting(m_CurrentVideo, m_VideoPlayerVideo->HasData()))
   {
     if (!std::exchange(m_txBoundaryOpenLogged, true))
       CLog::Log(LOGINFO, "TXSTART boundary held until the open start resolves ({})",
@@ -2886,8 +2895,8 @@ bool CVideoPlayer::WaitStartAtBoundary()
   {
     // rp-review 12-12 bluray #15 step 1: every BD/start wall-clock bound that fires is a defect
     // (an event that never came), logged as RPTIMEOUT <name> for the gates to count. B1: left
-    // for a start no owner holds (no gate, E1 hold or open transaction): a stream with data
-    // that does not reach sync waits on its decoder
+    // for a start no owner holds (no gate, E1 hold or open transaction outside the menu domain):
+    // a stream with data that does not reach sync waits on its decoder
     CLog::Log(LOGERROR, "RPTIMEOUT boundary: streams still not started 3s after a stream boundary, "
                         "releasing it (video {} audio {})",
               static_cast<int>(m_CurrentVideo.syncState),
@@ -3444,12 +3453,16 @@ void CVideoPlayer::CheckMenuPageWait()
   }
   const auto now = std::chrono::steady_clock::now();
   // a held start's first picture is on its way; rp-review 12-12 bluray #15 B2: so is the
-  // picture of a start still open (gate shut or transaction open), under the start's own bounds
-  if (m_startHeld || (aml_presentation_validated() && (StartGateShut() || TxOpen())))
+  // picture of a start still open (gate shut, or a transaction open outside the menu domain with
+  // its video open), under the start's own bounds. A menu-domain start has none that does not
+  // need its picture: its 3 s below (the decoder, a dead peer)
+  if (m_startHeld ||
+      (aml_presentation_validated() &&
+       (StartGateShut() || (TxOpen() && !m_txMenuDomain && m_CurrentVideo.id >= 0))))
     m_menuPageWaitSince = now;
   else if (now - m_menuPageWaitSince > 3s)
   {
-    // left for a started stream whose decoder presents nothing
+    // left for a decoder that presents nothing (a started stream, or a menu-domain start)
     CLog::Log(LOGERROR, "RPTIMEOUT menupage: menu page shown without its picture (3s)");
     m_overlayContainer.ReleasePendingMenu();
     m_menuPageWaiting = false;
