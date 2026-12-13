@@ -101,6 +101,10 @@ public:
   //! it does not, the idle-input threshold is short by exactly the filler size
   //! and a benign park falls through to a decoder flush.
   void          SetFelIdrPadding(bool enabled) { m_felIdrPadding = enabled; }
+  //! @brief Whether the last OpenDecoder opened the decoder for Dolby Vision
+  //! layers (gcodec.dv_enable: the base decoder takes the merged EL). Valid
+  //! from OpenDecoder's return to the next OpenDecoder or CloseDecoder.
+  bool          DvDecodeEnabled() const { return m_dvDecodeEnabled; }
 
   void          SetSpeed(int speed);
   void          SetDrain(bool drain, bool endOfStream = false);
@@ -316,6 +320,7 @@ private:
   // parked still ABOVE the idle-input threshold below, which would turn a
   // benign park into a decoder flush - so the threshold moves with the pad.
   bool            m_felIdrPadding = false;
+  bool            m_dvDecodeEnabled = false; //!< see DvDecodeEnabled()
   bool            m_drainPadded = false; //!< this drain's padding is written
   bool            m_decoderEos = false; //!< end of input signalled to the decoder
   bool            m_resetAfterEos = false; //!< input resumed after one: the decoder must be reinit

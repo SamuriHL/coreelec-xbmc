@@ -642,6 +642,7 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
   if (hints.dovi.dv_profile > 0)
     m_streamMeta.doviConfig = AMLSerializeDoviConfig(hints.dovi);
   m_dualLayer = hints.dovi.el_present_flag;
+  m_dvMergeLatchOn = aml_presentation_validated();
 
   m_pendingMeta = m_streamMeta;
   m_lastMeta = std::make_shared<const AMLFrameMetadata>(m_streamMeta);
@@ -694,6 +695,8 @@ void CDVDVideoCodecAmlogic::Close(void)
   m_packagesOverflowLogged = false;
   m_restartDemuxDts = DVD_NOPTS_VALUE;
   m_flushReplayReset = false;
+  m_dvMerge = -1;
+  m_dvMergeLive = -1;
 
   m_videoBufferPool = nullptr;
 
@@ -966,7 +969,31 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
       // Merge BL+EL whenever the DV core will actually run -- including the VS10
       // path on a non-DV display, so profile 7 FEL titles are reconstructed
       // (BL+EL+RPU) and tone-mapped by VS10 rather than played base-layer-only.
-      if (packet.isDualStream && aml_dv_core_active())
+      // Once the decoder is open, the decoder's own answer: CAMLCodec::OpenDecoder
+      // decided there whether it takes the EL (dv_enable), and a display caps or
+      // VS10-pending change mid-title must not split the stream between the merge
+      // and a base decoder opened the other way.
+      bool dvMerge = false;
+      if (packet.isDualStream)
+      {
+        const bool live = aml_dv_core_active();
+        dvMerge = live;
+        if (m_dvMergeLatchOn && m_dvMerge >= 0)
+        {
+          dvMerge = m_dvMerge == 1;
+          if (m_dvMergeLive != static_cast<int>(live))
+          {
+            // the first read after the open is logged only when it disagrees
+            if (m_dvMergeLive >= 0 || live != dvMerge)
+              GRAPHICSTICK::GTLogF(LOGINFO,
+                                   "DVMERGE kept {} for this decoder open: the DV core read "
+                                   "now says {}",
+                                   dvMerge ? "on" : "off", live ? "on" : "off");
+            m_dvMergeLive = live;
+          }
+        }
+      }
+      if (dvMerge)
       {
         GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGVIDEO, "CDVDVideoCodecAmlogic::{}: {} package with dts: {:.3f}, pts: {:.3f} and size {} arrived, list {} empty", __FUNCTION__,
           packet.isELPackage ? "EL" : "BL", packet.dts/DVD_TIME_BASE, packet.pts/DVD_TIME_BASE, iSize, m_packages.empty() ? "is" : "is not");
@@ -1132,6 +1159,13 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
 
           return true;
         }
+      }
+      else if (packet.isDualStream && packet.isELPackage && m_dvMergeLatchOn)
+      {
+        // no merge: the EL never reaches the base decoder (its own VPS/SPS/PPS
+        // and slices are not the base layer's, see the overflow guard above)
+        m_pendingMeta = m_streamMeta;
+        return true;
       }
       else
       {
@@ -1326,6 +1360,17 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
       CLog::Log(LOGINFO, "CDVDVideoCodecAmlogic::{}: Open decoder: fps:{:d}/{:d}", __FUNCTION__, m_hints.fpsrate, m_hints.fpsscale);
       if (m_Codec && !m_Codec->OpenDecoder(m_hints, doviIsFEL, packet.isDualStream))
         CLog::Log(LOGERROR, "CDVDVideoCodecAmlogic::{}: Failed to open Amlogic Codec", __FUNCTION__);
+      else if (m_Codec && m_dvMergeLatchOn)
+      {
+        // the event that settles the merge: from here the EL goes to the
+        // decoder exactly when the decoder was opened to take it
+        m_dvMerge = m_Codec->DvDecodeEnabled() ? 1 : 0;
+        m_dvMergeLive = -1;
+        if (packet.isDualStream)
+          CLog::Log(LOGINFO, "DVMERGE {} for this decoder open (the opening unit {})",
+                    m_dvMerge == 1 ? "on" : "off",
+                    dual_layer_converted ? "merged" : "base layer only");
+      }
       aml_player_info_started(m_playerInfoToken, doviIsFEL, IsHdr10Plus, hdr10plusToDv,
                               packet.isDualStream, m_hints.dovi.dv_profile);
 
@@ -1603,6 +1648,9 @@ void CDVDVideoCodecAmlogic::Reopen(void)
   m_pendingTimelineRestart = false;
   // the replay that follows is still inside the restart's window: m_restartDemuxDts stays
   m_flushReplayReset = false;
+  // the next open decides dv_enable again, and the merge with it
+  m_dvMerge = -1;
+  m_dvMergeLive = -1;
 
   while (!m_packages.empty())
   {

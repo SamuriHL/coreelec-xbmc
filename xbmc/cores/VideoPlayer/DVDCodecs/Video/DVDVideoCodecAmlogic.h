@@ -240,6 +240,14 @@ private:
   uint32_t m_lastTimelineRestartSeq = 0;
   bool m_timelineRestartSeqSeeded = false;
   bool m_felIdrPaddingPushed = false;
+  // BL+EL merge of a dual-layer stream, settled by the decoder open: -1 until
+  // CAMLCodec::OpenDecoder has decided whether the decoder takes the EL (its
+  // dv_enable), then that decision until Close or Reopen. Validated SoCs only
+  // (m_dvMergeLatchOn); elsewhere the merge follows the live DV core read.
+  int m_dvMerge = -1;
+  bool m_dvMergeLatchOn = false;
+  // the live read last seen while the merge was settled, logged when it changes
+  int m_dvMergeLive = -1;
   // Free the head of m_packages, keeping m_packagesBytes in step.
   void PopPackageFront();
 };

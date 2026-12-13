@@ -2234,6 +2234,7 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   m_wrFailActive = false;
   // Mirror of CBitstreamConverter's tiny-IDR padding gate; see m_felIdrPadding.
   m_felIdrPadding = doviIsFEL;
+  m_dvDecodeEnabled = false;
   m_park_start = {};
   m_park_reported = false;
   m_park_last_data_len = -1;
@@ -2469,6 +2470,8 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
     (display_support_dv || hints.dovi.dv_profile == 5 ||
      (hints.dovi.dv_profile == 20 && hints.dovi.dv_bl_signal_compatibility_id == 0) ||
      vs10_active));
+  // the condition gcodec.dv_enable is written under below
+  m_dvDecodeEnabled = dv_enable && hints.dovi.dv_profile != 0;
   // real DV source (VS10 conversions carry the DV label with profile 0): read
   // by a live VS10 Original to keep the core only for a DV source
   aml_dv_set_source_is_dv(hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
@@ -3004,6 +3007,7 @@ void CAMLCodec::CloseDecoder()
 {
   WIRECLASS::CWireClassProbe::Get().SetDecoderSource(WIRECLASS::Source::UNKNOWN);
   aml_dv_set_source_is_dv(false);
+  m_dvDecodeEnabled = false;
   // TEST (felkeep_on): closed before its first frame - the kept picture goes
   // as a plain FEL open would have dropped it
   if (m_felKeepStage.exchange(0) == 1)
