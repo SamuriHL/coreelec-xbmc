@@ -1169,17 +1169,29 @@ CHDMVMenuNavigator::MenuStatedEpisodes CHDMVMenuNavigator::GetMenuStatedEpisodes
                                         it->second.duration >= minEpisodeDuration;
                                }};
 
-    // breadth-first over the menus the buttons lead to
-    std::deque<unsigned int> menuQueue{firstMenu};
-    std::set<unsigned int> menusVisited{firstMenu};
+    // breadth-first over the menus the buttons lead to. A menu shows with the
+    // registers the program that reached it left (the boot path for the first,
+    // the button's run for a submenu: RunButton stops there), so its buttons
+    // are pressed from that state; the same menu reached with other registers
+    // (a season or page GPR) is another walk of it.
+    struct MenuVisit
+    {
+      unsigned int playlist;
+      VmState state;
+    };
+    std::deque<MenuVisit> menuQueue;
+    menuQueue.push_back({firstMenu, state});
+    std::set<std::pair<unsigned int, decltype(VmState::gpr)>> menusVisited{
+        {firstMenu, state.gpr}};
     std::vector<unsigned int> episodePlaylists;
     std::set<unsigned int> episodeSeen;
     std::set<unsigned int> playAllSeen;
 
     while (!menuQueue.empty() && menusVisited.size() <= MAX_MENUS_FOLLOWED)
     {
-      const unsigned int menuPlaylist{menuQueue.front()};
+      const MenuVisit visit{std::move(menuQueue.front())};
       menuQueue.pop_front();
+      const unsigned int menuPlaylist{visit.playlist};
 
       const IgLocation& location{igLocations.at(menuPlaylist)};
       const std::vector<std::byte> m2ts{
@@ -1204,7 +1216,7 @@ CHDMVMenuNavigator::MenuStatedEpisodes CHDMVMenuNavigator::GetMenuStatedEpisodes
       {
         for (const IgButton* button : OrderButtons(page))
         {
-          VmState buttonState{state};
+          VmState buttonState{visit.state};
           VmRun run;
           vm.RunButton(button->commands, buttonState, run);
 
@@ -1214,12 +1226,11 @@ CHDMVMenuNavigator::MenuStatedEpisodes CHDMVMenuNavigator::GetMenuStatedEpisodes
             if (isEpisodeLength(played) &&
                 std::ranges::find(episodeTargets, played) == episodeTargets.end())
               episodeTargets.emplace_back(played);
-            // buttons can also lead to further menus (page structure aside)
-            if (menuPlaylists.contains(played) && !menusVisited.contains(played))
-            {
-              menusVisited.insert(played);
-              menuQueue.emplace_back(played);
-            }
+            // buttons can also lead to further menus (page structure aside); a
+            // menu playlist ends the run, so buttonState is what it shows with
+            if (menuPlaylists.contains(played) &&
+                menusVisited.emplace(played, buttonState.gpr).second)
+              menuQueue.push_back({played, buttonState});
           }
 
           if (episodeTargets.size() == 1)
