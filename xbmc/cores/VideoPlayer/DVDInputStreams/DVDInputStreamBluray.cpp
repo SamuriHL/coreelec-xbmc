@@ -1081,6 +1081,8 @@ void CDVDInputStreamBluray::ProcessEvent() {
     m_seamlessHold = false;
     // whatever voids the hold voids an armed-but-uncollected glide with it
     CancelPendingSeamlessTransition();
+    // and a re-cue's replay (Recue keeps its own across its seek)
+    m_recueReplayItem = -1;
     break;
   case BD_EVENT_ANGLE:
     // menu-loop wraps re-announce the current angle alongside the PLAYLIST
@@ -1387,6 +1389,12 @@ void CDVDInputStreamBluray::ProcessEvent() {
     // A jump breaks the sequential run the ISO read-ahead is keyed on.
     ResetIsoCacheAccessPattern();
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_PLAYITEM {}", m_event.param);
+    // glided into (ArmSeamlessGlide ran on this very event), or reached otherwise
+    m_playItemGlided =
+        m_glideArmedItem >= 0 && m_event.param == static_cast<uint32_t>(m_glideArmedItem);
+    m_glideArmedItem = -1;
+    // a replay ArmSeamlessGlide did not see: any other playitem change voids it
+    m_recueReplayItem = -1;
     if (m_titleInfo && m_event.param < m_titleInfo->clip_count)
     {
       m_clip = &m_titleInfo->clips[m_event.param];
@@ -1797,14 +1805,33 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
   // playlist, not a loop back to the start, so a cc 5/6 there says nothing
   // about the wrap and would let a large backward wrap be treated as a seam
   // overlap.
-  if (m_seamlessHold && m_seamlessGlideAllowed && m_event.event == BD_EVENT_PLAYITEM &&
-      ClipConnectionIsSeamless(next) && !ShouldDiscardStreamQueue())
+  // RV4: a re-cue's re-read crossing the seam it went back over. The player ran
+  // this seam's transition when the reader first crossed it, and the streams it
+  // feeds are already past it: glide, without a second transition.
+  const bool replay = m_recueReplayItem >= 0 && m_event.event == BD_EVENT_PLAYITEM &&
+                      m_event.param == static_cast<uint32_t>(m_recueReplayItem);
+  m_recueReplayItem = -1;
+  if (m_seamlessHold && (m_seamlessGlideAllowed || replay) &&
+      m_event.event == BD_EVENT_PLAYITEM && ClipConnectionIsSeamless(next) &&
+      !ShouldDiscardStreamQueue())
   {
-    CLog::Log(LOGDEBUG,
-              "CDVDInputStreamBluray - gliding seamless seam at "
-              "playitem {} (connection_condition {})",
-              m_event.param, next->connection_condition);
-    m_pendingSeamlessTransition = true;
+    m_glideArmedItem = static_cast<int>(m_event.param);
+    if (replay)
+    {
+      CLog::Log(LOGINFO,
+                "CDVDInputStreamBluray - re-cue replays the seam into playitem {} at title byte "
+                "{}: glided, no transition",
+                m_event.param, m_lastDataReadStart);
+      m_seamlessHoldTaken = true;
+    }
+    else
+    {
+      CLog::Log(LOGDEBUG,
+                "CDVDInputStreamBluray - gliding seamless seam at "
+                "playitem {} (connection_condition {})",
+                m_event.param, next->connection_condition);
+      m_pendingSeamlessTransition = true;
+    }
     // reads are split at the clip end, so the incoming clip starts the read
     // that opened it: the last read that returned data.
     if (m_lastDataReadStart >= 0)
@@ -1824,6 +1851,10 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
     }
     return true;
   }
+  if (replay)
+    CLog::Log(LOGWARNING,
+              "CDVDInputStreamBluray - re-cue replay of the seam into playitem {} not glided",
+              m_event.param);
   return false;
 }
 
@@ -2882,8 +2913,9 @@ int CDVDInputStreamBluray::GetTime()
   return m_dispTimeBeforeRead;
 }
 
-bool CDVDInputStreamBluray::CanRecueFrom(int64_t pos)
+bool CDVDInputStreamBluray::CanRecueFrom(int64_t pos, uint64_t& seam)
 {
+  seam = 0;
   const char* why = nullptr;
   if (!m_bd || !m_titleInfo)
     why = "no title";
@@ -2912,19 +2944,41 @@ bool CDVDInputStreamBluray::CanRecueFrom(int64_t pos)
   // 0.8 MB ahead of the clip info after a seek on a DV FEL disc until
   // libbluray patch 20)
   constexpr int64_t CLIP_POS_MARGIN = 4 * 1024 * 1024;
+  uint64_t prevPos = 0;
   if (!why && pos < static_cast<int64_t>(clipPos) + CLIP_POS_MARGIN)
-    why = "before the playitem being read";
+  {
+    // RV4: the reader read ahead over a seam it glided (one transport stream,
+    // cc 5/6): the playitem before it is re-read across that seam, as a player
+    // that re-cues from its own buffer would. Only one seam back.
+    if (!m_playItemGlided || m_playItem == 0 ||
+        !ClipConnectionIsSeamless(&m_titleInfo->clips[m_playItem]))
+      why = "before the playitem being read";
+    else if (!bd_get_clip_infos(m_bd, m_playItem - 1, nullptr, nullptr, &prevPos, nullptr) ||
+             pos < static_cast<int64_t>(prevPos) + CLIP_POS_MARGIN)
+      why = "before the playitem before the seam";
+    else
+      seam = clipPos;
+  }
   if (why)
     CLog::Log(LOGINFO,
               "CDVDInputStreamBluray - no re-cue from title byte {}: {} (playitem {} at byte {}, "
               "hold {} seamless {}/{}/{})",
               pos, why, m_playItem, clipPos, static_cast<int>(m_hold), m_seamlessHold,
               m_seamlessCarry, m_pendingSeamlessTransition);
+  else if (seam)
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray - re-cue from title byte {} crosses back over the seam into "
+              "playitem {} at byte {}",
+              pos, m_playItem, seam);
   return !why;
 }
 
 bool CDVDInputStreamBluray::Recue(int64_t pos, bool exact)
 {
+  // a seam an earlier re-cue went back over and its re-read has not reached yet
+  const int replayBefore = m_recueReplayItem;
+  const uint32_t itemBefore = m_playItem;
+  const bool glidedBefore = m_playItemGlided;
 #if defined(BD_HAVE_SEEK_PACKET)
   // the GOP before the packet is what the video already has (7-12 MB on M3GAN)
   const int64_t landed = exact ? bd_seek_packet(m_bd, static_cast<uint64_t>(pos))
@@ -2937,7 +2991,18 @@ bool CDVDInputStreamBluray::Recue(int64_t pos, bool exact)
   ResetIsoCacheAccessPattern();
   while (bd_get_event(m_bd, &m_event))
     ProcessEvent();
+  // RV4: landed in the playitem before a glided seam: the re-read crosses it
+  // again, and that crossing must not run the player's transition a second time
+  if (glidedBefore && m_playItem + 1 == itemBefore)
+    m_recueReplayItem = static_cast<int>(itemBefore);
+  else if (replayBefore >= 0 && m_playItem + 1 == static_cast<uint32_t>(replayBefore))
+    m_recueReplayItem = replayBefore;
   CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - recue to title byte {} landed at {}", pos, landed);
+  if (m_recueReplayItem >= 0)
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray - re-cue landed in playitem {}, before the seam into "
+              "playitem {} it will read again",
+              m_playItem, m_recueReplayItem);
   return true;
 }
 

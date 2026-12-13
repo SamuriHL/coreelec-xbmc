@@ -10570,19 +10570,25 @@ double CVideoPlayer::CrossSeams(const DemuxPacket* packet, double& crossed)
     stream.lastGen = packet->streamGen;
   }
   // the steps of every seam the stream is past: a read back across one undoes it
+  const double offset = SeamOffsetAt(stream.lastPos, stream.lastGen);
+  crossed = offset - stream.offset;
+  stream.offset = offset;
+  return offset;
+}
+
+double CVideoPlayer::SeamOffsetAt(int64_t pos, uint32_t gen) const
+{
   double offset = 0.0;
   for (const SeamMark& mark : m_seamMarks)
   {
-    if (stream.lastPos < mark.pos)
+    if (pos < mark.pos)
       break;
     // an older playlist's tail (its title bytes run higher) is not past a seam
     // of a playlist read after it
-    if (static_cast<int32_t>(mark.gen - stream.lastGen) > 0)
+    if (static_cast<int32_t>(mark.gen - gen) > 0)
       continue;
     offset += mark.step;
   }
-  crossed = offset - stream.offset;
-  stream.offset = offset;
   return offset;
 }
 
@@ -10605,6 +10611,7 @@ void CVideoPlayer::NoteDelivered(const DemuxPacket* packet)
     return;
   DeliveredMark& mark = m_delivered[key];
   mark.pos = seam->second.lastPos;
+  mark.seam = seam->second.offset;
   // a packet without a dts (a PES split by the parser) keeps the last one
   if (packet->demuxDts != DVD_NOPTS_VALUE)
     mark.dts = packet->demuxDts;
@@ -10627,6 +10634,10 @@ void CVideoPlayer::ClearRecue()
   m_videoPosHistory.clear();
   m_recueGate.clear();
   m_recueJoinPending = false;
+#if defined(HAVE_LIBBLURAY)
+  if (m_pInputBluray)
+    m_pInputBluray->CancelRecueReplay();
+#endif
 }
 
 bool CVideoPlayer::PrepareRecue(int64_t& pos, StreamType kind)
@@ -10665,14 +10676,24 @@ bool CVideoPlayer::PrepareRecue(int64_t& pos, StreamType kind)
     }
   }
   const auto video = m_delivered.find({m_CurrentVideo.demuxerId, m_CurrentVideo.id});
+  uint64_t seam = 0;
   if (pos < 0 || video == m_delivered.end() || video->second.pos <= pos ||
-      !m_pInputBluray->CanRecueFrom(pos))
+      !m_pInputBluray->CanRecueFrom(pos, seam))
   {
     CLog::Log(LOGINFO,
               "VideoPlayer: {} not re-cued: from byte {} (video delivered to {}, "
               "{} in history), not within the playitem being read",
               what, pos, video == m_delivered.end() ? -1 : video->second.pos,
               m_videoPosHistory.size());
+    return false;
+  }
+  // RV4: back across a seam, the gate compares the re-read on the timeline the
+  // seam's step joins (RecueGateDrops): that step has to be the one applied
+  if (seam && std::none_of(m_seamMarks.begin(), m_seamMarks.end(),
+                           [seam](const SeamMark& mark) { return mark.clipPos == seam; }))
+  {
+    CLog::Log(LOGINFO, "VideoPlayer: {} not re-cued: from byte {}, the seam at byte {} has no step",
+              what, pos, seam);
     return false;
   }
 
@@ -10803,22 +10824,32 @@ bool CVideoPlayer::RecueGateDrops(const DemuxPacket* packet)
   DeliveredMark& mark = it->second;
   // a packet that does not start a PES is where the last one was
   if (packet->streamPos >= 0)
+  {
     mark.readPos = packet->streamPos;
+    mark.readGen = packet->streamGen;
+  }
   // the demuxer's own dts, as recorded (the gate runs before any correction)
   const double dts = packet->dts;
   bool delivered;
   if (mark.unique && dts != DVD_NOPTS_VALUE && mark.dts != DVD_NOPTS_VALUE)
   {
-    // Within a playitem (a re-cue never crosses one) a stream's dts rises in
-    // decode order, while the re-read's byte positions need not match the first
-    // read's: measured on M3GAN (FEL), the frame delivered before last came back
-    // past the last delivered byte, and by position both layers took it twice.
-    // A packet sharing the last delivered dts is that frame. Subtitles keep the
+    // Along the title a stream's dts rises in decode order once each glided
+    // seam's step is taken out (the offsets CrossSeams applies by position), while
+    // the re-read's byte positions need not match the first read's: measured on
+    // M3GAN (FEL), the frame delivered before last came back past the last
+    // delivered byte, and by position both layers took it twice. A packet
+    // sharing the last delivered dts is that frame. Subtitles keep the
     // position: a PGS segment is one PES whose position the re-read keeps (the
     // video parser's packet boundaries are what moved), while a display set's
     // dts need not rise in read order.
+    // RV4: a re-read from before a seam the stream was delivered past: the
+    // outgoing clip's dts can run past the incoming one's (an overlap, a negative
+    // step), so both sides are compared with their own seams' steps taken out.
+    // Within one playitem the shift is 0 and the comparison is the one before.
+    const double shift = mark.readPos >= 0 ? SeamOffsetAt(mark.readPos, mark.readGen) - mark.seam
+                                           : 0.0;
     constexpr double SAME_DTS = DVD_MSEC_TO_TIME(1);
-    delivered = dts <= mark.dts + SAME_DTS;
+    delivered = dts - shift <= mark.dts + SAME_DTS;
   }
   else
     delivered = mark.readPos < mark.pos ||

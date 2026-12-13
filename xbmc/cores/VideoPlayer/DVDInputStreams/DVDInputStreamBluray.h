@@ -468,9 +468,15 @@ public:
    * only (design 15.34): only within the playitem being read, with nothing
    * held or pending, outside BD-J titles (an xlet re-anchors on a seek) and
    * MVC. Recue seeks there by byte; the read snaps to an entry point unless
-   * `exact` (libbluray patch 24: from the packet, for a new audio track only). */
-  bool CanRecueFrom(int64_t pos);
+   * `exact` (libbluray patch 24: from the packet, for a new audio track only).
+   * `pos` may also be in the playitem before, when the reader glided into the
+   * one being read (a cc 5/6 seam): `seam` is then that seam's title byte
+   * (else 0), and the re-read crosses it again without a transition (RV4). */
+  bool CanRecueFrom(int64_t pos, uint64_t& seam);
   bool Recue(int64_t pos, bool exact);
+  //! the player dropped its re-cue (a flush, a seek, a close): a later crossing
+  //! of the seam a re-cue went back over is a new one again
+  void CancelRecueReplay() { m_recueReplayItem = -1; }
 
   /* disc carries BD-J titles: the menu->title decoder keep-alive is scoped to
    * HDMV-only discs until the BD-J interaction (avformat teardown crash under
@@ -663,6 +669,13 @@ protected:
   bool BdjTimingActive() const { return m_bdjTiming && IsBdjTitle(); }
   bool m_seamlessGlideAllowed = false;
   bool m_pendingSeamlessTransition = false;
+  //! the playitem ArmSeamlessGlide glided into, for the PLAYITEM event behind it
+  int m_glideArmedItem = -1;
+  //! the reader entered m_playItem by a glide (not a seek, a hold or a jump)
+  bool m_playItemGlided = false;
+  //! RV4: a re-cue read back over the seam into this playitem, whose transition
+  //! the player has already run: the re-read's crossing glides without one
+  int m_recueReplayItem = -1;
   std::optional<int64_t> m_seamPlaylistStep;
   std::vector<SeamMark> m_seamMarks;
   //! the last glided seams' title-byte positions, for the demuxer's corrupt-PES judgement

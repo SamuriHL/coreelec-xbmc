@@ -780,6 +780,8 @@ protected:
   std::map<std::pair<int64_t, int>, SeamStream> m_seamStreams;
   void TakeSeamMarks();
   double CrossSeams(const DemuxPacket* packet, double& crossed);
+  //! the steps of every seam a stream at byte pos of generation gen is past
+  double SeamOffsetAt(int64_t pos, uint32_t gen) const;
   void ClearSeams();
   double VideoOffsetPts() const;
 
@@ -790,7 +792,9 @@ protected:
   {
     int64_t pos = -1; // the byte the packet's PES began at, inherited when it has none
     double dts = DVD_NOPTS_VALUE; // the demuxer's own dts (DemuxPacket::demuxDts)
+    double seam = 0.0; // the stream's seam offset when it was delivered
     int64_t readPos = -1; // the re-read's position in this stream
+    uint32_t readGen = 0; // and its title-byte generation
     bool el = false; // a Dolby Vision enhancement layer, fed to the video decoder
     bool unique = false; // one packet per dts (video, enhancement layer)
   };
