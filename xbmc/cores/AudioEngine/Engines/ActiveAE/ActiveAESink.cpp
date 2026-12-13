@@ -485,6 +485,12 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
         switch (signal)
         {
         case CSinkControlProtocol::STREAMING:
+          // already streaming: entering SILENCE now would write a period of silence
+          // between two buffers of the running audio
+          if (*(bool*)msg->data && m_extStreaming &&
+              (m_state == S_TOP_CONFIGURED_PLAY || m_state == S_TOP_CONFIGURED_SILENCE) &&
+              aml_presentation_validated())
+            return;
           m_extStreaming = *(bool*)msg->data;
           SetSilenceTimer();
           if (!m_extSilenceTimer.IsTimePast())
