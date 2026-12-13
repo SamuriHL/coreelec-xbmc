@@ -3686,6 +3686,7 @@ void CVideoPlayer::ArmStartGate(const char* where)
   }
   m_startGateOpenedAt = {};
   m_startGateSince = std::chrono::steady_clock::now();
+  m_startGateAskLogged = false;
   m_startGateStarveSince = {};
   m_startGateFullScreenPosted = false;
   // before any audio of the set opens
@@ -7383,6 +7384,14 @@ void CVideoPlayer::CheckStartGate()
   // 5.E2-10 §3: no pass on a superseded job
   if (!m_startGateShut || m_txSuperseded)
     return;
+  // rp-review 12-12 bluray #15 (ruling): as for E1's hold, the time a 3D choice is owed does not
+  // count toward CN's 12 s cap (nor the no-video hold's, counted from the same arm)
+  if (aml_presentation_validated() && m_renderManager.StereoAskOwed())
+  {
+    if (!std::exchange(m_startGateAskLogged, true))
+      CLog::Log(LOGINFO, "VideoPlayer: start gate held for the 3D choice (set {})", m_startGateGen);
+    m_startGateSince = std::chrono::steady_clock::now();
+  }
   // 5.E2-12b D1 (r2 H-A): only row 3b's step opens a no-video hold; CN's 12 s cap, counted from
   // the previous arm and re-armed while the display is lost, is its one bound
   if (m_txNoVideoHold)

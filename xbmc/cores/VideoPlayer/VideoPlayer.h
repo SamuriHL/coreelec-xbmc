@@ -1732,6 +1732,7 @@ protected:
   int m_wordSampleLogged = -1;
   std::chrono::steady_clock::time_point m_wordSampleSince;
   std::chrono::steady_clock::time_point m_startGateSince;
+  bool m_startGateAskLogged = false; //!< bluray #15: this set's gate held for a 3D choice
   std::chrono::steady_clock::time_point m_startGateStarveSince;
   bool m_startGateFullScreenPosted = false;
   //! the gate's opening, until the set's audio reports or 1 s has passed
