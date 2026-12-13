@@ -1081,8 +1081,10 @@ void CDVDInputStreamBluray::ProcessEvent() {
     m_seamlessHold = false;
     // whatever voids the hold voids an armed-but-uncollected glide with it
     CancelPendingSeamlessTransition();
-    // and a re-cue's replay (Recue keeps its own across its seek)
+    // and a re-cue's replay (Recue keeps its own across its seek), and the
+    // glide the reader entered its playitem by: the read now starts elsewhere
     m_recueReplayItem = -1;
+    m_playItemGlided = false;
     break;
   case BD_EVENT_ANGLE:
     // menu-loop wraps re-announce the current angle alongside the PLAYLIST
@@ -2997,6 +2999,9 @@ bool CDVDInputStreamBluray::Recue(int64_t pos, bool exact)
     m_recueReplayItem = static_cast<int>(itemBefore);
   else if (replayBefore >= 0 && m_playItem + 1 == static_cast<uint32_t>(replayBefore))
     m_recueReplayItem = replayBefore;
+  // a re-read inside the same playitem keeps the read continuous from its glide
+  if (m_playItem == itemBefore)
+    m_playItemGlided = glidedBefore;
   CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - recue to title byte {} landed at {}", pos, landed);
   if (m_recueReplayItem >= 0)
     CLog::Log(LOGINFO,
