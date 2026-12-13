@@ -11064,10 +11064,12 @@ bool CVideoPlayer::RecueGateDrops(const DemuxPacket* packet)
 {
 #if defined(HAVE_LIBBLURAY)
   // rp-review 12-12 bluray #15 B11: the marks are byte positions and dts of the re-read's
-  // title bytes; a read on another generation (a jump or another playlist) can never meet them
-  if (m_pInputBluray && aml_presentation_validated())
+  // title bytes; a packet of another generation (a jump or another playlist) can never meet
+  // them. The packet's own generation, not the read's (which runs ahead of the demuxer's
+  // buffered packets); latched from the first packet that starts a PES
+  if (m_pInputBluray && aml_presentation_validated() && packet->streamPos >= 0)
   {
-    const uint32_t gen = m_pInputBluray->GetReadTitleGen();
+    const uint32_t gen = packet->streamGen;
     if (!m_recueGen)
       m_recueGen = gen;
     else if (gen != *m_recueGen)
