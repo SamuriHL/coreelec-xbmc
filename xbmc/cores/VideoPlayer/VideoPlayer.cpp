@@ -3376,11 +3376,15 @@ void CVideoPlayer::SegDrainCloseVideo(const char* why)
   CloseStream(m_CurrentVideo, false);
   // 5.E2-12b-2 D4 point (1): the video close returned
   TxRow3cPoint(1);
+  m_segDrain.videoClosed = true;
   aml_keep_frame_arm(false);
 }
 
 void CVideoPlayer::SegDrainFinish(const char* why)
 {
+  // 5.E2-12b-2 D4 point (1) after the closes, as today's transition, also with no video stream
+  if (!m_segDrain.videoClosed)
+    TxRow3cPoint(1);
   BdSegmentCloseTail(true);
   // 5.E2-10 §3: the superseded start's bound waits for the reopen, which waited for the tails
   if (m_txSuperseded)

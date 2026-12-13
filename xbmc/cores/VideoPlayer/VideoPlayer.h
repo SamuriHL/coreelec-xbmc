@@ -613,6 +613,7 @@ protected:
     bool audioDrains = false; //!< its tail is played out (else flushed at its turn)
     bool video = false;
     bool videoDrains = false;
+    bool videoClosed = false; //!< SegDrainCloseVideo ran (its TxRow3cPoint(1) with it)
     std::chrono::steady_clock::time_point since{};
   };
   SSegDrain m_segDrain;
