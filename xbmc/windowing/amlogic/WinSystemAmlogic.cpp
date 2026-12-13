@@ -2161,7 +2161,7 @@ bool CWinSystemAmlogic::InitWindowSystem()
   if (!IsHDRDisplay())
   {
     CSysfsPath("/sys/module/aml_media/parameters/sdr_mode", 0);
-    CSysfsPath("/sys/module/aml_media/parameters/hdr_mode", 0);
+    aml_set_hdr_mode(0);
     CSysfsPath("/sys/module/aml_media/parameters/dolby_vision_policy", 1);
     CSysfsPath("/sys/module/aml_media/parameters/hdr_policy", 1);
   }
@@ -2999,7 +2999,7 @@ void CWinSystemAmlogic::RefreshDisplayCapabilities()
       if (hdr2sdr)
       {
         CLog::Log(LOGDEBUG, "CWinSystemAmlogic::{} -- setting hdr2sdr mode to {:d}", __FUNCTION__, hdr2sdr);
-        CSysfsPath("/sys/module/aml_media/parameters/hdr_mode", hdr2sdr);
+        aml_set_hdr_mode(hdr2sdr);
       }
     }
   }

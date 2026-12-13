@@ -258,6 +258,9 @@ bool HdrDisplay(bool today);
 //! 5.V2-4: the same rule on the last published caps, for the video side (a pending or failed
 //! caps read keeps them; none published: false). Compares nothing
 bool PublishedHdrDisplay();
+//! the sink takes HLG (hdr_cap "Hybrid Log-Gamma: 1", the bit amvecm's sink_hdr_support reads),
+//! on the last published caps; none published: false. Compares nothing
+bool PublishedHlgSink();
 bool Dv(bool today);
 bool Support3d(bool today);
 bool HdrPq(bool today);

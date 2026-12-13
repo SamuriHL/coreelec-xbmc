@@ -193,12 +193,20 @@ CRendererAML::GuiEncoding CRendererAML::ResolveGuiEncoding(StreamHdrType hdrType
 
   // Native PQ output composites like the DV core does when the kernel can be
   // told to pass the OSD through (see Configure). Native HLG output does the
-  // same with osd_hlg_passthrough (CompositeIsHlg); without it HLG keeps the
-  // VPP's own SDR->HLG encode and the scalar trim.
+  // same with osd_hlg_passthrough (CompositeIsHlg), but only when the output
+  // really is HLG: 0044 bypasses only an OSD SDR_HLG process, which amvecm
+  // runs for an HLG source when the sink takes HLG and hdr_mode is not
+  // HDR->SDR. An HLG title on an HDR10-only sink goes out as PQ (OSD SDR_HDR),
+  // with hdr2sdr as SDR: an HLG-coded GUI would be encoded again there. A DV
+  // or VS10 conversion of HLG is a non-BYPASS mode, the core branch above.
+  // Elsewhere HLG keeps the VPP's own encode and the scalar trim.
   const bool native_hlg(hdrType == StreamHdrType::HDR_TYPE_HLG &&
                         transfer != AVCOL_TRC_SMPTE2084);
   if (native_hlg)
-    return OsdHlgPassthroughAvailable() ? GuiEncoding::Composite : GuiEncoding::Scalar;
+    return OsdHlgPassthroughAvailable() && DISPLAYSTATE::PublishedHlgSink() &&
+                   !aml_hdr_mode_to_sdr()
+               ? GuiEncoding::Composite
+               : GuiEncoding::Scalar;
   return OsdPqPassthroughAvailable() ? GuiEncoding::Composite : GuiEncoding::Scalar;
 }
 

@@ -918,6 +918,12 @@ bool PublishedHdrDisplay()
          c.SupportsDolbyVision() != DolbyVisionFormat::DOLBYVISION_TYPE_NONE;
 }
 
+bool PublishedHlgSink()
+{
+  const auto state = s_state.load();
+  return state && state->hdrHlg;
+}
+
 bool Dv(bool today)
 {
   if (!Active())

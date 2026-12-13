@@ -1231,6 +1231,19 @@ static bool aml_dv_core_enabled()
 
 // D10 (5.B1-4): SDR2HDR/HDR2SDR apply at once with no player open, otherwise when playback ends;
 // a setting that is off writes the kernel's defaults
+static std::atomic<int> s_hdrMode{0};
+
+void aml_set_hdr_mode(int mode)
+{
+  CSysfsPath("/sys/module/aml_media/parameters/hdr_mode", mode);
+  s_hdrMode = mode;
+}
+
+bool aml_hdr_mode_to_sdr()
+{
+  return s_hdrMode.load() == 1;
+}
+
 static std::mutex s_hdrConvMutex;
 static bool s_hdrConvPlayerOpen = false;
 static bool s_hdrConvPending = false;
@@ -1259,7 +1272,7 @@ void aml_hdr_conversion_refresh(const char* origin)
   if (!dvHeld)
     CSysfsPath("/sys/module/aml_media/parameters/dolby_vision_policy", sdr2hdr ? 0 : 1);
   CSysfsPath("/sys/module/aml_media/parameters/hdr_policy", sdr2hdr ? 0 : 1);
-  CSysfsPath("/sys/module/aml_media/parameters/hdr_mode", hdr2sdr ? 1 : 0);
+  aml_set_hdr_mode(hdr2sdr ? 1 : 0);
   CLog::Log(LOGINFO, "OUTPUT: hdr conversion {}: sdr2hdr {} hdr2sdr {}{}", origin, sdr2hdr, hdr2sdr,
             dvHeld ? ", dolby_vision_policy left to the DV session" : "");
   WIRECLASS::CWireClassProbe::Get().Notify("hdr conversion", WIRECLASS::Source::UNKNOWN);

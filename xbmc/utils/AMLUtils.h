@@ -124,6 +124,11 @@ bool aml_display_support_dv();
 bool aml_display_support_3d();
 bool aml_display_support_hdr_pq();
 bool aml_display_support_hdr_hlg();
+//! writes aml_media's hdr_mode (0: HDR stays HDR, 1: HDR->SDR) and records it
+void aml_set_hdr_mode(int mode);
+//! the hdr_mode last written by aml_set_hdr_mode is HDR->SDR (no sysfs read: the kernel's
+//! default 0 until the first write)
+bool aml_hdr_mode_to_sdr();
 bool aml_display_support_hdr10plus();
 // HDMI sink audio capabilities parsed from amhdmitx0/aud_cap (read live at
 // each call - the EDID can change with the sink). Channel counts: 0 = codec
