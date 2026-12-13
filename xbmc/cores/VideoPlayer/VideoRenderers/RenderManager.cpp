@@ -1732,6 +1732,7 @@ bool CRenderManager::IsPresenting()
 
 void CRenderManager::FrameMove()
 {
+  m_mainFrames.fetch_add(1, std::memory_order_relaxed);
   // presentation #4: what a stop left to C's step, once C noted the detach, and what V's next
   // attach moved off C (review L5)
   DrainCLeftovers(false);

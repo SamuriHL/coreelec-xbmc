@@ -1738,6 +1738,19 @@ protected:
   std::chrono::steady_clock::time_point m_wordSampleSince;
   std::chrono::steady_clock::time_point m_startGateSince;
   bool m_startGateAskLogged = false; //!< bluray #15: this set's gate held for a 3D choice
+  //! bluray #15 B3: a bound's pause while a 3D choice is owed and main runs (the dialog's time)
+  struct SAskPause
+  {
+    std::optional<uint64_t> mainSeen; //!< RM's MainFrames at the last check
+    std::chrono::steady_clock::time_point mainProgress{}; //!< when it last advanced
+    std::chrono::steady_clock::time_point lastCheck{};
+    double dialogSecs = 0.0; //!< excluded from the bound, logged as its own field
+    void Reset() { *this = {}; }
+  };
+  //! true while a 3D choice is owed; moves since by the time main ran meanwhile
+  bool AskPauseTick(SAskPause& pause, std::chrono::steady_clock::time_point& since);
+  static std::string AskPauseField(const SAskPause& pause);
+  SAskPause m_startGateAsk;
   std::chrono::steady_clock::time_point m_startGateStarveSince;
   bool m_startGateFullScreenPosted = false;
   //! the gate's opening, until the set's audio reports or 1 s has passed
@@ -1760,6 +1773,7 @@ protected:
   //! bluray #15 B3: RM's declines at the hold (validated SoCs)
   unsigned int m_startHeldDeclines = 0;
   bool m_startHeldAskLogged = false;
+  SAskPause m_startHeldAsk;
   double m_startReleasedClock = DVD_NOPTS_VALUE; //!< clock at the last release
   //! disc segment generation (6.1): advances at every BdSegmentTransition
   unsigned int m_segmentGen = 0;

@@ -487,6 +487,8 @@ public:
   //! of an earlier file changes nothing
   void StereoAskDone(unsigned int epoch, bool chosen);
   bool StereoAskOwed() const { return m_stereoAskOwed.load() > 0; }
+  //! main's frames through FrameMove: its liveness while a 3D choice is owed (bluray #15 B3)
+  uint64_t MainFrames() const { return m_mainFrames.load(std::memory_order_relaxed); }
   //! a mode decision is due: the session's first, or one for fullscreen video
   //! (UpdateResolution decides only then, so a windowed trigger waits for the user).
   //! 5.B2-2: also while a consumed trigger's set runs; decisions gets the count read
@@ -1007,6 +1009,7 @@ protected:
   std::atomic_bool m_heldDeclined{false}; //!< this hold's decline is counted
   std::atomic<int> m_stereoAskOwed{0};
   std::atomic_bool m_txMidHandBackAsk{false};
+  std::atomic<uint64_t> m_mainFrames{0};
   std::atomic_bool m_stereoAskDeclined{false}; //!< this file's last owed ask ended with none
   unsigned int m_stereoAskEpoch = 0; //!< under m_statelock: bumped per file
   //! start order design §4: written under m_statelock (the gate and its set by the player,

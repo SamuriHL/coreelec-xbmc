@@ -2552,6 +2552,40 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
 #endif
 }
 
+bool CVideoPlayer::AskPauseTick(SAskPause& pause, std::chrono::steady_clock::time_point& since)
+{
+  const auto now = std::chrono::steady_clock::now();
+  if (!aml_presentation_validated() || !m_renderManager.StereoAskOwed())
+  {
+    pause.lastCheck = {};
+    pause.mainSeen.reset();
+    return false;
+  }
+  // kept: main is a peer we do not own; a frame within half a second is a running main (the
+  // dialog), longer is a stall, whose time counts toward the bound
+  const uint64_t frames = m_renderManager.MainFrames();
+  if (!pause.mainSeen || *pause.mainSeen != frames)
+  {
+    pause.mainSeen = frames;
+    pause.mainProgress = now;
+  }
+  if (pause.lastCheck != std::chrono::steady_clock::time_point{} &&
+      now - pause.mainProgress < 500ms)
+  {
+    const auto step = now - pause.lastCheck;
+    since = std::min(since + step, now);
+    pause.dialogSecs += std::chrono::duration<double>(step).count();
+  }
+  pause.lastCheck = now;
+  return true;
+}
+
+std::string CVideoPlayer::AskPauseField(const SAskPause& pause)
+{
+  return pause.dialogSecs > 0.0 ? StringUtils::Format(" (3D dialog {:.3f}s)", pause.dialogSecs)
+                                : std::string();
+}
+
 #if defined(HAVE_LIBBLURAY)
 // A held mark is reached when the reader passes the entry point before it, up
 // to a GOP before its picture (design 15.50). Its own time converts onto the
@@ -3548,6 +3582,7 @@ void CVideoPlayer::HoldStart(std::optional<unsigned int> decisions,
   // bluray #15 B3: the declines this hold answers are the ones after now
   m_startHeldDeclines = m_renderManager.GetResolutionDeclines();
   m_startHeldAskLogged = false;
+  m_startHeldAsk.Reset();
   m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerAudio->SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerVideo->SetSpeed(DVD_PLAYSPEED_PAUSE);
@@ -3581,15 +3616,13 @@ void CVideoPlayer::CheckHeldStart()
     return;
   // rp-review 12-12 bluray #15 B3 (validated SoCs): main's declines are events for a hold main
   // decides (decisions snapshot or a MIDPLAY hand-back); the user's 3D choice (ruling 12-12) is
-  // waited for, and the dialog's open time does not count toward the 12 s
+  // waited for: the time main runs meanwhile (the dialog's) does not count toward the 12 s; a
+  // stalled main's does
   const bool validated = aml_presentation_validated();
   const bool mainDecides = m_startHeldDecisions || m_startHeldMidSeq;
-  if (validated && m_renderManager.StereoAskOwed())
-  {
-    if (!std::exchange(m_startHeldAskLogged, true))
-      CLog::Log(LOGINFO, "VideoPlayer: E1 start held for the 3D choice");
-    m_startHeldSince = std::chrono::steady_clock::now();
-  }
+  if (AskPauseTick(m_startHeldAsk, m_startHeldSince) &&
+      !std::exchange(m_startHeldAskLogged, true))
+    CLog::Log(LOGINFO, "VideoPlayer: E1 start held for the 3D choice");
   const auto held = std::chrono::steady_clock::now() - m_startHeldSince;
   if (validated && mainDecides && m_renderManager.GetResolutionDeclines() != m_startHeldDeclines)
     ReleaseHeldStart("no decision outside fullscreen video");
@@ -3733,6 +3766,7 @@ void CVideoPlayer::ArmStartGate(const char* where)
   m_startGateOpenedAt = {};
   m_startGateSince = std::chrono::steady_clock::now();
   m_startGateAskLogged = false;
+  m_startGateAsk.Reset();
   m_startGateStarveSince = {};
   m_startGateFullScreenPosted = false;
   // before any audio of the set opens
@@ -3782,6 +3816,7 @@ void CVideoPlayer::TxKeepaliveVerdict(bool reuse)
   TxEngage(where, false);
   // r1 L-3: the PRIME bound and CN's caps count from the compare
   m_startGateSince = std::chrono::steady_clock::now();
+  m_startGateAsk.Reset();
   m_startGateStarveSince = {};
 }
 
@@ -7434,14 +7469,11 @@ void CVideoPlayer::CheckStartGate()
   // 5.E2-10 §3: no pass on a superseded job
   if (!m_startGateShut || m_txSuperseded)
     return;
-  // rp-review 12-12 bluray #15 (ruling): as for E1's hold, the time a 3D choice is owed does not
-  // count toward CN's 12 s cap (nor the no-video hold's, counted from the same arm)
-  if (aml_presentation_validated() && m_renderManager.StereoAskOwed())
-  {
-    if (!std::exchange(m_startGateAskLogged, true))
-      CLog::Log(LOGINFO, "VideoPlayer: start gate held for the 3D choice (set {})", m_startGateGen);
-    m_startGateSince = std::chrono::steady_clock::now();
-  }
+  // rp-review 12-12 bluray #15 (ruling): as for E1's hold, the time main runs while a 3D choice
+  // is owed does not count toward CN's 12 s cap (nor the no-video hold's, same arm)
+  if (AskPauseTick(m_startGateAsk, m_startGateSince) &&
+      !std::exchange(m_startGateAskLogged, true))
+    CLog::Log(LOGINFO, "VideoPlayer: start gate held for the 3D choice (set {})", m_startGateGen);
   // 5.E2-12b D1 (r2 H-A): only row 3b's step opens a no-video hold; CN's 12 s cap, counted from
   // the previous arm and re-armed while the display is lost, is its one bound
   if (m_txNoVideoHold)
@@ -7798,7 +7830,8 @@ void CVideoPlayer::OpenStartGate(const char* why, bool bound)
   const double shut =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - m_startGateSince).count();
   CLog::Log(bound ? LOGWARNING : LOGINFO,
-            "VideoPlayer: start gate opened after {:.3f}s (set {}): {}", shut, m_startGateGen, why);
+            "VideoPlayer: start gate opened after {:.3f}s (set {}): {}{}", shut, m_startGateGen, why,
+            AskPauseField(m_startGateAsk));
   if (aml_transaction_shadow_on())
     LogWordBoundary(false, why);
 }
@@ -8114,8 +8147,8 @@ void CVideoPlayer::TxStartAfterGuard(TxStartPath path, const STxStartDone& done,
       OUTPUT::COutputWorker::Get().ShadowStartPhase(this, StartPhase::NONE, 0, why,
                                                     static_cast<int>(StartPhase::STARTING));
   }
-  CLog::Log(LOGINFO, "VideoPlayer: E1 start released after {:.3f}s: {} (clock {:.3f})", done.held,
-            why, m_clock.GetClock() / DVD_TIME_BASE);
+  CLog::Log(LOGINFO, "VideoPlayer: E1 start released after {:.3f}s: {} (clock {:.3f}){}",
+            done.held, why, m_clock.GetClock() / DVD_TIME_BASE, AskPauseField(m_startHeldAsk));
 }
 
 void CVideoPlayer::ReleaseHeldStart(const char* why)
@@ -8217,8 +8250,8 @@ void CVideoPlayer::ReleaseHeldStart(const char* why)
       OUTPUT::COutputWorker::Get().ShadowStartPhase(this, StartPhase::NONE, 0, why,
                                                     static_cast<int>(StartPhase::STARTING));
   }
-  CLog::Log(LOGINFO, "VideoPlayer: E1 start released after {:.3f}s: {} (clock {:.3f})", held, why,
-            m_clock.GetClock() / DVD_TIME_BASE);
+  CLog::Log(LOGINFO, "VideoPlayer: E1 start released after {:.3f}s: {} (clock {:.3f}){}", held,
+            why, m_clock.GetClock() / DVD_TIME_BASE, AskPauseField(m_startHeldAsk));
 }
 
 bool CVideoPlayer::IsValidStream(const CCurrentStream& stream)
