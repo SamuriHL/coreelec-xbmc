@@ -3547,7 +3547,6 @@ void CVideoPlayer::HoldStart(std::optional<unsigned int> decisions,
   m_startHeldSince = std::chrono::steady_clock::now();
   // bluray #15 B3: the declines this hold answers are the ones after now
   m_startHeldDeclines = m_renderManager.GetResolutionDeclines();
-  m_startHeldAskDeclines = m_stereoAskDeclines.load();
   m_startHeldAskLogged = false;
   m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerAudio->SetSpeed(DVD_PLAYSPEED_PAUSE);
@@ -3594,8 +3593,6 @@ void CVideoPlayer::CheckHeldStart()
   const auto held = std::chrono::steady_clock::now() - m_startHeldSince;
   if (validated && mainDecides && m_renderManager.GetResolutionDeclines() != m_startHeldDeclines)
     ReleaseHeldStart("no decision outside fullscreen video");
-  else if (validated && m_stereoAskDeclines.load() != m_startHeldAskDeclines)
-    ReleaseHeldStart("3D choice declined");
   else if (m_startHeldMidSeq && m_midTx.counted != *m_startHeldMidSeq)
   {
     CLog::Log(LOGINFO, "MIDPLAY hold released seq={}", m_midTx.counted);
@@ -10447,10 +10444,13 @@ void CVideoPlayer::HandlePlaySpeed()
       // 5.G-6: so RM's pending test is never asked on the path (main decides only a hand-back,
       // which TxMidHoldPending holds); kept for legacy, midplaytx_off and path-off sessions
       const bool midSync = !txSync && m_txMidPath;
-      const bool holdStart = !txSync && m_heldStartEnabled && m_CurrentVideo.id >= 0 &&
-                             videoPictured &&
-                             (midSync ? TxMidHoldPending()
-                                      : m_renderManager.IsResolutionUpdatePending(heldDecisions));
+      // bluray #15 B3 (ruling 12-13): an owed 3D choice holds too: main's ask pass may have
+      // consumed the trigger already, and the choice or the decline raises it again
+      const bool holdStart =
+          !txSync && m_heldStartEnabled && m_CurrentVideo.id >= 0 && videoPictured &&
+          ((midSync ? TxMidHoldPending()
+                    : m_renderManager.IsResolutionUpdatePending(heldDecisions)) ||
+           (aml_presentation_validated() && m_renderManager.StereoAskOwed()));
       // A start scheduled on the clock (design §15, step 2.2) that no mode set
       // holds: held and released at once, so it resumes on a vblank a lead
       // ahead with the audio landing there. The clock starts at the first
@@ -12803,20 +12803,18 @@ void CVideoPlayer::HandleMessages()
         });
       else
       {
-        m_renderManager.AddStereoAskOwed(1);
+        const unsigned int askEpoch = m_renderManager.StereoAskOwedAdd();
         CLog::Log(LOGINFO, "VideoPlayer: 3D choice owed (stereo stream, playback mode Ask)");
         // the destructor waits for the outbound queue, so this outlives the job
-        m_outboundEvents->Submit([cb, this]() {
+        m_outboundEvents->Submit([cb, this, askEpoch]() {
           cb->OnAVChange();
-          // OnStreamChange ran here (the dialog, if any, is closed): with a user mode main decides
-          // (the choice's own trigger); with none, nothing will
+          // OnStreamChange ran here (the dialog, if any, is closed): a user mode, or none (main
+          // then decides for the 2D picture); RM raises the mode trigger for either
           CGUIComponent* gui = CServiceBroker::GetGUI();
           const bool chosen = gui && gui->GetStereoscopicsManager().GetStereoModeByUser() !=
                                          RenderStereoMode::UNDEFINED;
-          if (!chosen)
-            ++m_stereoAskDeclines;
           CLog::Log(LOGINFO, "VideoPlayer: 3D choice {}", chosen ? "made" : "none (declined)");
-          m_renderManager.AddStereoAskOwed(-1);
+          m_renderManager.StereoAskDone(askEpoch, chosen);
         });
       }
     }

@@ -479,8 +479,13 @@ public:
   //! fullscreen after the session's first decision); CheckHeldStart compares a snapshot
   unsigned int GetResolutionDeclines() const { return m_resolutionDeclines; }
   //! bluray #15 B3 (validated SoCs): AV changes whose 3D "ask" is still owed (stereo stream,
-  //! playback mode Ask, no user choice), counted by P from the AV change to OnStreamChange's end
-  void AddStereoAskOwed(int delta) { m_stereoAskOwed += delta; }
+  //! playback mode Ask, no user choice), counted by P from the AV change to OnStreamChange's end.
+  //! StereoAskOwedAdd returns the file's epoch for StereoAskDone
+  unsigned int StereoAskOwedAdd();
+  //! the outbound job after OnStreamChange: a user mode (chosen) or none (declined: the mode is
+  //! then decided for the 2D picture). Raises the mode trigger either way (ruling 12-13); a job
+  //! of an earlier file changes nothing
+  void StereoAskDone(unsigned int epoch, bool chosen);
   bool StereoAskOwed() const { return m_stereoAskOwed.load() > 0; }
   //! a mode decision is due: the session's first, or one for fullscreen video
   //! (UpdateResolution decides only then, so a windowed trigger waits for the user).
@@ -999,6 +1004,8 @@ protected:
   std::atomic<unsigned int> m_resolutionDeclines{0};
   std::atomic_bool m_heldDeclined{false}; //!< this hold's decline is counted
   std::atomic<int> m_stereoAskOwed{0};
+  std::atomic_bool m_stereoAskDeclined{false}; //!< this file's last owed ask ended with none
+  unsigned int m_stereoAskEpoch = 0; //!< under m_statelock: bumped per file
   //! start order design §4: written under m_statelock (the gate and its set by the player,
   //! the configure's tag by V or main, the decision by main)
   std::atomic_bool m_modeFirstGate{false};
