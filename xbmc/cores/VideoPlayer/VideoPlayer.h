@@ -1751,6 +1751,10 @@ protected:
   bool m_startHeldSawLost = false;
   std::optional<unsigned int> m_startHeldDecisions; //!< unset: a P-decided open's hold (5.E3)
   std::optional<uint64_t> m_startHeldMidSeq; //!< 5.G-3: a path session's hold
+  //! bluray #15 B3: RM's declines and the 3D dialog's declines at the hold (validated SoCs)
+  unsigned int m_startHeldDeclines = 0;
+  unsigned int m_startHeldAskDeclines = 0;
+  bool m_startHeldAskLogged = false;
   double m_startReleasedClock = DVD_NOPTS_VALUE; //!< clock at the last release
   //! disc segment generation (6.1): advances at every BdSegmentTransition
   unsigned int m_segmentGen = 0;

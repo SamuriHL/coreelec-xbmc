@@ -80,6 +80,10 @@ public:
    * @return True if action could be handled, false otherwise.
    */
   bool OnAction(const CAction &action);
+  //! bluray #15 B3: the "ask" 3D dialog is open (any thread, lock free)
+  bool IsAskOpen() const { return m_askOpen.load(); }
+  //! bluray #15 B3: "ask" dialogs closed without a choice so far
+  unsigned int AskDeclines() const { return m_askDeclines.load(); }
 
 private:
   RenderStereoMode GetNextSupportedStereoMode(const RenderStereoMode currentMode,
@@ -113,5 +117,7 @@ private:
   RenderStereoMode m_stereoModeSetByUser;
   //! bumped at each playback stop: a Notify posted before the stop is dropped
   std::atomic<unsigned int> m_playbackEpoch{0};
+  std::atomic_bool m_askOpen{false};
+  std::atomic<unsigned int> m_askDeclines{0};
   RenderStereoMode m_lastStereoModeSetByUser;
 };

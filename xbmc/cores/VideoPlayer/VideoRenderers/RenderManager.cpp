@@ -4240,6 +4240,17 @@ void CRenderManager::UpdateResolution()
                        CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenRoot()))
       AbandonRmRetry("left fullscreen");
 #endif
+    // rp-review 12-12 bluray #15 B3: after the session's first decision a trigger outside
+    // fullscreen video is not decided (it waits for the user): a held start hears that at once.
+    // Not before the first: that start goes fullscreen just after its hold begins
+    if (aml_presentation_validated() && m_startHeld && m_sessionModeDecided &&
+        !(CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() &&
+          CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenRoot()) &&
+        !m_heldDeclined.exchange(true))
+    {
+      ++m_resolutionDeclines;
+      CLog::Log(LOGINFO, "CRenderManager - held start: no decision outside fullscreen video");
+    }
     if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() && CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenRoot())
     {
       std::chrono::time_point<std::chrono::steady_clock> started;
@@ -4558,6 +4569,16 @@ void CRenderManager::UpdateResolution()
           DecideShadowRecord(modeFirstGen, false, mainSide);
         }
 #endif
+        // ruling 12-12 (bluray #15 B3): a held start waits for the user's 3D choice: the pass
+        // that met the open "ask" dialog set nothing and is no decision; the choice triggers
+        // again (a dialog closed without one is a decline, AskDeclines)
+        const bool askHeld =
+            aml_presentation_validated() && m_startHeld && !stereoMode.empty() &&
+            stereoMode != "mono" && playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
+            user_stereo_mode == RenderStereoMode::UNDEFINED &&
+            CServiceBroker::GetGUI()->GetStereoscopicsManager().IsAskOpen();
+        if (askHeld)
+          CLog::Log(LOGINFO, "CRenderManager - held start waits for the 3D choice: not counted");
         // after the mode set: a real change has already run OnLostDisplay
         // 5.G-6: P's path decisions count in VP's m_midTx.counted, never here; on a path session
         // this count is a hand-back's only. Kept for it and for CheckHeldStart's snapshot
@@ -4601,7 +4622,8 @@ void CRenderManager::UpdateResolution()
               CLog::Log(LOGINFO, "OUTPUTDRIVE rm retry done ({})",
                         setFailed ? setFailedReply : "set");
             m_rmRetry = false;
-            ++m_resolutionDecisions;
+            if (!askHeld)
+              ++m_resolutionDecisions;
             m_sessionModeDecided = true;
             m_resolutionInFlight = false;
             CountModeFirstDecision(modeFirstGen);
@@ -4610,7 +4632,8 @@ void CRenderManager::UpdateResolution()
         else
 #endif
         {
-          ++m_resolutionDecisions;
+          if (!askHeld)
+            ++m_resolutionDecisions;
           m_sessionModeDecided = true;
           MAINCOUPLING_ACCESSOR("RM m_statelock");
           std::unique_lock lock(m_statelock);

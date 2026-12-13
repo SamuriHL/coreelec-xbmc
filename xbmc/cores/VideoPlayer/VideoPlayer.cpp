@@ -3496,6 +3496,11 @@ void CVideoPlayer::HoldStart(std::optional<unsigned int> decisions,
   else
     m_startHeldDecisions = decisions.value_or(m_renderManager.GetResolutionDecisions());
   m_startHeldSince = std::chrono::steady_clock::now();
+  // bluray #15 B3: the declines this hold answers are the ones after now
+  CGUIComponent* gui = CServiceBroker::GetGUI();
+  m_startHeldDeclines = m_renderManager.GetResolutionDeclines();
+  m_startHeldAskDeclines = gui ? gui->GetStereoscopicsManager().AskDeclines() : 0;
+  m_startHeldAskLogged = false;
   m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerAudio->SetSpeed(DVD_PLAYSPEED_PAUSE);
   m_VideoPlayerVideo->SetSpeed(DVD_PLAYSPEED_PAUSE);
@@ -3527,8 +3532,26 @@ void CVideoPlayer::CheckHeldStart()
 {
   if (!m_startHeld || m_displayLost || m_txInSpan)
     return;
+  // rp-review 12-12 bluray #15 B3 (validated SoCs): main's declines are events for a hold main
+  // decides (decisions snapshot or a MIDPLAY hand-back); the user's 3D choice (ruling 12-12) is
+  // waited for, and the dialog's open time does not count toward the 12 s
+  CGUIComponent* gui = CServiceBroker::GetGUI();
+  const CStereoscopicsManager* stereo =
+      aml_presentation_validated() && gui ? &gui->GetStereoscopicsManager() : nullptr;
+  const bool validated = stereo != nullptr;
+  const bool mainDecides = m_startHeldDecisions || m_startHeldMidSeq;
+  if (validated && stereo->IsAskOpen())
+  {
+    if (!std::exchange(m_startHeldAskLogged, true))
+      CLog::Log(LOGINFO, "VideoPlayer: E1 start held for the 3D choice");
+    m_startHeldSince = std::chrono::steady_clock::now();
+  }
   const auto held = std::chrono::steady_clock::now() - m_startHeldSince;
-  if (m_startHeldMidSeq && m_midTx.counted != *m_startHeldMidSeq)
+  if (validated && mainDecides && m_renderManager.GetResolutionDeclines() != m_startHeldDeclines)
+    ReleaseHeldStart("no decision outside fullscreen video");
+  else if (validated && stereo->AskDeclines() != m_startHeldAskDeclines)
+    ReleaseHeldStart("3D choice declined");
+  else if (m_startHeldMidSeq && m_midTx.counted != *m_startHeldMidSeq)
   {
     CLog::Log(LOGINFO, "MIDPLAY hold released seq={}", m_midTx.counted);
     m_startHeldMidSeq.reset();
@@ -3539,6 +3562,7 @@ void CVideoPlayer::CheckHeldStart()
     ReleaseHeldStart("output mode decided");
   else if (held > 12s)
   {
+    // kept: the decision is main's, which is not P's to own (a stalled or modal main)
     CLog::Log(LOGERROR, "RPTIMEOUT heldstart: no mode decision in 12s");
     ReleaseHeldStart("no mode decision in 12s");
   }

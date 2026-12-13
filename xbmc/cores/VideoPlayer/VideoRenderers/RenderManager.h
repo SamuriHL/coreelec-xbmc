@@ -475,6 +475,9 @@ public:
   void SetDisplayLost(bool lost) { m_displayLost = lost; }
   //! real_player E1: output-mode decisions made so far (UpdateResolution passes)
   unsigned int GetResolutionDecisions() const { return m_resolutionDecisions; }
+  //! bluray #15 B3 (validated SoCs): main will not decide for the held start (it left
+  //! fullscreen after the session's first decision); CheckHeldStart compares a snapshot
+  unsigned int GetResolutionDeclines() const { return m_resolutionDeclines; }
   //! a mode decision is due: the session's first, or one for fullscreen video
   //! (UpdateResolution decides only then, so a windowed trigger waits for the user).
   //! 5.B2-2: also while a consumed trigger's set runs; decisions gets the count read
@@ -486,7 +489,11 @@ public:
 #endif
   //! real_player E1: the player holds the start for the output mode; its first
   //! picture is decoded, so the mode decision need not wait for it on screen
-  void SetStartHeld(bool held) { m_startHeld = held; }
+  void SetStartHeld(bool held)
+  {
+    m_startHeld = held;
+    m_heldDeclined = false;
+  }
   //! start order design §4: the player's start gate for its stream set gen; a decision on
   //! the first configure after it is counted for the set, without waiting for the picture
   void SetModeFirstGate(bool gated, unsigned int gen);
@@ -978,6 +985,8 @@ protected:
   std::atomic_bool m_rmOwedRearm{false};
   bool PostOwedUnboundLocked();
   std::atomic_bool m_startHeld{false};
+  std::atomic<unsigned int> m_resolutionDeclines{0};
+  std::atomic_bool m_heldDeclined{false}; //!< this hold's decline is counted
   //! start order design §4: written under m_statelock (the gate and its set by the player,
   //! the configure's tag by V or main, the decision by main)
   std::atomic_bool m_modeFirstGate{false};
