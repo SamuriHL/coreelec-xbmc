@@ -168,6 +168,8 @@ public:
   void CloseStream(bool bWaitForBuffers) override = 0;
   virtual void SetSpeed(int speed) = 0;
   virtual void Flush(bool sync) = 0;
+  //! a draining close must not wait any longer (the player is stopping)
+  virtual void AbortDrain() {}
   bool AcceptsData() const override = 0;
   virtual bool HasData() const = 0;
   virtual int  GetLevel() const = 0;
