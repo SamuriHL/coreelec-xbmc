@@ -2494,8 +2494,9 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
       // profile-file reads only; a throw leaves the transaction off (HEAD's path)
       CLog::Log(LOGERROR, "TRANSACTION switch read failed, off: {}", e.what());
     }
+    // posted, not waited for (I1): W's first job, before any set or hotplug of W's
     if (aml_displaystate_on())
-      OUTPUT::COutputWorker::Get().Run(
+      OUTPUT::COutputWorker::Get().Post(
           OUTPUT::Lane::RESTORE, "display state seed",
           [display = m_amlDisplay.get(), res, ret, windowed = !fullScreen]
           { DISPLAYSTATE::PublishSeed(*display, ret ? &res : nullptr, windowed); });
@@ -2973,9 +2974,10 @@ void CWinSystemAmlogic::RefreshDisplayCapabilities()
 
     if (!OUTPUT::COutputWorker::SwitchedOff())
     {
-      // inline at boot (W not started yet)
-      OUTPUT::COutputWorker::Get().Run(OUTPUT::Lane::RESTORE, "hdr conversion",
-                                       [] { aml_hdr_conversion_refresh("display caps"); });
+      // inline at boot (W not started yet); later posted, not waited for (I1): main reads
+      // nothing it writes, and W's later jobs run after it
+      OUTPUT::COutputWorker::Get().Post(OUTPUT::Lane::RESTORE, "hdr conversion",
+                                        [] { aml_hdr_conversion_refresh("display caps"); });
     }
     else
     {
@@ -3014,18 +3016,15 @@ void CWinSystemAmlogic::PublishDisplayCaps()
   if (!aml_displaystate_on())
     return;
   CAMLDisplay* display = m_amlDisplay.get();
-  // 5.B3-7b (H4): main reads its own table, W does not
-  std::optional<bool> has2160;
-  if (m_wHotplug)
-  {
-    const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
-    has2160 = false;
-    for (size_t i = RES_DESKTOP; i < displaySettings.ResolutionInfoSize() && !*has2160; ++i)
-      has2160 = displaySettings.GetResolutionInfo(i).iScreenHeight >= 2160;
-  }
-  OUTPUT::COutputWorker::Get().Run(OUTPUT::Lane::RESTORE, "display state caps",
-                                   [display, has2160]
-                                   { DISPLAYSTATE::PublishCaps(*display, has2160); });
+  // 5.B3-7b (H4): main reads its own table, W does not (the job is posted, so never)
+  const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
+  bool has2160 = false;
+  for (size_t i = RES_DESKTOP; i < displaySettings.ResolutionInfoSize() && !has2160; ++i)
+    has2160 = displaySettings.GetResolutionInfo(i).iScreenHeight >= 2160;
+  // posted, not waited for (I1): main reads none of it, and W's later jobs run after it
+  OUTPUT::COutputWorker::Get().Post(OUTPUT::Lane::RESTORE, "display state caps",
+                                    [display, has2160]
+                                    { DISPLAYSTATE::PublishCaps(*display, has2160); });
 }
 
 bool CWinSystemAmlogic::IsHDRDisplay()
