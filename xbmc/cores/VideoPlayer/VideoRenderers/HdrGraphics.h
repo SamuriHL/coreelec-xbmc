@@ -48,4 +48,6 @@ struct SHdrGraphics
   bool limited = false; //!< limited-range output, as the GUI plane's
   //! posted with these images; not part of their identity
   std::vector<SUntimedPost> untimed;
+  //! graphics_plane #2 step A (log only): the hand-back main drew under; not identity
+  uint64_t handBack = 0;
 };

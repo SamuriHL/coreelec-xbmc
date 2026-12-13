@@ -59,6 +59,7 @@ std::function<void()> s_wake;
 std::mutex s_wakeMutex;
 std::atomic<uint64_t> s_processed{0};
 SSide s_gSide;
+std::atomic<uint64_t> s_mainHandBack{0}; //!< main only (graphics_plane #2 step A)
 uint64_t s_pickedSession = 0; //!< under s_mutex: C's picked serial and its route session
 uint64_t s_pickedSerial = 0;
 
@@ -335,8 +336,20 @@ void NoteGSide(uint64_t session, bool on)
 {
   {
     std::unique_lock lock = LOCKWAIT::Take(s_mutex, LOCKWAIT::ROUTE);
-    s_gSide = {session, on};
+    // graphics_plane #2 step A: an on -> off note is a hand-back, counted with the side it
+    // publishes, so main's stamp names exactly the side its pass followed
+    s_gSide = {session, on, s_gSide.handBack + (s_gSide.on && !on ? 1 : 0)};
   }
+}
+
+void NoteMainHandBack(uint64_t handBack)
+{
+  s_mainHandBack.store(handBack, std::memory_order_relaxed);
+}
+
+uint64_t MainHandBack()
+{
+  return s_mainHandBack.load(std::memory_order_relaxed);
 }
 
 SSide GSide()

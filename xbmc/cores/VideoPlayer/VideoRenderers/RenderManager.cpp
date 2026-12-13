@@ -1965,7 +1965,10 @@ void CRenderManager::FrameMove()
     // One way only (GT-D13): at a mid-file route-on G draws the line at once, while main's last
     // GUI frame keeps its copy until this pass repaints it (one main pass, or a main stall), the
     // I1 trade: G never waits for main
-    m_overlays.SetTimedOnPlane(on || GRAPHICSTICK::GSide().on);
+    const GRAPHICSTICK::SSide side = GRAPHICSTICK::GSide();
+    m_overlays.SetTimedOnPlane(on || side.on);
+    // graphics_plane #2 step A (log only): main's buffers of this pass name the hand-back
+    GRAPHICSTICK::NoteMainHandBack(side.handBack);
     if (on)
     {
       // review rB m-3: the published subtitle position follows C's area, not main's last pass

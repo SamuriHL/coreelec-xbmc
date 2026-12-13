@@ -805,7 +805,8 @@ bool CGraphicsPlaneAML::SubmitFrame(bool visible, int64_t nowNs, double pts)
   if (!TakeFrame(bo, fb, req, fence))
     return false;
   const uint64_t seq =
-      m_coordinator->Submit(CPresentationCoordinator::PLANE_GRAPHICS, bo, fb, req, fence, pts);
+      m_coordinator->Submit(CPresentationCoordinator::PLANE_GRAPHICS, bo, fb, req, fence, pts, 0,
+                            0, m_shown.handBack);
   m_lastFb = fb;
   m_lastVisible = visible;
   if (!m_coordinator->WaitTaken(seq, 50ms))

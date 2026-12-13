@@ -96,12 +96,19 @@ public:
                   int fence,
                   double pts = DVD_NOPTS_VALUE,
                   uint64_t epoch = 0,
-                  uint8_t knobTag = 0);
-  //! knobTag: DISPLAYSTATE::KnobTag of the encoding it was drawn in (GT-6)
-  uint64_t SubmitUi(
-      gbm_bo* bo, uint32_t fb, drmModeAtomicReqPtr req, int fence, uint64_t epoch, uint8_t knobTag)
+                  uint8_t knobTag = 0,
+                  uint64_t handBack = 0);
+  //! knobTag: DISPLAYSTATE::KnobTag of the encoding it was drawn in (GT-6); handBack: the
+  //! hand-back main drew under (graphics_plane #2 step A, log only)
+  uint64_t SubmitUi(gbm_bo* bo,
+                    uint32_t fb,
+                    drmModeAtomicReqPtr req,
+                    int fence,
+                    uint64_t epoch,
+                    uint8_t knobTag,
+                    uint64_t handBack)
   {
-    return Submit(PLANE_UI, bo, fb, req, fence, DVD_NOPTS_VALUE, epoch, knobTag);
+    return Submit(PLANE_UI, bo, fb, req, fence, DVD_NOPTS_VALUE, epoch, knobTag, handBack);
   }
   //! Waits until that submit leaves the queue: committed, replaced or dropped.
   bool WaitTaken(uint64_t seq, std::chrono::milliseconds timeout);
@@ -298,6 +305,7 @@ private:
     uint64_t target = 0; //!< that frame's first vblank on VD1
     uint8_t knobTag = 0; //!< GT-6: the encoding it was drawn in (0: knob-neutral)
     bool knobClear = false; //!< GT-6: C's cleared buffer of a regime change or the OSD hold
+    uint64_t handBack = 0; //!< graphics_plane #2 step A: main's (GUI, route C) hand-back stamp
   };
 
   struct Returned
@@ -316,6 +324,7 @@ private:
     uint64_t committedEpoch = 0;
     bool committedCOwned = false;
     uint8_t committedTag = 0;
+    uint64_t committedHandBack = 0; //!< graphics_plane #2 step A
     gbm_bo* onScreen = nullptr;
     uint32_t onScreenFb = 0;
     uint64_t onScreenEpoch = 0;
@@ -512,6 +521,21 @@ private:
   //! under m_uiMutex: the newest vblank a flip of C's commits reported
   uint32_t m_gtFlipSeq = 0;
   bool m_gtFlipSeqValid = false;
+  //! graphics_plane #2 step A (log only, OnFlip under m_uiMutex): one hand-back's first flips:
+  //! G's end clear, main's first GUI buffer and first route C buffer stamped with it (0: none)
+  struct SHandBackLog
+  {
+    bool seen = false; //!< h holds the count when C first looked (no window for older ones)
+    uint64_t h = 0;
+    bool open = false;
+    unsigned int clearFlip = 0;
+    unsigned int guiFlip = 0;
+    unsigned int routecFlip = 0;
+    int flips = 0; //!< flips since it opened
+  };
+  SHandBackLog m_handBackLog;
+  //! the HANDBACK line of a window that closed (logged after the lock)
+  std::string HandBackLine(const char* closed) const;
   int64_t m_gtFlipNs = 0; //!< when C handled that flip
   int64_t m_uiHoldStartNs = 0; //!< a GUI frame waits for the slot since (0: none)
   int64_t m_uiHoldUntilNs = 0; //!< its bound

@@ -3782,7 +3782,8 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   const uint64_t seq = m_coordinator->SubmitUi(
       bo, fbId, req, fence, m_surfaceEpoch,
       applied ? applied
-              : DISPLAYSTATE::KnobTag(DISPLAYSTATE::GuiEncoding::Srgb, DISPLAYSTATE::SKnobs()));
+              : DISPLAYSTATE::KnobTag(DISPLAYSTATE::GuiEncoding::Srgb, DISPLAYSTATE::SKnobs()),
+      GRAPHICSTICK::MainHandBack());
   if (!seq)
   {
     // 5.B2-4 (SM4): refused, a buffer of a surface C no longer takes
@@ -4059,6 +4060,7 @@ void CWinSystemAmlogicGLESContext::PresentHdrGraphics(const SHdrGraphics& graphi
     return;
   SHdrGraphics shown = graphics;
   shown.limited = UseLimitedColor();
+  shown.handBack = GRAPHICSTICK::MainHandBack();
   m_hdrGraphicsThisFrame = true;
   m_hdrGraphicsShown = !shown.images.empty();
   m_graphicsPlane->Show(std::move(shown));

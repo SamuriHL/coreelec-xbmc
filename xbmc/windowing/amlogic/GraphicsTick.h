@@ -178,10 +178,16 @@ struct SSide
 {
   uint64_t session = 0;
   bool on = false;
+  //! graphics_plane #2 step A (log only): hand-backs so far, bumped by the on -> off note
+  uint64_t handBack = 0;
 };
 //! G: the route session it now draws for, or has left
 void NoteGSide(uint64_t session, bool on);
 SSide GSide();
+//! graphics_plane #2 step A (main, log only): the hand-back count main drew its pass under (the
+//! GSide() its overlays followed); stamped on main's GUI and route C buffers
+void NoteMainHandBack(uint64_t handBack);
+uint64_t MainHandBack();
 //! wakes G (C: buffers back or picked)
 void Kick();
 

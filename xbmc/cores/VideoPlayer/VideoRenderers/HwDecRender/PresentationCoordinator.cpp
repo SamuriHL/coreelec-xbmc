@@ -451,7 +451,8 @@ uint64_t CPresentationCoordinator::Submit(int plane,
                                           int fence,
                                           double pts,
                                           uint64_t epoch,
-                                          uint8_t knobTag)
+                                          uint8_t knobTag,
+                                          uint64_t handBack)
 {
   uint64_t seq;
   bool replacedCbuf = false;
@@ -497,6 +498,7 @@ uint64_t CPresentationCoordinator::Submit(int plane,
     ready.pts = pts;
     ready.epoch = epoch;
     ready.knobTag = knobTag;
+    ready.handBack = handBack;
     ready.cOwned = false;
     ready.readyNs = fence < 0 ? MonotonicNs() : 0;
     ready.seq = seq = ++m_submitSeq;
@@ -2369,6 +2371,7 @@ void CPresentationCoordinator::CommitUi()
         m_report.knobOldCommits++;
       holdInCommit |= ready.knobClear && m_osdHold.active;
       m_planes[plane].committedTag = ready.knobTag;
+      m_planes[plane].committedHandBack = ready.handBack;
       commit.has[plane] = true;
       commit.bo[plane] = ready.bo;
       commit.generation[plane] = m_planes[plane].generation;
@@ -3164,6 +3167,13 @@ void CPresentationCoordinator::NoteUntimed(int plane, std::vector<SUntimedPost> 
   m_untimedNext[plane].insert(m_untimedNext[plane].end(), posts.begin(), posts.end());
 }
 
+std::string CPresentationCoordinator::HandBackLine(const char* closed) const
+{
+  const SHandBackLog& hb = m_handBackLog;
+  return StringUtils::Format("HANDBACK h={} clear_flip={} gui_flip={} routec_flip={} closed={}",
+                             hb.h, hb.clearFlip, hb.guiFlip, hb.routecFlip, closed);
+}
+
 void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64_t flipNs)
 {
   std::unique_lock lock = LOCKWAIT::Take(m_uiMutex, LOCKWAIT::UI);
@@ -3189,6 +3199,24 @@ void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64
   const int64_t untimedPeriodNs = m_untimedPeriodNs;
   const UiBuffer timed = std::exchange(m_inFlightTimed, UiBuffer());
   const int64_t commitNs = m_inFlightCommitNs;
+  // graphics_plane #2 step A (log only): a hand-back opens a window on its first flips
+  std::string handBackLine;
+  SHandBackLog& hb = m_handBackLog;
+  if (GRAPHICSTICK::Requested())
+  {
+    const uint64_t h = GRAPHICSTICK::GSide().handBack;
+    if (!hb.seen)
+    {
+      hb.seen = true;
+      hb.h = h;
+    }
+    else if (h != hb.h)
+    {
+      if (hb.open)
+        handBackLine = HandBackLine("next hand-back");
+      hb = SHandBackLog{true, h, true, 0, 0, 0, 0};
+    }
+  }
   const int64_t periodNs = m_diagPeriodNs;
   int delta = 0;
   if (timed.timed && !timed.clear && !timed.bridge)
@@ -3229,6 +3257,18 @@ void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64
     PlaneState& state = m_planes[plane];
     if (!state.inCommit)
       continue;
+    if (hb.open)
+    {
+      // a GUI buffer main drew under the hand-back; G's end clear; route C's buffer of it
+      const bool mainBuffer = state.committedBo && !state.committedCOwned &&
+                              state.committedHandBack >= hb.h;
+      if (plane == PLANE_UI && mainBuffer && !hb.guiFlip)
+        hb.guiFlip = sequence;
+      else if (plane == PLANE_GRAPHICS && timed.timed && timed.clear && !hb.clearFlip)
+        hb.clearFlip = sequence;
+      else if (plane == PLANE_GRAPHICS && !timed.timed && mainBuffer && !hb.routecFlip)
+        hb.routecFlip = sequence;
+    }
     // GT-6: C's cleared buffer of a regime change or the OSD hold took the plane
     const bool knobClear = state.committedCOwned &&
                            state.committedFb == (plane == PLANE_UI ? m_kUi.fb : m_kGfx.fb);
@@ -3287,6 +3327,14 @@ void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64
     state.committedFb = 0;
     state.committedCOwned = false;
     state.committedTag = 0;
+  }
+  // closed once all three are seen, else after HANDBACK_FLIPS flips (an SDR output has no route C
+  // buffer; an HDR one draws GUI frames too): one line per hand-back
+  constexpr int HANDBACK_FLIPS = 240;
+  if (hb.open && ((hb.clearFlip && hb.guiFlip && hb.routecFlip) || ++hb.flips >= HANDBACK_FLIPS))
+  {
+    handBackLine = HandBackLine(hb.flips >= HANDBACK_FLIPS ? "flips" : "all");
+    hb.open = false;
   }
   if (m_osdHold.active && m_osdHold.commitTag == tag)
   {
@@ -3348,6 +3396,9 @@ void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64
     LogUntimed(post, self ? std::string("self") : std::to_string(timed.u), what, sequence,
                flipNs, untimedPeriodNs);
   }
+  // graphics_plane #2 step A: double = gui_flip < clear_flip; gap = the line's flip after it
+  if (!handBackLine.empty())
+    GRAPHICSTICK::GTLogF(LOGINFO, "{}", handBackLine);
   // the scan-out probe joins these on flip=: the OSD change latched at that vblank (§4)
   if (timed.timed && timed.clear)
     GRAPHICSTICK::GTLogF(LOGDEBUG, "GCLEAR serial={} flip={} fb={} u={}", timed.serial, sequence, timed.fb,
