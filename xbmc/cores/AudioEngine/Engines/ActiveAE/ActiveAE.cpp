@@ -1983,6 +1983,9 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   stream->m_streamPort->Purge();
   stream->m_bufferedTime = 0.0;
   stream->m_paused = false;
+  // player_core #7: a start it took and had no verdict for is no longer held
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_SCHEDULED && stream->m_pClock)
+    stream->m_pClock->ScheduledStartReleased(stream->m_schedEpoch);
   stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
   stream->m_syncError.Flush();
   stream->m_padSplit = false;
@@ -3470,6 +3473,8 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       stream->m_schedLandNs = 0;
       stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
       stream->m_resampleIntegral = 0;
+      // player_core #7: its verdict (Done) or a flush (Released) ends what it took
+      stream->m_pClock->ScheduledStartTaken(epoch);
       CLog::Log(LOGINFO,
                 "ActiveAE - scheduled start {} of audio stream: clock {:.3f} ms at {} ns",
                 epoch, startClockMs, startNs);

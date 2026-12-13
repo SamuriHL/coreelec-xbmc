@@ -556,12 +556,40 @@ bool CDVDClock::ScheduleJoin(double lead, int64_t& startNs, double& startClock)
 
 bool CDVDClock::GetScheduledStart(int64_t& startNs, double& startClock, unsigned int& epoch) const
 {
+  const char* expired = nullptr;
+  unsigned int expiredEpoch;
+  {
+    std::unique_lock lock(m_critSection);
+    if (IsScheduleCurrentLocked(expired))
+    {
+      startNs = m_scheduleNs;
+      startClock = m_scheduleClock;
+      epoch = m_scheduleEpoch;
+      return true;
+    }
+    expiredEpoch = m_scheduleEpoch;
+  }
+  LogScheduleExpired(expired, expiredEpoch);
+  return false;
+}
+
+bool CDVDClock::GetStartInstant(int64_t& startNs) const
+{
   std::unique_lock lock(m_critSection);
-  if (!IsScheduleCurrentLocked())
+  if (!m_scheduleValid)
     return false;
+  // player_core #7: a start a stream took, or that ended by its verdict, is this timeline's
+  // start whenever it is asked; one no stream took stays answered for 2 s, as before
+  if (!m_scheduleByEvents || (m_scheduleTakenEpoch != m_scheduleEpoch &&
+                              m_scheduleDoneEpoch != m_scheduleEpoch))
+  {
+    struct timespec mono = {};
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    if (static_cast<int64_t>(mono.tv_sec) * 1000000000 + mono.tv_nsec >
+        m_scheduleNs + 2000000000LL)
+      return false;
+  }
   startNs = m_scheduleNs;
-  startClock = m_scheduleClock;
-  epoch = m_scheduleEpoch;
   return true;
 }
 
@@ -596,24 +624,96 @@ void CDVDClock::ScheduledStartDone(unsigned int epoch)
   m_scheduleDoneEpoch = epoch;
 }
 
-bool CDVDClock::IsScheduledStartOpen() const
+void CDVDClock::ScheduledStartTaken(unsigned int epoch)
 {
   std::unique_lock lock(m_critSection);
-  // open while ActiveAE can still take it and has not reported it: the one rule GetScheduledStart
-  // answers ActiveAE by, so P never treats as closed a start a sink is still landing
-  return m_scheduleDoneEpoch != m_scheduleEpoch && IsScheduleCurrentLocked();
+  if (epoch == m_scheduleEpoch)
+    m_scheduleTakenEpoch = epoch;
 }
 
-bool CDVDClock::IsScheduleCurrentLocked() const
+void CDVDClock::ScheduledStartReleased(unsigned int epoch)
 {
+  std::unique_lock lock(m_critSection);
+  if (epoch == m_scheduleTakenEpoch)
+    m_scheduleTakenEpoch = 0;
+}
+
+void CDVDClock::ScheduledStartTakerGone()
+{
+  std::unique_lock lock(m_critSection);
+  m_scheduleTakenEpoch = 0;
+}
+
+void CDVDClock::SetScheduleByEvents(bool on)
+{
+  std::unique_lock lock(m_critSection);
+  m_scheduleByEvents = on;
+}
+
+bool CDVDClock::IsScheduledStartOpen() const
+{
+  const char* expired = nullptr;
+  unsigned int epoch;
+  {
+    std::unique_lock lock(m_critSection);
+    // open while ActiveAE can still take it and has not reported it: the one rule GetScheduledStart
+    // answers ActiveAE by, so P never treats as closed a start a sink is still landing
+    if (m_scheduleDoneEpoch != m_scheduleEpoch && IsScheduleCurrentLocked(expired))
+      return true;
+    epoch = m_scheduleEpoch;
+  }
+  LogScheduleExpired(expired, epoch);
+  return false;
+}
+
+bool CDVDClock::IsScheduleCurrentLocked(const char*& expired) const
+{
+  expired = nullptr;
   if (!m_scheduleValid)
     return false;
-  // a start well past its instant landed or was abandoned: a stream starting
-  // later (a reopened sink, a join that did not land) does not take it
   struct timespec mono = {};
   clock_gettime(CLOCK_MONOTONIC, &mono);
-  return static_cast<int64_t>(mono.tv_sec) * 1000000000 + mono.tv_nsec <=
-         m_scheduleNs + 2000000000LL;
+  const int64_t now = static_cast<int64_t>(mono.tv_sec) * 1000000000 + mono.tv_nsec;
+  // a start well past its instant landed or was abandoned: a stream starting
+  // later (a reopened sink, a join that did not land) does not take it
+  if (!m_scheduleByEvents)
+    return now <= m_scheduleNs + 2000000000LL;
+  // player_core #7: the fate, set by events. ActiveAE's verdict (committed, cancelled, did not
+  // land, a pts jump) ends it; a landed or abandoned start is never taken again
+  if (m_scheduleDoneEpoch == m_scheduleEpoch)
+    return false;
+  int64_t bound;
+  if (m_scheduleTakenEpoch == m_scheduleEpoch)
+  {
+    // taken: ActiveAE reports every way out (its last verdict is its first buffer's landing,
+    // at most 5 s past the instant, + 1 s); past that only a dead output, which nothing reports
+    bound = SCHEDULE_TAKEN_PEER_NS;
+    expired = "taken, no verdict from the audio output";
+  }
+  else
+  {
+    // not taken: a stream takes it at its first output sample and nothing says one never comes,
+    // so the instant + 2 s stays the bound here
+    bound = 2000000000LL;
+    expired = "no stream took it";
+  }
+  if (now <= m_scheduleNs + bound)
+  {
+    expired = nullptr;
+    return true;
+  }
+  if (m_scheduleExpiredLogged == m_scheduleEpoch)
+    expired = nullptr;
+  m_scheduleExpiredLogged = m_scheduleEpoch;
+  return false;
+}
+
+void CDVDClock::LogScheduleExpired(const char* expired, unsigned int epoch)
+{
+  // after the lock: the coordinator reads this clock on every tick
+  if (expired)
+    CLog::Log(LOGWARNING, "RPTIMEOUT schedule: scheduled start {} past its bound ({})", epoch,
+              expired);
 }
 
 void CDVDClock::ApplyScheduledResume(int64_t current)

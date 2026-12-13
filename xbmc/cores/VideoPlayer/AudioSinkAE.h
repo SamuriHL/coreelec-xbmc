@@ -76,6 +76,8 @@ public:
   double GetClockPhase() override;
   bool GetScheduledStart(int64_t& startNs, double& startClockMs, unsigned int& epoch) override;
   void ScheduledStartDone(unsigned int epoch) override;
+  void ScheduledStartTaken(unsigned int epoch) override;
+  void ScheduledStartReleased(unsigned int epoch) override;
   double GetHoldFrom() override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);

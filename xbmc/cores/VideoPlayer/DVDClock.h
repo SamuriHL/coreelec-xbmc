@@ -132,10 +132,24 @@ public:
   //! switch, design 15.34): the audio output lands its first sample at a vblank
   //! `lead` seconds from now. false if the clock is held or a resume pending.
   bool ScheduleJoin(double lead, int64_t& startNs, double& startClock);
-  //! the scheduled resume, while no writer has changed the clock since
+  //! the scheduled resume, while no writer has changed the clock since and it is current
+  //! (IsScheduleCurrentLocked)
   bool GetScheduledStart(int64_t& startNs, double& startClock, unsigned int& epoch) const;
+  //! the BD-J release: the instant of the start this timeline began with (the schedule, while no
+  //! writer has changed the clock since; one no stream took only for 2 s past it)
+  bool GetStartInstant(int64_t& startNs) const;
   //! ActiveAE: the scheduled start `epoch` committed, was cancelled, or did not land
   void ScheduledStartDone(unsigned int epoch);
+  //! ActiveAE: a stream took the scheduled start `epoch`; it reports its verdict (Done) or
+  //! gives it back (Released)
+  void ScheduledStartTaken(unsigned int epoch);
+  //! ActiveAE: the stream that took `epoch` was flushed before its verdict
+  void ScheduledStartReleased(unsigned int epoch);
+  //! the player: its audio stream closed, so no taker of the schedule is left
+  void ScheduledStartTakerGone();
+  //! player_core #7 (validated SoCs): the schedule's fate by events (taken, verdict), not by
+  //! the 2 s bound
+  void SetScheduleByEvents(bool on);
   //! a scheduled start the audio has not committed or given up yet, while ActiveAE can still take
   //! it (IsScheduleCurrentLocked); a speed change now would cancel it
   bool IsScheduledStartOpen() const;
@@ -177,9 +191,16 @@ protected:
   //! least `lead` seconds from `current`; sets m_scheduleNs to it
   int64_t ScheduleInstant(int64_t current, double lead, bool* onGrid = nullptr);
   static unsigned int NextScheduleEpoch();
-  //! caller holds m_critSection: the schedule is still the current start (valid, its instant
-  //! + 2 s not past); the one staleness rule for ActiveAE and P
-  bool IsScheduleCurrentLocked() const;
+  //! caller holds m_critSection: the schedule is still the current start; the one rule for
+  //! ActiveAE and P. Today's: valid, its instant + 2 s not past. By events: valid, no verdict,
+  //! and taken (a dead output's bound: SCHEDULE_TAKEN_PEER_NS) or not taken and the instant
+  //! + 2 s not past. `expired`: the bound that ended it, the first time for its epoch
+  bool IsScheduleCurrentLocked(const char*& expired) const;
+  //! RPTIMEOUT for a bound IsScheduleCurrentLocked found passed (called after the lock)
+  static void LogScheduleExpired(const char* expired, unsigned int epoch);
+  //! a taken start's bound past its instant: ActiveAE's last verdict is the first buffer's
+  //! landing (at most 5 s past the instant) + 1 s; only a dead output reaches this
+  static constexpr int64_t SCHEDULE_TAKEN_PEER_NS = 8000000000LL;
 
   mutable CCriticalSection m_critSection;
   //! issue 27: the starvation freeze (written lock-free by the coordinator; 0: none)
@@ -232,4 +253,7 @@ protected:
   double m_scheduleClock = 0.0;
   unsigned int m_scheduleEpoch = 0;
   unsigned int m_scheduleDoneEpoch = 0;
+  bool m_scheduleByEvents = false; //!< player_core #7 (validated SoCs)
+  unsigned int m_scheduleTakenEpoch = 0; //!< the epoch an ActiveAE stream holds (0: none)
+  mutable unsigned int m_scheduleExpiredLogged = 0; //!< the epoch whose RPTIMEOUT was logged
 };

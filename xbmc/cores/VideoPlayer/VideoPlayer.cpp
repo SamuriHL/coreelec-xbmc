@@ -1528,6 +1528,8 @@ bool CVideoPlayer::OpenInputStream()
   }
   // with the tweak and offset on the audio, a grid landing's phase is 0
   m_clock.SetGridPhase(m_audioOffsetToAudio);
+  // player_core #7: a scheduled start ends by its events (taken, verdict), not a 2 s bound
+  m_clock.SetScheduleByEvents(aml_presentation_validated());
   m_clock.Reset();
   m_dvd.Clear();
 
@@ -2648,7 +2650,6 @@ bool CVideoPlayer::BdjStartInstant(double stampPts, double clock, int64_t& start
 
   int64_t ns = 0;
   double startClock = 0.0;
-  unsigned int epoch = 0;
   if (m_clock.GetPendingStart(ns, startClock))
   {
     // scheduled: released now with its instant, so the application draws
@@ -2685,7 +2686,7 @@ bool CVideoPlayer::BdjStartInstant(double stampPts, double clock, int64_t& start
   {
     // its first picture came with a start that has landed (or no stream at
     // all to time it by): that start's instant, else now
-    if (m_clock.GetScheduledStart(ns, startClock, epoch))
+    if (m_clock.GetStartInstant(ns))
       startNs = ns;
     else
       startNs = 0;
@@ -14836,6 +14837,9 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   }
 
   CLog::Log(LOGINFO, "Closing stream player {}", current.player);
+  // player_core #7: a schedule its audio took is no longer held by anyone
+  if (current.type == StreamType::AUDIO)
+    m_clock.ScheduledStartTakerGone();
   // 5.E2-6 (r1 M6, r2 L3): a stop or next file opens the picture gate before V's drain
   if (current.type == StreamType::VIDEO && m_renderManager.OpenTxPictureGate("close"))
     TxRestoreDecoderSpeed("close");

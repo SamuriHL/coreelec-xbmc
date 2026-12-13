@@ -463,6 +463,18 @@ void CAudioSinkAE::ScheduledStartDone(unsigned int epoch)
     m_pClock->ScheduledStartDone(epoch);
 }
 
+void CAudioSinkAE::ScheduledStartTaken(unsigned int epoch)
+{
+  if (m_pClock)
+    m_pClock->ScheduledStartTaken(epoch);
+}
+
+void CAudioSinkAE::ScheduledStartReleased(unsigned int epoch)
+{
+  if (m_pClock)
+    m_pClock->ScheduledStartReleased(epoch);
+}
+
 double CAudioSinkAE::GetClockSpeed()
 {
   if (m_pClock)

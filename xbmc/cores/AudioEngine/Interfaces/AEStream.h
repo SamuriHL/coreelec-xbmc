@@ -38,6 +38,10 @@ public:
   }
   //! the scheduled start `epoch` committed, was cancelled, or did not land
   virtual void ScheduledStartDone(unsigned int epoch) {}
+  //! a stream took the scheduled start `epoch` (its verdict follows: Done)
+  virtual void ScheduledStartTaken(unsigned int epoch) {}
+  //! the stream that took `epoch` was flushed before its verdict
+  virtual void ScheduledStartReleased(unsigned int epoch) {}
   //! a user pause (design §16.22): the pts in ms from which the output keeps
   //! what it has not played, for the resume; 0: none
   virtual double GetHoldFrom() { return 0.0; }
