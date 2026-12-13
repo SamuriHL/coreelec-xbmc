@@ -20,7 +20,8 @@
  * ends it. The target is level-triggered from the inputs:
  * (displayLost || startHeld || txHeld) ? FROZEN at now : RUN at max(now, T0). T0 comes
  * only from the release of a real hold and from a display reset's scheduled
- * resume. An input that outlives its cap is ignored (ERROR) until it changes.
+ * resume. A display loss or transaction hold that outlives its cap is ignored (RPTIMEOUT)
+ * until it changes; a held start has no cap of its own (its owner releases it and reports).
  *
  * Inputs arrive on the main thread (display) and the VideoPlayer thread
  * (hold, bounds, begin/end). Evaluate is a leaf: it takes this object's
@@ -56,7 +57,6 @@ private:
   bool m_txExpired = false;
   std::chrono::steady_clock::time_point m_txSince;
   std::chrono::steady_clock::time_point m_lostSince;
-  std::chrono::steady_clock::time_point m_heldSince;
   std::chrono::milliseconds m_lostCap{0};
   int64_t m_runAtNs = 0; //!< T0, pending until used
   bool m_frozen = false; //!< as last written

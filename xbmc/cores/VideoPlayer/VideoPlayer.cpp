@@ -7342,6 +7342,9 @@ void CVideoPlayer::TxReprime(const char* caller)
     m_renderManager.ArmTxStartHeldBound();
     if (m_txDiscHeld)
       m_discTime.SetTxHeld(true);
+    // rp-review 12-12 bluray #15 B4: the disc clock's owner hears every end of E1's hold (after
+    // the transaction's re-arm above, so a held disc clock never runs in between)
+    m_discTime.SetStartHeld(false);
   }
   // 5.E2-9c D1 (r3 M6): after the flush a stall gets the read-on again (forced stays off)
   if (m_txReadOn != TxReadOn::FORCED)

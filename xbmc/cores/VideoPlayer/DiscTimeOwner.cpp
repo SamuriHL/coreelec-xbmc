@@ -37,8 +37,9 @@ int64_t MonoNs()
   return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
 }
 
-// CheckHeldStart's own cap is 12 s
-constexpr auto HELD_CAP = 13s;
+// the transaction hold's cap (the transaction's own bounds are 12 s). A held start has none:
+// CheckHeldStart (12 s, logged) releases it and every release reports SetStartHeld(false)
+constexpr auto TX_HELD_CAP = 13s;
 // the display-reset cap (delay + 3 s) counts from the mode set, which the
 // player cannot see: allow for the mode set itself from OnLostDisplay
 constexpr auto MODE_SET_ALLOWANCE = 10s;
@@ -106,9 +107,7 @@ void CDiscTimeOwner::SetStartHeld(bool held, int64_t runAtNs)
     return;
   m_startHeld = held;
   m_heldExpired = false;
-  if (held)
-    m_heldSince = std::chrono::steady_clock::now();
-  else if (runAtNs > 0)
+  if (!held && runAtNs > 0)
     m_runAtNs = runAtNs;
   Evaluate(held ? "start held" : "start released");
 }
@@ -140,25 +139,18 @@ void CDiscTimeOwner::CheckBounds()
               "RPTIMEOUT disctimelost: DiscTimeOwner: display lost for over {} ms, disc time runs",
               m_lostCap.count());
     m_lostExpired = true;
-    expired = true;
-  }
-  // CheckHeldStart does not release while the display is lost
-  if (m_startHeld && !m_heldExpired && (!m_displayLost || m_lostExpired) &&
-      now - m_heldSince > HELD_CAP)
-  {
-    CLog::Log(LOGERROR,
-              "RPTIMEOUT disctimeheld: DiscTimeOwner: start held for over {} s, disc time runs",
-              std::chrono::duration_cast<std::chrono::seconds>(HELD_CAP).count());
-    m_heldExpired = true;
+    // CheckHeldStart does not count while the display is lost: a start held behind the loss
+    // runs with it until the start's next report
+    m_heldExpired = m_startHeld;
     expired = true;
   }
   // 5.E2-8a (D3): the same cap for the transaction's hold, not counted while lost
   if (m_txHeld && !m_txExpired && (!m_displayLost || m_lostExpired) &&
-      now - m_txSince > HELD_CAP)
+      now - m_txSince > TX_HELD_CAP)
   {
     CLog::Log(LOGERROR, "RPTIMEOUT disctimetx: TXHOLD disc time bound: held for over {} s, "
                         "disc time runs",
-              std::chrono::duration_cast<std::chrono::seconds>(HELD_CAP).count());
+              std::chrono::duration_cast<std::chrono::seconds>(TX_HELD_CAP).count());
     m_txExpired = true;
     expired = true;
   }
