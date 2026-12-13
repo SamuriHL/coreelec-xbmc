@@ -4417,11 +4417,15 @@ void CVideoPlayer::TxMidPlayPass()
       kinds += (kinds.empty() ? "" : ",") + std::string(n.kind);
     CLog::Log(LOGINFO, "MIDPLAY notice {} T={}", kinds, m_txMidPathT);
   }
-  // main's handed-back decision counts once it is done
+  // main's handed-back decision counts once it is done. rp-review bluray #15 B3: not a pass
+  // that met an owed 3D ask (validated SoCs): the choice or the decline hands back again
   if (m_midTx.handback && !m_renderManager.TxMidHandBackBusy())
   {
     m_midTx.handback = false;
-    ++m_midTx.counted;
+    if (m_renderManager.TakeTxMidHandBackAsk())
+      CLog::Log(LOGINFO, "MIDPLAY handback met the 3D ask: not counted");
+    else
+      ++m_midTx.counted;
   }
   const bool busy = TxMidBusy();
   const bool due = std::exchange(m_midTx.redecideDue, false);

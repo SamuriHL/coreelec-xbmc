@@ -610,6 +610,8 @@ public:
   void TxMidHandBack(const char* why);
   //! 5.G-3: main's handed-back decision is not yet consumed or done
   bool TxMidHandBackBusy();
+  //! bluray #15 B3: the hand-back pass that ended met an owed 3D ask and decided nothing
+  bool TakeTxMidHandBackAsk() { return m_txMidHandBackAsk.exchange(false); }
   //! 5.G-3 (S9): P, a failed mid-play set's retry: the arm its DECIDE took, back
   void TxMidRestoreArm();
   //! 5.G-3 (§4.3 c, S5): main, a mid-play job's adopt answer (after GC's set returned): the
@@ -1004,6 +1006,7 @@ protected:
   std::atomic<unsigned int> m_resolutionDeclines{0};
   std::atomic_bool m_heldDeclined{false}; //!< this hold's decline is counted
   std::atomic<int> m_stereoAskOwed{0};
+  std::atomic_bool m_txMidHandBackAsk{false};
   std::atomic_bool m_stereoAskDeclined{false}; //!< this file's last owed ask ended with none
   unsigned int m_stereoAskEpoch = 0; //!< under m_statelock: bumped per file
   //! start order design §4: written under m_statelock (the gate and its set by the player,

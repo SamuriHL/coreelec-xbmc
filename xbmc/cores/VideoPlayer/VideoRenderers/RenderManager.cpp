@@ -2120,6 +2120,7 @@ void CRenderManager::BeginFile()
     }
     m_txMidShut = false;
     m_txMidHandBack = false;
+    m_txMidHandBackAsk = false;
     m_txOutcome = {};
     m_txCommitInFlight = false;
     m_txArmTaken = {};
@@ -4722,6 +4723,9 @@ void CRenderManager::UpdateResolution()
         }
         if (!askHeld)
           m_playerPort->VideoParamsChange();
+        // a hand-back that met an owed ask is not done (P does not count it), before its end
+        if (askHeld && m_txMidHandBackRunning)
+          m_txMidHandBackAsk = true;
         m_txMidHandBackRunning = false;
       }
     }
@@ -5122,6 +5126,7 @@ int CRenderManager::TxMidPlayEnd(bool raise, bool owed)
   m_txShutGen = 0;
   m_txMidShut = false;
   m_txMidHandBack = false;
+  m_txMidHandBackAsk = false;
   const int n = static_cast<int>(m_txNotices.size());
   m_txNotices.clear();
   // r2 note b: as HandBackTxLocked raises it; a stop or next file drops them (TxFileEnded's)
