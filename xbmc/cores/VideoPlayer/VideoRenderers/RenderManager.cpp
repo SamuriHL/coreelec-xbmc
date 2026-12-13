@@ -2030,8 +2030,6 @@ unsigned int CRenderManager::StereoAskOwedAdd()
   MAINCOUPLING_ACCESSOR("RM m_statelock");
   std::unique_lock lock(m_statelock);
   ++m_stereoAskOwed;
-  // a new ask: an earlier decline no longer answers it
-  m_stereoAskDeclined = false;
   return m_stereoAskEpoch;
 }
 
@@ -2045,7 +2043,10 @@ void CRenderManager::StereoAskDone(unsigned int epoch, bool chosen)
     return;
   }
   if (!chosen)
+  {
     m_stereoAskDeclined = true;
+    m_stereoAskDeclinePass = true;
+  }
   if (m_stereoAskOwed > 0)
     --m_stereoAskOwed;
   // a choice that leaves the GUI's stereo mode as it was raises nothing itself; a decline must
@@ -2062,6 +2063,7 @@ void CRenderManager::BeginFile()
     ++m_stereoAskEpoch;
     m_stereoAskOwed = 0;
     m_stereoAskDeclined = false;
+    m_stereoAskDeclinePass = false;
   }
 #if defined(HAS_LIBAMCODEC)
   // 5.E2-7 (D9, r2 L6): an owed VS10 epoch never reaches the next file's first Configure
@@ -4370,6 +4372,7 @@ void CRenderManager::UpdateResolution()
         float fps;
         int width, height;
         std::string stereoMode;
+        bool askDeclinePass = false; // bluray #15 B3: the pass a 3D decline raised
         StreamHdrType hdrType;
         float multiplesLimit; // REL21-2: the prediction V took with the picture
         bool fracArmed;
@@ -4423,6 +4426,7 @@ void CRenderManager::UpdateResolution()
           hdrType = m_picture.hdrType;
           multiplesLimit = m_pictureMultiplesLimit;
           m_bTriggerUpdateResolution = false;
+          askDeclinePass = std::exchange(m_stereoAskDeclinePass, false);
           // E2-8b (code review A-L3): a hand-back's trigger is consumed here; TxFileEnded drops
           // only one still owed
           m_txOutcome.handedBack = false;
@@ -4464,6 +4468,8 @@ void CRenderManager::UpdateResolution()
         // ruling 12-13 (bluray #15 B3, validated SoCs): an owed ask that ended with no user mode
         // (dismissed, or no 3D display) still gets its mode decision, for the 2D picture
         const bool askDeclined2D = aml_presentation_validated() && m_stereoAskDeclined &&
+                                   !stereoMode.empty() && stereoMode != "mono" &&
+                                   playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
                                    user_stereo_mode == RenderStereoMode::UNDEFINED;
         if (stereoMode.empty() || stereoMode == "mono" ||
             playbackMode != STEREOSCOPIC_PLAYBACK_MODE_ASK ||
@@ -4725,7 +4731,9 @@ void CRenderManager::UpdateResolution()
           if (!askHeld)
             CountModeFirstDecision(modeFirstGen);
         }
-        if (!askHeld)
+        // the decline's own pass posts no AV change: OnStreamChange would ask again (today a
+        // decline runs no pass at all)
+        if (!askHeld && !(askDeclined2D && askDeclinePass))
           m_playerPort->VideoParamsChange();
         // a hand-back that met an owed ask is not done (P does not count it), before its end
         if (askHeld && m_txMidHandBackRunning)

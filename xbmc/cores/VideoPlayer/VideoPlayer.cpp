@@ -12821,7 +12821,8 @@ void CVideoPlayer::HandleMessages()
       // rp-review 12-12 bluray #15 B3 (ruling): a 3D choice is owed from this AV change, before
       // OnStreamChange opens the dialog: a stereo picture (V set it before posting this), the
       // playback mode Ask and no user choice yet. It ends when OnStreamChange returns; no user
-      // mode then is a decline. Elsewhere, or not owed, today's path
+      // mode then is a decline, which holds for the file (no 3D display, or dismissed: the 2D
+      // decision followed; a later dialog is today's, not waited for). Elsewhere, today's path
       bool askOwed = false;
 #if defined(HAS_LIBAMCODEC)
       if (aml_presentation_validated())
@@ -12831,7 +12832,8 @@ void CVideoPlayer::HandleMessages()
                   OUTPUT::CSettingsMirror::Get().GetInt(
                       CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE) ==
                       STEREOSCOPIC_PLAYBACK_MODE_ASK &&
-                  DISPLAYSTATE::GetDecideInputs().userStereo == RenderStereoMode::UNDEFINED;
+                  DISPLAYSTATE::GetDecideInputs().userStereo == RenderStereoMode::UNDEFINED &&
+                  !m_renderManager.StereoAskDeclined();
       }
 #endif
       if (!askOwed)
