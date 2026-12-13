@@ -2212,7 +2212,8 @@ bool CWinSystemAmlogic::InitWindowSystem()
                                    CSettings::SETTING_COREELEC_AMLOGIC_DV_CMV40_APPEND,
                                    CSettings::SETTING_COREELEC_AMLOGIC_DV_CMV40_SMART_THRESHOLD,
                                    CSettings::SETTING_COREELEC_AMLOGIC_DV_CMV40_AUTO_TRIGGER,
-                                   CSettings::SETTING_COREELEC_AMLOGIC_DV_GUI_SINK_PEAK});
+                                   CSettings::SETTING_COREELEC_AMLOGIC_DV_GUI_SINK_PEAK,
+                                   CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT});
   }
   // D10: applied without a restart (outputworker_off: at init and hotplug only, as before)
   if (!OUTPUT::COutputWorker::SwitchedOff())
@@ -2220,6 +2221,7 @@ bool CWinSystemAmlogic::InitWindowSystem()
         this, {CSettings::SETTING_COREELEC_AMLOGIC_SDR2HDR,
                CSettings::SETTING_COREELEC_AMLOGIC_HDR2SDR});
   aml_dv_apply_graphics_from_sink();
+  aml_dv_apply_source_format();
 
   m_nativeDisplay = EGL_DEFAULT_DISPLAY;
 
@@ -2305,6 +2307,14 @@ void CWinSystemAmlogic::OnSettingChanged(const std::shared_ptr<const CSetting>& 
   {
     OUTPUT::COutputWorker::Get().Post(OUTPUT::Lane::SETTINGS, "gui sink peak",
                                       [] { aml_dv_apply_graphics_from_sink(); });
+    return;
+  }
+
+  // kernel 0050 reads it per frame: the next frame takes it, mid-playback too
+  if (settingId == CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT)
+  {
+    OUTPUT::COutputWorker::Get().Post(OUTPUT::Lane::SETTINGS, "dv source format",
+                                      [] { aml_dv_apply_source_format(); });
     return;
   }
 
@@ -2939,6 +2949,12 @@ void CWinSystemAmlogic::SetDvVisibility(bool device_dv, bool sink_dv)
     if (setting)
       setting->SetVisible(device_dv);
   }
+
+  // The film's own format is TV-led DV out of the tunnel: a DV display, and a
+  // kernel with the switch (0050, G12B only)
+  setting = settings->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT);
+  if (setting)
+    setting->SetVisible(sink_dv && aml_dv_source_format_supported());
 }
 
 void CWinSystemAmlogic::RefreshDisplayCapabilities()

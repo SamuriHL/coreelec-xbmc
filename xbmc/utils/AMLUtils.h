@@ -307,6 +307,14 @@ void aml_dv_apply_target_overrides(unsigned int mode);
 void aml_dv_set_hdr10_osd_brightness(int nits);
 // Push SETTING_COREELEC_AMLOGIC_DV_GUI_SINK_PEAK to the kernel (read per frame).
 void aml_dv_apply_graphics_from_sink();
+// Kernel patch 0050 (G12B, display-led DV): the film's own colour format.
+// supported: G12B and the kernel has the switch; apply pushes
+// SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT (read per frame); the label is
+// "1" while the output carries the film's format, "0" while not, empty when
+// no video plays or the kernel lacks the switch.
+bool aml_dv_source_format_supported();
+void aml_dv_apply_source_format();
+std::string aml_dv_source_format_label();
 // Dolby Vision VSVDB max-luminance override: patch the display's advertised v2
 // VSVDB block and inject it via aml_media force_vsvdb/vsvdb_data. apply() reads
 // the settings and enables/disables accordingly; clear() disables injection.

@@ -4331,6 +4331,24 @@
           </constraints>
           <control type="spinner" format="string" />
         </setting>
+        <!-- Kernel 0050 (G12B): TV-led native DV in the title's own colour format;
+             shown by CWinSystemAmlogic only where the kernel has the switch -->
+        <setting id="coreelec.amlogic.dolbyvision.source.format" type="boolean" label="60398" help="60399">
+          <requirement>HAVE_AMCODEC</requirement>
+          <visible>false</visible>
+          <level>2</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="visible">
+              <and>
+                <condition setting="coreelec.amlogic.disabledolbyvision" operator="is">false</condition>
+                <condition setting="coreelec.amlogic.dolbyvisionled" operator="is">0</condition>
+                <condition setting="coreelec.amlogic.dolbyvision.vs10.dv" operator="is">0</condition>
+              </and>
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <!-- Hand DV->HDR conversion on a non-DV display to CoreELEC's own path
              instead of forcing a VS10 output mode -->
         <setting id="coreelec.amlogic.dolbyvision.nondv.stockconvert" type="boolean" label="60359" help="60360">

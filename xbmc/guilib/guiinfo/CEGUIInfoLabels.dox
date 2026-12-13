@@ -69,5 +69,16 @@ CoreELEC specific info labels, registered through the CoreELEC label registry
     @skinning_v22 **[New Infolabel]** \link Player_Process_video_sidedata `Player.Process(video.sidedata)`\endlink
     <p>
   }
+  \table_row3{   <b>`Player.Process(amlogic.dv.source.format)`</b>,
+                 \anchor Player_Process_aml_dv_source_format
+                 _string_,
+    @return G12B: `1` while TV-led Dolby Vision leaves the box in the title's
+    own colour format ("Dolby Vision Master Reference")\, `0` while it does
+    not\, empty when no video plays or the kernel lacks the switch. Read
+    from the kernel at most twice a second.
+    <p><hr>
+    @skinning_v22 **[New Infolabel]** \link Player_Process_aml_dv_source_format `Player.Process(amlogic.dv.source.format)`\endlink
+    <p>
+  }
 \table_end
 */

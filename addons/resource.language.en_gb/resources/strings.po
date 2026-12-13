@@ -26735,3 +26735,13 @@ msgstr ""
 msgctxt "#60397"
 msgid "Player-Led Dolby Vision only. On (default): the menus and on-screen display are mapped to the peak brightness your display reports, as current CoreELEC does, which makes them considerably brighter. Off: use the previous fixed graphics level of about 300 nits. In TV-Led the display maps them itself, so this does not apply."
 msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#60398"
+msgid "Dolby Vision Master Reference"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#60399"
+msgid "Send Dolby Vision video to a display-led TV with the title's own colour format and metadata, without converting it first. This is the most precise output. Turn it off if colours look wrong on your TV. Applies to Dolby Vision titles only."
+msgstr ""

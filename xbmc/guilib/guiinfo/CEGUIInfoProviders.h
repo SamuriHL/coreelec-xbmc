@@ -9,6 +9,8 @@
 
 #include "GUIInfoManager.h"
 #include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/AMLFrameMetadata.h"
 #include "guilib/guiinfo/CEGUIInfoRegistry.h"
@@ -18,6 +20,9 @@
 #include "utils/SystemInfo.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+#if defined(HAS_LIBAMCODEC)
+#include "utils/AMLUtils.h"
+#endif
 
 #include <cmath>
 #include <fmt/format.h>
@@ -57,6 +62,15 @@ public:
         return true;
       case CE_PLAYER_PROCESS_AUDIOCHANNELS_SINK:
         value = CServiceBroker::GetDataCacheCore().GetAudioChannelsSink();
+        return true;
+      case CE_PLAYER_PROCESS_AML_DV_SOURCE_FORMAT:
+        value.clear();
+#if defined(HAS_LIBAMCODEC)
+        if (const auto player =
+                CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+            player && player->IsPlayingVideo())
+          value = aml_dv_source_format_label();
+#endif
         return true;
       case CE_SYSTEM_LINUX_VER:
         value = CSysInfo::GetKernelVersionFull();
@@ -180,6 +194,8 @@ inline void Register(CGUIInfoManager& infoManager)
   registry.Add("player.process(amlogic.eoft_gamut)", CE_PLAYER_PROCESS_AML_EOFT_GAMUT);
   registry.Add("player.process(audiochannelssink)", CE_PLAYER_PROCESS_AUDIOCHANNELS_SINK);
   registry.Add("player.process(video.sidedata)", CE_PLAYER_PROCESS_VIDEO_SIDEDATA);
+  registry.Add("player.process(amlogic.dv.source.format)",
+               CE_PLAYER_PROCESS_AML_DV_SOURCE_FORMAT);
   registry.Add("system.linuxver", CE_SYSTEM_LINUX_VER);
 
   std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());

@@ -1642,6 +1642,52 @@ void aml_dv_apply_graphics_from_sink()
             fromSink ? "follows the display" : "per-format (300 nits)");
 }
 
+namespace
+{
+constexpr const char* DV_SOURCE_TRANSPORT =
+    "/sys/module/aml_media/parameters/xbmc_dv_source_transport";
+constexpr const char* DV_SOURCE_APPLIED =
+    "/sys/module/aml_media/parameters/xbmc_dv_source_applied";
+} // namespace
+
+bool aml_dv_source_format_supported()
+{
+  // the kernel gates the film's format to G12B; elsewhere the switch stays hidden
+  static const bool supported =
+      aml_get_cpufamily_id() == AML_G12B && CSysfsPath(DV_SOURCE_TRANSPORT).Exists();
+  return supported;
+}
+
+void aml_dv_apply_source_format()
+{
+  if (!aml_dv_source_format_supported())
+    return;
+  const bool on =
+      OUTPUT::CSettingsMirror::Get().GetBool(CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT);
+  CSysfsPath(DV_SOURCE_TRANSPORT).Set(on ? "Y" : "N");
+  CLog::Log(LOGINFO, "AMLUtils::{} - DV film's own format {}", __FUNCTION__,
+            on ? "on" : "off");
+}
+
+std::string aml_dv_source_format_label()
+{
+  if (!aml_dv_source_format_supported())
+    return "";
+  // GUI readers poll labels every frame: read the kernel at most twice a second
+  static std::atomic<int64_t> s_sampledMs{-1000};
+  static std::atomic<bool> s_applied{false};
+  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch())
+                          .count();
+  if (now - s_sampledMs.load(std::memory_order_relaxed) >= 500)
+  {
+    const std::optional<std::string> value = CSysfsPath(DV_SOURCE_APPLIED).Get<std::string>();
+    s_applied.store(value && !value->empty() && (*value)[0] == 'Y', std::memory_order_relaxed);
+    s_sampledMs.store(now, std::memory_order_relaxed);
+  }
+  return s_applied.load(std::memory_order_relaxed) ? "1" : "0";
+}
+
 void aml_dv_set_hdr10_osd_brightness(int nits)
 {
   // OSD graphics peak luminance for VS10 HDR10 output. The donor wrote
