@@ -718,7 +718,8 @@ CGraphicsRasterAML::ECheck CGraphicsRasterAML::CheckComposition(
       std::any_of(expected.begin(), expected.end(), [](const SEncode& e) { return e.composited; });
   if (srgbItems && m_compositeFailed)
   {
-    // the pre-encode buffer is not drawn then: it holds an older composition
+    // the buffer is drawn, but encoded with the last built LUTs (the old peak's white), so the
+    // expectation at this peak is missed
     CLog::Log(LOGINFO,
               "GSELFTEST case={} regime={} maxdiff=- alpha=- FAIL why=composite_unavailable",
               name, RegimeName(m_regime));
