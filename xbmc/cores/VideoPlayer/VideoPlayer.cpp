@@ -3260,12 +3260,13 @@ bool CVideoPlayer::SegDrainBegin()
     return false;
   auto* audio = dynamic_cast<CVideoPlayerAudio*>(m_VideoPlayerAudio.get());
   auto* video = dynamic_cast<CVideoPlayerVideo*>(m_VideoPlayerVideo.get());
-  // today's test for a draining close, and step 1's: players paused by P (a user pause, or a
-  // held start a player has not taken yet) present no tail, so they do not drain
+  // today's test for a draining close (the players drain only at a forward speed, m_speed > 0:
+  // a rewind boundary is flushed), read on P's own speed: players paused by P (a user pause, or
+  // a held start a player has not taken yet) present no tail either (step 1)
   const auto drains = [this](const CCurrentStream& current)
   {
     return current.id >= 0 && current.syncState == IDVDStreamPlayer::SYNC_INSYNC &&
-           m_streamPlayerSpeed != DVD_PLAYSPEED_PAUSE;
+           m_streamPlayerSpeed > DVD_PLAYSPEED_PAUSE;
   };
   const bool audioDrains = audio && drains(m_CurrentAudio);
   const bool videoDrains = video && drains(m_CurrentVideo);
