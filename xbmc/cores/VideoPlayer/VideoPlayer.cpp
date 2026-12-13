@@ -3221,11 +3221,13 @@ void CVideoPlayer::CheckMenuPageWait()
     return;
   }
   const auto now = std::chrono::steady_clock::now();
-  // a held start's first picture is on its way
-  if (m_startHeld)
+  // a held start's first picture is on its way; rp-review 12-12 bluray #15 B2: so is the
+  // picture of a start still open (gate shut or transaction open), under the start's own bounds
+  if (m_startHeld || (aml_presentation_validated() && (StartGateShut() || TxOpen())))
     m_menuPageWaitSince = now;
   else if (now - m_menuPageWaitSince > 3s)
   {
+    // left for a started stream whose decoder presents nothing
     CLog::Log(LOGERROR, "RPTIMEOUT menupage: menu page shown without its picture (3s)");
     m_overlayContainer.ReleasePendingMenu();
     m_menuPageWaiting = false;
@@ -14330,6 +14332,13 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     if (!player->OpenStream(hint))
     {
       aml_drop_kept_frame("video open failed");
+      // rp-review 12-12 bluray #15 B2: no picture will come for a waiting page
+      if (m_menuPageWaiting && aml_presentation_validated())
+      {
+        CLog::Log(LOGINFO, "CVideoPlayer: menu page shown without its picture (video open failed)");
+        m_overlayContainer.ReleasePendingMenu();
+        m_menuPageWaiting = false;
+      }
       return false;
     }
 
