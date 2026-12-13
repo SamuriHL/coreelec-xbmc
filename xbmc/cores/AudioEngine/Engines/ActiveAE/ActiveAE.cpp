@@ -1959,6 +1959,9 @@ void CActiveAE::DiscardStream(CActiveAEStream *stream)
         m_discardBufferPools.push_back((*it)->m_processingBuffers->GetResampleBuffers());
         m_discardBufferPools.push_back((*it)->m_processingBuffers->GetAtempoBuffers());
       }
+      // player_core #7 (review L6): the stream is gone, so a start it took has no taker left
+      if ((*it)->m_syncState == CAESyncInfo::AESyncState::SYNC_SCHEDULED && (*it)->m_pClock)
+        (*it)->m_pClock->ScheduledStartReleased((*it)->m_schedEpoch);
       ClearHistory();
       CLog::Log(LOGDEBUG, "CActiveAE::DiscardStream - audio stream deleted");
       m_stats.RemoveStream((*it)->m_id);
