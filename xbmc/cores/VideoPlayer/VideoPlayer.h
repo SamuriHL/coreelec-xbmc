@@ -1055,8 +1055,11 @@ protected:
   SSegOpenFailures m_segOpenFailures;
   //! every video and audio stream the segment's first clip offers failed to open
   bool NoStreamLeftToOpen() const;
-  //! bluray #15 B7/B10: a start's owner holds it (its own bound runs): theirs do not count
-  bool StartOwnerHolds() const;
+  //! bluray #15 B7/B10: a start's owner holds it (its own bound runs): theirs do not count.
+  //! An owed 3D choice holds only while main runs (as SAskPause): a stalled main's time counts
+  bool StartOwnerHolds();
+  std::optional<uint64_t> m_ownerAskFrames; //!< RM's MainFrames at the last owed check
+  std::chrono::steady_clock::time_point m_ownerAskProgress{}; //!< when they last advanced
   bool m_discClockGateExpired = false;
   std::chrono::steady_clock::time_point m_boundaryStartWaitSince{};
   //! E1: a full audio queue waiting on the video's first picture (bounded)

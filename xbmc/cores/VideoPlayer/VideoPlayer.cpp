@@ -2672,10 +2672,23 @@ CVideoPlayer::DiscClockHold CVideoPlayer::UpdateDiscClockHold(bool readerAtEnd)
   return m_discClockGateExpired ? DiscClockHold::NONE : hold;
 }
 
-bool CVideoPlayer::StartOwnerHolds() const
+bool CVideoPlayer::StartOwnerHolds()
 {
-  return m_startHeld || StartGateShut() || TxOpen() || m_displayLost ||
-         m_renderManager.StereoAskOwed();
+  if (m_startHeld || StartGateShut() || TxOpen() || m_displayLost)
+    return true;
+  if (!m_renderManager.StereoAskOwed())
+  {
+    m_ownerAskFrames.reset();
+    return false;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  const uint64_t frames = m_renderManager.MainFrames();
+  if (!m_ownerAskFrames || *m_ownerAskFrames != frames)
+  {
+    m_ownerAskFrames = frames;
+    m_ownerAskProgress = now;
+  }
+  return now - m_ownerAskProgress < 500ms;
 }
 
 bool CVideoPlayer::ClockOnStreams()
