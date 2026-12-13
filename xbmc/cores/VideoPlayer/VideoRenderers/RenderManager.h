@@ -920,13 +920,20 @@ protected:
   //! presentation #4: detach from C without waiting for its step (m_detachOwed while C owes it)
   void DetachFromCoordinator(CPresentationCoordinator* coordinator);
   //! presentation #4: before an attach or the destructor, a detach still owed is done (a wait
-  //! only when C is still in the step the stop found), then DrainCLeftovers
-  void FinishCDetach();
+  //! only when C is still in the step the stop found), then DrainCLeftovers(keepForMain)
+  void FinishCDetach(bool keepForMain);
   //! presentation #4: C's references a stop left (C was in a step), once C noted the detach;
-  //! never on C
-  void DrainCLeftovers();
+  //! never on C. keepForMain (off main: V's attach): the renderers are only moved to
+  //! m_cLeftovers, for main to release (ReleaseCLeftovers)
+  void DrainCLeftovers(bool keepForMain);
   //! 5.V3-4: C's renderers and decoders, with C detached (reset outside the locks)
   void TakeCReferences();
+  //! presentation #4 (review L5): main releases the renderers V moved off C (FrameMove)
+  void ReleaseCLeftovers();
+  //! presentation #4 (review L5, m_statelock): C's old renderers V took at an attach, released
+  //! on main: ~CRendererAML never runs on V or C
+  std::vector<std::shared_ptr<CBaseRenderer>> m_cLeftovers;
+  std::atomic<bool> m_cLeftoversOwed{false}; //!< m_cLeftovers holds some (main's pass tests it)
   //! presentation #4: a stop found C in a step; C detaches at its end (NoteCDetached)
   std::atomic<bool> m_detachOwed{false};
   std::atomic<bool> m_cDetached{false};

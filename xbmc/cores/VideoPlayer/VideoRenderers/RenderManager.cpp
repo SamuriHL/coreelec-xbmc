@@ -530,7 +530,7 @@ CRenderManager::~CRenderManager()
 {
   StopCoordinator();
   // presentation #4: C is out of this manager before it goes
-  FinishCDetach();
+  FinishCDetach(false);
   LogLead(m_fileGen);
   // UnInit normally ended the session already; this covers a manager torn down
   // without it, as the renderer's own destructor used to.
@@ -799,14 +799,45 @@ void CRenderManager::TakeCReferences()
   DrainCodecsFromC();
 }
 
-void CRenderManager::DrainCLeftovers()
+void CRenderManager::DrainCLeftovers(bool keepForMain)
 {
   if (!m_cDetached.load())
     return;
   if (!m_detachOwed.exchange(false))
     return;
   m_cDetached = false;
-  TakeCReferences();
+  if (!keepForMain)
+  {
+    TakeCReferences();
+    return;
+  }
+  // review L5: off main, nothing is destroyed: the renderers go to main (ReleaseCLeftovers), a
+  // decoder C's wake tail parked joins the ones V's WorkerDuties resets
+  {
+    std::unique_lock lock(m_statelock);
+    if (m_cRenderer)
+      m_cLeftovers.push_back(std::move(m_cRenderer));
+    for (auto& renderer : m_cReleased)
+      m_cLeftovers.push_back(std::move(renderer));
+    m_cReleased.clear();
+    m_cLeftoversOwed = !m_cLeftovers.empty();
+  }
+  ReleaseCodecFromC(nullptr);
+}
+
+void CRenderManager::ReleaseCLeftovers()
+{
+  if (!m_cLeftoversOwed)
+    return;
+  std::vector<std::shared_ptr<CBaseRenderer>> leftovers;
+  {
+    std::unique_lock lock(m_statelock, std::try_to_lock);
+    // main never waits for this: the next pass takes them
+    if (!lock.owns_lock())
+      return;
+    leftovers.swap(m_cLeftovers);
+    m_cLeftoversOwed = false;
+  }
 }
 
 void CRenderManager::ReleaseCodecFromC(std::shared_ptr<CAMLCodec>&& codec)
@@ -1701,8 +1732,10 @@ bool CRenderManager::IsPresenting()
 
 void CRenderManager::FrameMove()
 {
-  // presentation #4: what a stop left to C's step, once C noted the detach
-  DrainCLeftovers();
+  // presentation #4: what a stop left to C's step, once C noted the detach, and what V's next
+  // attach moved off C (review L5)
+  DrainCLeftovers(false);
+  ReleaseCLeftovers();
   TestMainStall("framemove");
   TestStall("start");
   TestStall("stop");
@@ -2288,7 +2321,7 @@ void CRenderManager::UnInit()
   if (!m_detachOwed)
     TakeCReferences();
   else
-    DrainCLeftovers();
+    DrainCLeftovers(false);
 
   // the GL teardown (and the overlays' settings save)
   const auto teardown =
@@ -6743,7 +6776,8 @@ bool CRenderManager::StartCoordinator()
   }
   // presentation #4: the last stop's detach is done (and C's references from it gone) before C
   // can tick this manager again: its next PresentTick would drop them on C
-  FinishCDetach();
+  // review L5: on V (V24On, at a configure) nothing of C's is destroyed: main releases it
+  FinishCDetach(!CServiceBroker::GetAppMessenger()->IsProcessThread());
   CPresentationCoordinator* coordinator = CPresentationCoordinator::Get();
   const bool delivers = coordinator && coordinator->AttachVideo(this);
   // V tests both under m_statelock (5.V2-4); a retry runs on V's configure, beside a stop on main.
@@ -6808,7 +6842,7 @@ void CRenderManager::DetachFromCoordinator([[maybe_unused]] CPresentationCoordin
 #endif
 }
 
-void CRenderManager::FinishCDetach()
+void CRenderManager::FinishCDetach(bool keepForMain)
 {
 #if defined(HAS_LIBAMCODEC)
   if (m_detachOwed && !m_cDetached)
@@ -6824,7 +6858,7 @@ void CRenderManager::FinishCDetach()
     m_cDetached = true;
   }
 #endif
-  DrainCLeftovers();
+  DrainCLeftovers(keepForMain);
 }
 
 void CRenderManager::ShadowReference(SPresentResult& result, bool forced, const STickTiming* timing)
