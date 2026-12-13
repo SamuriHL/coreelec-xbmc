@@ -48,6 +48,7 @@ bool IsOutputTarget(const std::string& path)
   static const char* const excluded[] = {
       "/sys/class/amdolby_vision/graphic_fmt",
       "/sys/module/aml_media/parameters/osd_pq_passthrough",
+      "/sys/module/aml_media/parameters/osd_hlg_passthrough",
       "/sys/class/amdolby_vision/debug", // the decoder's layer switches (I3's decoder-side exception)
   };
   for (const char* p : excluded)

@@ -16,9 +16,10 @@
 // as HDR overlays and passed through raw (see OverlayRendererGLES and the OSD
 // PQ passthrough) wherever the GUI plane is PQ, the composite or not. They are
 // converted to sRGB once only where the plane itself is sRGB and the VPP
-// encodes it (HLG output, a kernel without osd_pq_passthrough, unvalidated
-// SoCs after a failed composite): OVERLAY::ShouldConvertPQPaletteToSRGB lists
-// the cases. What remains here is the one conversion the GUI composite still
+// encodes it (HLG output without osd_hlg_passthrough, a kernel without
+// osd_pq_passthrough, unvalidated SoCs after a failed composite):
+// OVERLAY::ShouldConvertPQPaletteToSRGB lists the cases. On an HLG composite
+// they are converted PQ -> HLG once (OVERLAY::ConvertPQPaletteToHLG). What remains here is the one conversion the GUI composite still
 // shares with other code.
 namespace PQGRAPHICS
 {

@@ -43,11 +43,15 @@ enum DvWriter : unsigned int;
 enum class GuiEncoding : uint8_t
 {
   Srgb, // plain sRGB: nothing downstream encodes the OSD plane
-  Scalar, // m_sdrPeak trim only; the VPP encodes the OSD plane itself (native HLG output, or
-          // native PQ on a kernel without osd_pq_passthrough): the plane is sRGB, so a
+  Scalar, // m_sdrPeak trim only; the VPP encodes the OSD plane itself (native HLG output
+          // without osd_hlg_passthrough or after a failed HLG composite, or native PQ on a
+          // kernel without osd_pq_passthrough): the plane is sRGB, so a
           // PQ-authored image is converted to sRGB once, there is no PQ destination to keep it in
   Composite, // Kodi owns the full sRGB->BT.2020 PQ transform (DV core reads the
-             // plane, or the VPP passes it through on native PQ output)
+             // plane, or the VPP passes it through on native PQ output); on native HLG
+             // output under osd_hlg_passthrough the transform is sRGB->BT.2020 HLG
+             // (GraphicsRegime::hlg, SKnobs::osdHlg) and PQ-authored images are
+             // converted PQ -> HLG once
   // never a class (ResolveGuiEncoding never returns it): Composite's plane (read as BT.2020 PQ
   // by the DV core, or passed through by the VPP under osd_pq_passthrough) with the composite
   // unavailable. The sRGB GUI takes the m_sdrPeak trim per primitive; PQ-authored images are
@@ -70,6 +74,9 @@ struct GraphicsRegime
   bool limited = false;
   float peak = 0.0f; //!< GuiPeakCode of the setting
   bool compositeAvailable = false;
+  //! Composite on native HLG output (CRendererAML::CompositeIsHlg): the composite's transfer
+  //! is HLG and the knob osd_hlg_passthrough, not osd_pq_passthrough
+  bool hlg = false;
   // the inputs W resolved the class from: for the logs, no epoch of their own
   unsigned int dvOutputMode = 0;
   bool isHdrDisplay = false;
@@ -118,8 +125,8 @@ struct MainApplied
 };
 
 // 5.G2 GT-6 (design §10.2 item 9, D-G2-3 second half; plan "GT-6"): on a graphicstick route
-// session C writes the two plane-encoding knobs (osd_pq_passthrough, graphic_fmt) for W's
-// published regime, one tick before the first OSD buffer drawn in it is committed; main applies
+// session C writes the plane-encoding knobs (osd_pq_passthrough, graphic_fmt, and
+// osd_hlg_passthrough where the kernel has it) for W's published regime, one tick before the first OSD buffer drawn in it is committed; main applies
 // only its GL side and tags its GUI buffers. special://profile/gknob_off: main writes the knobs
 // and G follows main's applied encoding (GT-5).
 
@@ -128,7 +135,11 @@ struct SKnobs
 {
   bool osdPq = false; //!< osd_pq_passthrough 1
   bool hdr8 = false; //!< graphic_fmt 9 (FORMAT_HDR8), else 2 (FORMAT_SDR)
-  bool operator==(const SKnobs& o) const { return osdPq == o.osdPq && hdr8 == o.hdr8; }
+  bool osdHlg = false; //!< osd_hlg_passthrough 1 (common_drivers 0044): the plane is HLG
+  bool operator==(const SKnobs& o) const
+  {
+    return osdPq == o.osdPq && hdr8 == o.hdr8 && osdHlg == o.osdHlg;
+  }
   bool operator!=(const SKnobs& o) const { return !(*this == o); }
 };
 //! what an OSD buffer is drawn for: the class in effect and the knobs it is right under. C
@@ -138,7 +149,7 @@ SKnobs TagKnobs(uint8_t tag);
 GuiEncoding TagEncoding(uint8_t tag);
 //! W's published regime as a tag (the composite's availability decides the class in effect)
 uint8_t RegimeTag(const GraphicsRegime& regime);
-//! "<class>/<osd_pq>/<graphic_fmt>", for the logs
+//! "<class>/<osd_pq>/<graphic_fmt>", for the logs ("/hlg" appended under osd_hlg_passthrough)
 std::string TagName(uint8_t tag);
 
 //! latched at RegimeInit: the regime is on, the route requested, no gknob_off

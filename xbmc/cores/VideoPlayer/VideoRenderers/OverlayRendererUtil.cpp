@@ -383,9 +383,9 @@ bool ShouldConvertPQPaletteToSRGB(bool isHDROverlay)
   //
   // On Amlogic GetEotf() is always SDR, so this converts exactly when the GUI
   // plane is sRGB, where the one conversion into it is the only one:
-  //  - HLG output: the scalar path; the VPP encodes the sRGB plane to HLG. Raw
-  //    PQ cannot be carried in an HLG signal, and the kernel has no HLG OSD
-  //    pass-through (osd_pq_passthrough covers SDR_HDR only).
+  //  - HLG output without the kernel's HLG OSD pass-through (osd_hlg_passthrough,
+  //    G12B and S6 only): the scalar path; the VPP encodes the sRGB plane to
+  //    HLG. Raw PQ cannot be carried in an HLG signal.
   //  - native PQ output on a kernel without osd_pq_passthrough: the VPP's
   //    SDR->PQ encode cannot be turned off there.
   //  - a composite that failed on an unvalidated SoC: today's VPP encode.
@@ -395,10 +395,18 @@ bool ShouldConvertPQPaletteToSRGB(bool isHDROverlay)
   // A no-playlist screen in the middle of a session keeps the configured
   // renderer and its composite (the regime is released only when playback
   // ends, CRendererAML::EndRenderSession), so it takes the raw route.
+  // An HLG composite is an HDR destination too: the overlay is not taken to
+  // sRGB but PQ -> HLG once (ShouldConvertPQPaletteToHLG).
   const CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
   const bool destinationIsPQ = winSystem->IsHdrComposite() || winSystem->GuiPlaneIsPQ() ||
                                winSystem->GetEotf() != KODI::UTILS::Eotf::TRADITIONAL_SDR;
   return !destinationIsPQ;
+}
+
+bool ShouldConvertPQPaletteToHLG(bool isHDROverlay)
+{
+  const CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  return isHDROverlay && winSystem->IsHdrComposite() && winSystem->GuiCompositeIsHlg();
 }
 
 namespace
@@ -466,6 +474,60 @@ void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette)
     const int r = static_cast<int>(LinearToSrgbComponent(linear709[0]) * 255.0f + 0.5f);
     const int g = static_cast<int>(LinearToSrgbComponent(linear709[1]) * 255.0f + 0.5f);
     const int b = static_cast<int>(LinearToSrgbComponent(linear709[2]) * 255.0f + 0.5f);
+
+    entry = (a << PIXEL_ASHIFT) | (r << PIXEL_RSHIFT) | (g << PIXEL_GSHIFT) | (b << PIXEL_BSHIFT);
+  }
+}
+
+namespace
+{
+//! ARIB STD-B67 OETF of normalised scene light (0..1)
+float HlgOetf(float e)
+{
+  constexpr float a = 0.17883277f;
+  constexpr float b = 0.28466892f;
+  constexpr float c = 0.55991073f;
+  e = std::clamp(e, 0.0f, 1.0f);
+  return e <= 1.0f / 12.0f ? std::sqrt(3.0f * e) : a * std::log(12.0f * e - b) + c;
+}
+} // namespace
+
+void ConvertPQPaletteToHLG(std::vector<uint32_t>& palette)
+{
+  // the HLG reference display: 1000 cd/m2 nominal peak, system gamma 1.2 (BT.2100), as
+  // CGuiCompositeShaderGLES::CreateLUTs's HLG branch
+  constexpr float peakScale = 10000.0f / 1000.0f;
+  constexpr float gamma = 1.2f;
+
+  for (uint32_t& entry : palette)
+  {
+    const int a = (entry >> PIXEL_ASHIFT) & 0xff;
+    float display[3] = {
+        DecodePQ(((entry >> PIXEL_RSHIFT) & 0xff) / 255.0f) * peakScale,
+        DecodePQ(((entry >> PIXEL_GSHIFT) & 0xff) / 255.0f) * peakScale,
+        DecodePQ(((entry >> PIXEL_BSHIFT) & 0xff) / 255.0f) * peakScale,
+    };
+
+    // brighter than the reference peak: scaled down to it, hue kept
+    const float maxDisplay = std::max({display[0], display[1], display[2]});
+    if (maxDisplay > 1.0f)
+      for (float& d : display)
+        d /= maxDisplay;
+
+    // inverse OOTF (BT.2100): scene light = display light * Yd^((1 - gamma) / gamma)
+    const float y = 0.2627f * display[0] + 0.6780f * display[1] + 0.0593f * display[2];
+    const float k = y > 0.0f ? std::pow(y, (1.0f - gamma) / gamma) : 0.0f;
+    float scene[3] = {display[0] * k, display[1] * k, display[2] * k};
+
+    // a saturated colour near the peak can leave the scene range: scaled down, hue kept
+    const float maxScene = std::max({scene[0], scene[1], scene[2]});
+    if (maxScene > 1.0f)
+      for (float& s : scene)
+        s /= maxScene;
+
+    const int r = static_cast<int>(HlgOetf(scene[0]) * 255.0f + 0.5f);
+    const int g = static_cast<int>(HlgOetf(scene[1]) * 255.0f + 0.5f);
+    const int b = static_cast<int>(HlgOetf(scene[2]) * 255.0f + 0.5f);
 
     entry = (a << PIXEL_ASHIFT) | (r << PIXEL_RSHIFT) | (g << PIXEL_GSHIFT) | (b << PIXEL_BSHIFT);
   }

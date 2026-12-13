@@ -346,6 +346,11 @@ public:
   // and PQ-authored overlays are drawn raw rather than converted to sRGB.
   virtual bool GuiPlaneIsPQ() const { return false; }
 
+  // True when the HDR composite encodes to HLG (IsHdrComposite on an HLG
+  // output whose OSD plane is passed through as HLG): PQ-authored overlays are
+  // then converted PQ -> HLG once instead of passed through raw.
+  virtual bool GuiCompositeIsHlg() const { return false; }
+
   /*!
    * \brief Gets debug info from video renderer for use in "Debug Info OSD" (Alt + O)
    *

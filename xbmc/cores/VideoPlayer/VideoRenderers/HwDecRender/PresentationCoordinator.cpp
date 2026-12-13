@@ -73,7 +73,9 @@ constexpr int GFX_HEIGHT = 1080;
 // knobs (RC2 K2: a VS10 DV press on native HDR10 changes osd_pq alone, main draws on unchanged)
 bool SameClass(uint8_t a, uint8_t b)
 {
-  return a && b && DISPLAYSTATE::TagEncoding(a) == DISPLAYSTATE::TagEncoding(b);
+  // an HLG composite and a PQ one encode the same GUI to other transfers: not one class
+  return a && b && DISPLAYSTATE::TagEncoding(a) == DISPLAYSTATE::TagEncoding(b) &&
+         DISPLAYSTATE::TagKnobs(a).osdHlg == DISPLAYSTATE::TagKnobs(b).osdHlg;
 }
 
 // GT-6: one knob write, plain POSIX (never CLog or the writer accounting on C), measured
@@ -1468,6 +1470,9 @@ void CPresentationCoordinator::KnobPoll(int64_t now)
     const std::string osdPq = CRendererAML::OsdPqPassthroughAvailable()
                                   ? ReadKnobFile(CRendererAML::OSD_PQ_PASSTHROUGH)
                                   : std::string();
+    const std::string osdHlg = CRendererAML::OsdHlgPassthroughAvailable()
+                                   ? ReadKnobFile(CRendererAML::OSD_HLG_PASSTHROUGH)
+                                   : std::string();
     const int64_t readUs = (MonotonicNs() - readStart) / 1000;
     m_report.knobReads++;
     m_report.knobReadMaxUs = std::max(m_report.knobReadMaxUs, readUs);
@@ -1482,6 +1487,11 @@ void CPresentationCoordinator::KnobPoll(int64_t now)
     if (!osdPq.empty() && (osdPq[0] == '0' || osdPq[0] == '1'))
     {
       kernel.osdPq = osdPq[0] == '1';
+      read = true;
+    }
+    if (!osdHlg.empty() && (osdHlg[0] == '0' || osdHlg[0] == '1'))
+    {
+      kernel.osdHlg = osdHlg[0] == '1';
       read = true;
     }
     if (read && (!known || kernel != on))
@@ -1501,9 +1511,9 @@ void CPresentationCoordinator::KnobPoll(int64_t now)
       m_report.knobRewrites++;
       GRAPHICSTICK::GTLogF(LOGWARNING,
                            "REGIME knobs on the kernel osd_pq={} gfmt={} are not the presented "
-                           "{}: written again ok={} force={} write_us={}",
+                           "{}: written again ok={} force={} write_us={} osd_hlg={}",
                            on.osdPq ? 1 : 0, on.hdr8 ? 9 : 2, DISPLAYSTATE::TagName(k.presented),
-                           ok ? 1 : 0, forced ? 1 : 0, us);
+                           ok ? 1 : 0, forced ? 1 : 0, us, on.osdHlg ? 1 : 0);
     }
   }
   // main caught up with the presented regime while C's cleared buffer stands in for its GUI:
@@ -1549,10 +1559,12 @@ void CPresentationCoordinator::KnobPoll(int64_t now)
       k.waitTicks = 0;
       k.startNs = now;
       GRAPHICSTICK::GTLogF(LOGINFO,
-                           "REGIME change epoch={} from={} to={} osd_pq={}->{} gfmt={}->{}",
+                           "REGIME change epoch={} from={} to={} osd_pq={}->{} gfmt={}->{} "
+                           "osd_hlg={}->{}",
                            regime.epoch, DISPLAYSTATE::TagName(from), DISPLAYSTATE::TagName(want),
                            known ? (on.osdPq ? "1" : "0") : "?", to.osdPq ? 1 : 0,
-                           known ? (on.hdr8 ? "9" : "2") : "?", to.hdr8 ? 9 : 2);
+                           known ? (on.hdr8 ? "9" : "2") : "?", to.hdr8 ? 9 : 2,
+                           known ? (on.osdHlg ? "1" : "0") : "?", to.osdHlg ? 1 : 0);
     }
   }
   else if (k.changing && !k.written && want != k.target)
@@ -1633,9 +1645,11 @@ void CPresentationCoordinator::KnobPoll(int64_t now)
       plane.firstOwed = false;
   }
   k = SKnobState();
-  GRAPHICSTICK::GTLogF(LOGINFO, "REGIME knobs back to main{} wrote={} osd_pq={} gfmt={} write_us={}",
+  GRAPHICSTICK::GTLogF(LOGINFO,
+                       "REGIME knobs back to main{} wrote={} osd_pq={} gfmt={} write_us={} "
+                       "osd_hlg={}",
                        stopMissed ? " (no stop publish in 2 s)" : "", wrote ? 1 : 0,
-                       wanted.osdPq ? 1 : 0, wanted.hdr8 ? 9 : 2, us);
+                       wanted.osdPq ? 1 : 0, wanted.hdr8 ? 9 : 2, us, wanted.osdHlg ? 1 : 0);
 }
 
 bool CPresentationCoordinator::KnobWrite(DISPLAYSTATE::SKnobs knobs,
@@ -1651,6 +1665,8 @@ bool CPresentationCoordinator::KnobWrite(DISPLAYSTATE::SKnobs knobs,
   bool ok = true;
   if (CRendererAML::OsdPqPassthroughAvailable() && (!known || from.osdPq != knobs.osdPq))
     ok &= WriteKnobFile(CRendererAML::OSD_PQ_PASSTHROUGH, knobs.osdPq ? "1" : "0");
+  if (CRendererAML::OsdHlgPassthroughAvailable() && (!known || from.osdHlg != knobs.osdHlg))
+    ok &= WriteKnobFile(CRendererAML::OSD_HLG_PASSTHROUGH, knobs.osdHlg ? "1" : "0");
   const int64_t osdDone = MonotonicNs();
   if (!known || from.hdr8 != knobs.hdr8)
     ok &= WriteKnobFile("/sys/class/amdolby_vision/graphic_fmt", knobs.hdr8 ? "9" : "2");
@@ -1672,8 +1688,9 @@ bool CPresentationCoordinator::KnobWrite(DISPLAYSTATE::SKnobs knobs,
   if (!ok)
   {
     m_report.knobWriteFail++;
-    GRAPHICSTICK::GTLogF(LOGWARNING, "REGIME knob write failed osd_pq={} gfmt={}: {}",
-                         knobs.osdPq ? 1 : 0, knobs.hdr8 ? 9 : 2, strerror(errno));
+    GRAPHICSTICK::GTLogF(LOGWARNING, "REGIME knob write failed osd_pq={} gfmt={}: {} osd_hlg={}",
+                         knobs.osdPq ? 1 : 0, knobs.hdr8 ? 9 : 2, strerror(errno),
+                         knobs.osdHlg ? 1 : 0);
     return false;
   }
   DISPLAYSTATE::NoteKnobsWritten(knobs);
@@ -1713,14 +1730,15 @@ void CPresentationCoordinator::KnobTick(uint64_t seq, const char* how)
       return;
     GRAPHICSTICK::GTLogF(LOGINFO,
                          "REGIME knob write epoch={} tick={} how={} osd_pq={} gfmt={} force={} "
-                         "write_us={} osd_us={} gfmt_us={} force_us={}",
+                         "write_us={} osd_us={} gfmt_us={} force_us={} osd_hlg={}",
                          k.epoch, seq, how, to.osdPq ? 1 : 0, to.hdr8 ? 9 : 2, forced ? 1 : 0, us,
-                         m_knobSplitUs[0], m_knobSplitUs[1], m_knobSplitUs[2]);
+                         m_knobSplitUs[0], m_knobSplitUs[1], m_knobSplitUs[2],
+                         to.osdHlg ? 1 : 0);
     // osd_pq_passthrough lands with nothing toggling only on the patched kernel (5.K); without
     // it (or knobforce_off) the change lands with the next new frame: today's lag, no hold
     const DISPLAYSTATE::DisplayState* state = DISPLAYSTATE::GetRT(DISPLAYSTATE::RT_C);
     const bool forceProcess = state && state->knobForceProcess;
-    const bool osdChanged = !known || from.osdPq != to.osdPq;
+    const bool osdChanged = !known || from.osdPq != to.osdPq || from.osdHlg != to.osdHlg;
     if (timeout || (!toggling && osdChanged && !forceProcess))
     {
       m_report.knobNoToggle++;

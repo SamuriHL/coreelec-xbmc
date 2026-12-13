@@ -135,6 +135,7 @@ const char* PASS1_ARGB =
     "uniform highp sampler2D u_src;\n"
     "uniform vec2 u_scale;\n"
     "uniform float u_toSrgb;\n"
+    "uniform float u_toHlg;\n"
     "uniform float u_limited;\n"
     "uniform float u_scalar;\n"
     "uniform float u_peak;\n"
@@ -143,6 +144,12 @@ const char* PASS1_ARGB =
     "{\n"
     "  c = clamp(c, 0.0, 1.0);\n"
     "  return c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1.0 / 2.4) - 0.055;\n"
+    "}\n"
+    "float Hlg(float e)\n"
+    "{\n"
+    "  e = clamp(e, 0.0, 1.0);\n"
+    "  return e <= 1.0 / 12.0 ? sqrt(3.0 * e) : 0.17883277 * log(12.0 * e - 0.28466892) + "
+    "0.55991073;\n"
     "}\n"
     "void main()\n"
     "{\n"
@@ -164,6 +171,22 @@ const char* PASS1_ARGB =
     "    if (mx > 1.0)\n"
     "      m = m / mx;\n"
     "    c = floor(vec3(Oetf(m.r), Oetf(m.g), Oetf(m.b)) * 255.0 + 0.5);\n"
+    "  }\n"
+    "  else if (u_toHlg > 0.5 && a > 0.0)\n"
+    "  {\n"
+    // ConvertPQPaletteToHLG whole: the decode to the 1000 cd/m2 HLG peak (the table's 10000/203
+    // times 203/1000), the hue-keeping divide, the inverse OOTF (gamma 1.2), the divide again,
+    // the OETF and its rounding
+    "    vec3 d = vec3(u_pq[int(c.r)], u_pq[int(c.g)], u_pq[int(c.b)]) * (203.0 / 1000.0);\n"
+    "    float md = max(max(d.r, d.g), d.b);\n"
+    "    if (md > 1.0)\n"
+    "      d = d / md;\n"
+    "    float y = 0.2627 * d.r + 0.6780 * d.g + 0.0593 * d.b;\n"
+    "    vec3 s = y > 0.0 ? d * pow(y, (1.0 - 1.2) / 1.2) : vec3(0.0);\n"
+    "    float ms = max(max(s.r, s.g), s.b);\n"
+    "    if (ms > 1.0)\n"
+    "      s = s / ms;\n"
+    "    c = floor(vec3(Hlg(s.r), Hlg(s.g), Hlg(s.b)) * 255.0 + 0.5);\n"
     "  }\n"
     // (n + 127) / 255 in integers is floor((n + 127.5) / 255) for integer n
     "  c = floor((c * a + 127.5) / 255.0);\n"
@@ -333,6 +356,7 @@ bool CGraphicsRasterAML::InitPrograms(bool failCompile, std::string& why)
   m_argbPos = glGetAttribLocation(m_argbProgram, "a_pos");
   m_argbScale = glGetUniformLocation(m_argbProgram, "u_scale");
   m_argbToSrgb = glGetUniformLocation(m_argbProgram, "u_toSrgb");
+  m_argbToHlg = glGetUniformLocation(m_argbProgram, "u_toHlg");
   m_argbLimited = glGetUniformLocation(m_argbProgram, "u_limited");
   m_argbScalar = glGetUniformLocation(m_argbProgram, "u_scalar");
   m_argbPeak = glGetUniformLocation(m_argbProgram, "u_peak");
@@ -378,7 +402,7 @@ bool CGraphicsRasterAML::InitComposite(float peak, std::string& why)
       return false;
     }
   }
-  if (!BuildLUTs(peak))
+  if (!BuildLUTs(peak, false))
   {
     why = "composite luts";
     return false;
@@ -386,7 +410,7 @@ bool CGraphicsRasterAML::InitComposite(float peak, std::string& why)
   return true;
 }
 
-bool CGraphicsRasterAML::BuildLUTs(float peak)
+bool CGraphicsRasterAML::BuildLUTs(float peak, bool hlg)
 {
   const float nits = CGuiCompositeShaderGLES::PeakFromPQCode(peak);
   for (auto& composite : m_composite)
@@ -394,10 +418,11 @@ bool CGraphicsRasterAML::BuildLUTs(float peak)
     if (!composite)
       return false;
     composite->SetSdrPeak(nits);
-    if (!composite->CreateLUTs(AVCOL_TRC_SMPTE2084))
+    if (!composite->CreateLUTs(hlg ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_SMPTE2084))
       return false;
   }
   m_lutPeak = peak;
+  m_lutHlg = hlg;
   return true;
 }
 
@@ -449,6 +474,7 @@ void CGraphicsRasterAML::Deinit()
   for (auto& composite : m_composite)
     composite.reset();
   m_lutPeak = -1.0f;
+  m_lutHlg = false;
   m_compositeFailed = false;
   m_regimeSet = false;
   m_ready = false;
@@ -471,7 +497,8 @@ bool CGraphicsRasterAML::SetRegime(const SRegime& regime)
   // the textures are f(image, encoding, limited, peak); the route (G's counter), ShadowDraw (W's
   // epoch) and the self-test number their epochs apart, so one number can name two regimes
   if (!m_regimeSet || regime.epoch != m_cacheEpoch || regime.encoding != m_regime.encoding ||
-      regime.limited != m_regime.limited || regime.peak != m_regime.peak)
+      regime.limited != m_regime.limited || regime.peak != m_regime.peak ||
+      regime.hlg != m_regime.hlg)
   {
     // the atlases hold coverage only, which no regime changes
     for (auto& [key, cached] : m_textures)
@@ -481,15 +508,16 @@ bool CGraphicsRasterAML::SetRegime(const SRegime& regime)
     m_cacheEpoch = regime.epoch;
     cold = true;
   }
-  if (regime.peak != m_lutPeak)
+  if (regime.peak != m_lutPeak || regime.hlg != m_lutHlg)
   {
     // CreateLUTs keeps the previous LUTs on a failure, and InitComposite built a set for this
     // raster: Composite draws with those (the old peak's white) until a rebuild succeeds (Draw
     // retries per composition), never drops its items under the Composite tag C commits
-    m_compositeFailed = !BuildLUTs(regime.peak);
+    m_compositeFailed = !BuildLUTs(regime.peak, regime.hlg);
     if (m_compositeFailed)
-      CLog::Log(LOGERROR, "GPROG composite luts failed at peak {:.4f}: drawn with the last built",
-                regime.peak);
+      CLog::Log(LOGERROR,
+                "GPROG composite luts failed at peak {:.4f} hlg={}: drawn with the last built",
+                regime.peak, regime.hlg ? 1 : 0);
     cold = true;
   }
   m_regime = regime;
@@ -522,8 +550,11 @@ CGraphicsRasterAML::SEncode CGraphicsRasterAML::EncodeFor(const CDVDOverlayImage
       e.scalar = !pq;
       break;
     case GuiEncoding::Composite:
+      // over the encoded output in its encoding: an HLG output takes PQ-authored images
+      // PQ -> HLG once, as main's COverlayTextureGLES (ShouldConvertPQPaletteToHLG)
       e.composited = !pq;
       e.limited = regime.limited && pq;
+      e.toHlg = pq && regime.hlg;
       break;
   }
   return e;
@@ -628,10 +659,13 @@ bool CGraphicsRasterAML::Pass1(const CDVDOverlayImage& o, const SEncode& e, STex
   {
     // today's functions, once per palette: no per-pixel CPU work
     uint32_t lut[256];
-    if (e.toSrgb)
+    if (e.toSrgb || e.toHlg)
     {
       std::vector<uint32_t> palette = o.palette;
-      OVERLAY::ConvertPQPaletteToSRGB(palette);
+      if (e.toSrgb)
+        OVERLAY::ConvertPQPaletteToSRGB(palette);
+      else
+        OVERLAY::ConvertPQPaletteToHLG(palette);
       OVERLAY::BuildRGBALut(palette, true, lut);
     }
     else
@@ -696,6 +730,7 @@ bool CGraphicsRasterAML::Pass1(const CDVDOverlayImage& o, const SEncode& e, STex
       glUniform2f(m_argbScale, 1.0f / static_cast<float>(srcWidth),
                   1.0f / static_cast<float>(height));
       glUniform1f(m_argbToSrgb, e.toSrgb ? 1.0f : 0.0f);
+      glUniform1f(m_argbToHlg, e.toHlg ? 1.0f : 0.0f);
       glUniform1f(m_argbLimited, e.limited ? 1.0f : 0.0f);
       glUniform1f(m_argbScalar, e.scalar ? 1.0f : 0.0f);
       glUniform1f(m_argbPeak, e.peak);
@@ -931,7 +966,7 @@ void CGraphicsRasterAML::Draw(const std::vector<SImage>& images,
   if (!m_ready || !m_regimeSet)
     return;
   if (m_compositeFailed)
-    m_compositeFailed = !BuildLUTs(m_regime.peak);
+    m_compositeFailed = !BuildLUTs(m_regime.peak, m_regime.hlg);
   glDisable(GL_SCISSOR_TEST);
   if (m_regime.encoding == GuiEncoding::Composite)
   {

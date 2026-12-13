@@ -31,11 +31,14 @@ struct SQuads;
 // on the GPU:
 //  - pass 1 expands each image once at its own size into an RGBA8 texture (highp, GL_NEAREST at
 //    texel centres): a palette image is a lookup in a LUT built by today's CPU functions; an ARGB
-//    image runs the whole ConvertPQPaletteToSRGB in the shader where the regime converts;
+//    image runs the whole ConvertPQPaletteToSRGB (or ConvertPQPaletteToHLG) in the shader where
+//    the regime converts;
 //  - pass 2 draws that texture, GL_NEAREST where it lands 1:1 on plane pixels, GL_LINEAR scaled;
 //  - libass glyphs take the fonts shader's maths with its limited-range and Scalar steps;
 //  - Composite: the sRGB-authored items into a pre-encode buffer encoded by a
-//    CGuiCompositeShaderGLES in G's context, then the PQ-authored images raw on top.
+//    CGuiCompositeShaderGLES in G's context, then the PQ-authored images raw on top (on an
+//    HLG composite: the composite's LUTs are HLG's and the PQ-authored images are converted
+//    PQ -> HLG once in pass 1).
 // The texture cache is keyed on the regime epoch. No SPU (Q5).
 //
 // G's thread only, with G's context current.
@@ -49,6 +52,7 @@ public:
     DISPLAYSTATE::GuiEncoding encoding = DISPLAYSTATE::GuiEncoding::Srgb;
     bool limited = false;
     float peak = 1.0f; //!< GuiPeakCode: Scalar's m_sdrPeak, Composite's reference white
+    bool hlg = false; //!< Composite encodes to HLG (native HLG output, osd_hlg_passthrough)
   };
 
   //! how one image's texels are encoded in a regime: pass 1's and the CPU reference's one rule
@@ -60,6 +64,7 @@ public:
     bool scalar = false; //!< min(a, lround(v*peak)), after the range, as the GUI shaders
     float peak = 1.0f;
     bool composited = false; //!< into the pre-encode buffer; the composite pass encodes it
+    bool toHlg = false; //!< ConvertPQPaletteToHLG (a PQ-authored image in an HLG Composite)
   };
 
   //! one image's pass-1 texture
@@ -105,8 +110,8 @@ public:
   bool SetRegime(const SRegime& regime);
   //! the encode rule (item 6): Srgb and Scalar (sRGB planes) convert PQ-authored images; Scalar
   //! and ScalarPq trim, with raw PQ exempted as COverlayTextureGLES::Render does (ScalarPq: PQ
-  //! images raw on the PQ plane); Composite takes PQ-authored images raw and composites the
-  //! sRGB-authored ones
+  //! images raw on the PQ plane); Composite takes PQ-authored images raw (an HLG Composite:
+  //! converted PQ -> HLG) and composites the sRGB-authored ones
   static SEncode EncodeFor(const CDVDOverlayImage& o, const SRegime& regime);
   //! the glyphs' steps in a regime: limited and scalar as the fonts shader, composited in Composite
   static SEncode GlyphEncodeFor(const SRegime& regime);
@@ -177,7 +182,7 @@ private:
 
   bool InitPrograms(bool failCompile, std::string& why);
   bool InitComposite(float peak, std::string& why);
-  bool BuildLUTs(float peak);
+  bool BuildLUTs(float peak, bool hlg);
   bool EnsurePreEncode();
   //! pass 1 of one image with this encode; false leaves no texture
   bool Pass1(const CDVDOverlayImage& o, const SEncode& e, STexture& texture);
@@ -220,6 +225,7 @@ private:
   GLint m_argbPos = -1;
   GLint m_argbScale = -1;
   GLint m_argbToSrgb = -1;
+  GLint m_argbToHlg = -1;
   GLint m_argbLimited = -1;
   GLint m_argbScalar = -1;
   GLint m_argbPeak = -1;
@@ -240,6 +246,7 @@ private:
   //! [0] full range, [1] limited: the range is compiled in, as main's BuildCompositeShader
   std::unique_ptr<CGuiCompositeShaderGLES> m_composite[2];
   float m_lutPeak = -1.0f; //!< the GuiPeakCode both composites' LUTs are built for
+  bool m_lutHlg = false; //!< and their transfer: HLG, else PQ
   bool m_compositeFailed = false;
   GLuint m_preFbo = 0; //!< Composite's pre-encode buffer (GUI FBO's role), GL_NEAREST read
   GLuint m_preTexture = 0;

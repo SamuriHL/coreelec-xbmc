@@ -69,13 +69,16 @@ void CpuTexels(const CDVDOverlayImage& o,
       for (int x = 0; x < o.width; x++)
       {
         uint32_t px = row[x];
-        if (e.toSrgb && ((px >> PIXEL_ASHIFT) & 0xff))
+        if ((e.toSrgb || e.toHlg) && ((px >> PIXEL_ASHIFT) & 0xff))
         {
           auto it = converted.find(px);
           if (it == converted.end())
           {
             one[0] = px;
-            OVERLAY::ConvertPQPaletteToSRGB(one);
+            if (e.toSrgb)
+              OVERLAY::ConvertPQPaletteToSRGB(one);
+            else
+              OVERLAY::ConvertPQPaletteToHLG(one);
             it = converted.emplace(px, one[0]).first;
           }
           px = it->second;
@@ -92,10 +95,13 @@ void CpuTexels(const CDVDOverlayImage& o,
   else
   {
     uint32_t lut[256];
-    if (e.toSrgb)
+    if (e.toSrgb || e.toHlg)
     {
       std::vector<uint32_t> palette = o.palette;
-      OVERLAY::ConvertPQPaletteToSRGB(palette);
+      if (e.toSrgb)
+        OVERLAY::ConvertPQPaletteToSRGB(palette);
+      else
+        OVERLAY::ConvertPQPaletteToHLG(palette);
       OVERLAY::BuildRGBALut(palette, true, lut);
     }
     else
@@ -182,8 +188,9 @@ uint8_t Round8(double v)
 
 std::string RegimeName(const SRegime& r)
 {
-  return StringUtils::Format("{} limited={} peak={:.2f}", DISPLAYSTATE::GuiEncodingName(r.encoding),
-                             r.limited ? 1 : 0, r.peak);
+  return StringUtils::Format("{} limited={} peak={:.2f}{}",
+                             DISPLAYSTATE::GuiEncodingName(r.encoding), r.limited ? 1 : 0, r.peak,
+                             r.hlg ? " hlg" : "");
 }
 
 // the 40-case images of diag E: ARGB with alpha ramps over every code, colour sweeps (outside
@@ -298,6 +305,8 @@ std::string EncodeDiff(const SEncode& expected, const SEncode& got)
     add("peak");
   if (expected.composited != got.composited)
     add("composited");
+  if (expected.toHlg != got.toHlg)
+    add("toHlg");
   return fields;
 }
 
@@ -325,7 +334,13 @@ CGraphicsRasterAML::ECheck Worst(CGraphicsRasterAML::ECheck a, CGraphicsRasterAM
 // composited), so that a wrong EncodeFor/GlyphEncodeFor fails instead of reaching both sides
 constexpr SEncode Enc(bool toSrgb, bool limited, bool scalar, float peak, bool composited)
 {
-  return SEncode{toSrgb, limited, scalar, peak, composited};
+  return SEncode{toSrgb, limited, scalar, peak, composited, false};
+}
+//! the same encode with ConvertPQPaletteToHLG (a PQ-authored image in an HLG Composite)
+constexpr SEncode EncHlg(SEncode e)
+{
+  e.toHlg = true;
+  return e;
 }
 } // namespace
 
@@ -424,10 +439,11 @@ CGraphicsRasterAML::ECheck CGraphicsRasterAML::CheckPass1(const CDVDOverlayImage
     else
       maxDelta = std::max(maxDelta, delta);
   }
-  // only the shader's ConvertPQPaletteToSRGB and the Scalar trim (a non-integer multiply) differ
-  // from the CPU's in float ULPs; every other step is integer maths in fp32 and a palette image is
-  // a lookup: exact. Measured on the S6 2026-11-21: the trim alone gives 1 code (maxdiff=1)
-  const int tol = o.palette.empty() && (expected.toSrgb || expected.scalar) ? 1 : 0;
+  // only the shader's ConvertPQPaletteToSRGB/ToHLG and the Scalar trim (a non-integer multiply)
+  // differ from the CPU's in float ULPs; every other step is integer maths in fp32 and a palette
+  // image is a lookup: exact. Measured on the S6 2026-11-21: the trim alone gives 1 code
+  const int tol =
+      o.palette.empty() && (expected.toSrgb || expected.toHlg || expected.scalar) ? 1 : 0;
   const bool pass = differs.empty() && sameBox && maxDelta <= tol && maxAlpha <= tol;
   CLog::Log(LOGINFO,
             "GSELFTEST case={} regime={} maxdiff={} alpha={} {} tol={} why={} box={} px={} "
@@ -501,7 +517,8 @@ CGraphicsRasterAML::ECheck CGraphicsRasterAML::CheckLayer(
     // draw of scaled images uses: 2 codes when scaled
     if (s > 1)
       tol = 2;
-    else if (images[n]->palette.empty() && (expected[n].toSrgb || expected[n].scalar))
+    else if (images[n]->palette.empty() &&
+             (expected[n].toSrgb || expected[n].toHlg || expected[n].scalar))
       tol = 1;
     for (int j = 0; j < height * s; j++)
     {
@@ -769,23 +786,29 @@ void CGraphicsRasterAML::SelfTestPlane(int& total)
     SEncode pq; //!< a PQ-authored image's expected encode
     SEncode srgb; //!< an sRGB-authored image's
     SEncode glyph;
+    bool hlg; //!< an HLG Composite
   };
   const SPlaneRegime regimes[] = {
       {GuiEncoding::Srgb, false, 1.0f, Enc(true, false, false, 1.0f, false),
-       Enc(false, false, false, 1.0f, false), Enc(false, false, false, 1.0f, false)},
+       Enc(false, false, false, 1.0f, false), Enc(false, false, false, 1.0f, false), false},
       {GuiEncoding::Srgb, true, 1.0f, Enc(true, true, false, 1.0f, false),
-       Enc(false, true, false, 1.0f, false), Enc(false, true, false, 1.0f, false)},
+       Enc(false, true, false, 1.0f, false), Enc(false, true, false, 1.0f, false), false},
       {GuiEncoding::Scalar, false, 0.58f, Enc(true, false, true, 0.58f, false),
-       Enc(false, false, true, 0.58f, false), Enc(false, false, true, 0.58f, false)},
+       Enc(false, false, true, 0.58f, false), Enc(false, false, true, 0.58f, false), false},
       // a failed composite on a PQ plane: the PQ images raw, never PQ -> SDR -> PQ
       {GuiEncoding::ScalarPq, false, 0.58f, Enc(false, false, false, 0.58f, false),
-       Enc(false, false, true, 0.58f, false), Enc(false, false, true, 0.58f, false)},
+       Enc(false, false, true, 0.58f, false), Enc(false, false, true, 0.58f, false), false},
       {GuiEncoding::ScalarPq, true, 0.58f, Enc(false, true, false, 0.58f, false),
-       Enc(false, true, true, 0.58f, false), Enc(false, true, true, 0.58f, false)},
+       Enc(false, true, true, 0.58f, false), Enc(false, true, true, 0.58f, false), false},
       {GuiEncoding::Composite, false, 0.58f, Enc(false, false, false, 0.58f, false),
-       Enc(false, false, false, 0.58f, true), Enc(false, false, false, 0.58f, true)},
+       Enc(false, false, false, 0.58f, true), Enc(false, false, false, 0.58f, true), false},
       {GuiEncoding::Composite, true, 0.58f, Enc(false, true, false, 0.58f, false),
-       Enc(false, false, false, 0.58f, true), Enc(false, false, false, 0.58f, true)},
+       Enc(false, false, false, 0.58f, true), Enc(false, false, false, 0.58f, true), false},
+      // native HLG output (osd_hlg_passthrough): HLG LUTs, the PQ images PQ -> HLG once
+      {GuiEncoding::Composite, false, 0.58f, EncHlg(Enc(false, false, false, 0.58f, false)),
+       Enc(false, false, false, 0.58f, true), Enc(false, false, false, 0.58f, true), true},
+      {GuiEncoding::Composite, true, 0.58f, EncHlg(Enc(false, true, false, 0.58f, false)),
+       Enc(false, false, false, 0.58f, true), Enc(false, false, false, 0.58f, true), true},
   };
   uint64_t epoch = SELFTEST_EPOCH + 0x1000;
   for (const SPlaneRegime& rc : regimes)
@@ -795,6 +818,7 @@ void CGraphicsRasterAML::SelfTestPlane(int& total)
     regime.encoding = rc.encoding;
     regime.limited = rc.limited;
     regime.peak = rc.peak;
+    regime.hlg = rc.hlg;
     SetRegime(regime);
     const char* kinds[] = {"pgs", "menu", "ass", "over", "white"};
     for (const int scale : {1, 2})
@@ -803,10 +827,11 @@ void CGraphicsRasterAML::SelfTestPlane(int& total)
       {
         const bool isOver = std::strcmp(kind, "over") == 0;
         const bool isWhite = std::strcmp(kind, "white") == 0;
-        // blending over a drawn image and the encoded white: 1:1 only; white in Composite only
+        // blending over a drawn image and the encoded white: 1:1 only; white in Composite only,
+        // and the PQ composite only (its check is the PQ LUT's code)
         if ((isOver || isWhite) && scale != 1)
           continue;
-        if (isWhite && rc.encoding != GuiEncoding::Composite)
+        if (isWhite && (rc.encoding != GuiEncoding::Composite || rc.hlg))
           continue;
         std::vector<std::shared_ptr<CDVDOverlay>> images;
         std::vector<SImage> placed;
@@ -845,8 +870,8 @@ void CGraphicsRasterAML::SelfTestPlane(int& total)
         else
           add(menu, scale == 1 ? 801 : 200, scale == 1 ? 403 : 100, rc.pq);
         total++;
-        const std::string name =
-            "plane/" + std::string(kind) + "/" + (scale == 1 ? "1to1" : "2x");
+        const std::string name = "plane/" + std::string(kind) + "/" +
+                                 (scale == 1 ? "1to1" : "2x") + (rc.hlg ? "/hlg" : "");
         if (images.empty() && glyphs.empty())
         {
           CLog::Log(LOGINFO, "GSELFTEST case={} regime={} maxdiff=- alpha=- FAIL why=no_content",
@@ -936,6 +961,30 @@ void CGraphicsRasterAML::SelfTest()
       total++;
       const std::string name = StringUtils::Format(
           "p1/{}/{}/{}/peak={:.2f}", image->palette.empty() ? "argb" : "pgs",
+          c.pq ? "pq" : "srgb", c.limited ? "limited" : "full", c.peak);
+      Count(CheckPass1(*image, c.expect, name));
+    }
+  // Composite on native HLG output: the PQ images PQ -> HLG once in pass 1
+  const SCase hlgCases[] = {
+      {GuiEncoding::Composite, 0.58f, true, false, EncHlg(Enc(false, false, false, 0.58f, false))},
+      {GuiEncoding::Composite, 0.58f, true, true, EncHlg(Enc(false, true, false, 0.58f, false))},
+      {GuiEncoding::Composite, 0.58f, false, false, Enc(false, false, false, 0.58f, true)},
+      {GuiEncoding::Composite, 0.58f, false, true, Enc(false, false, false, 0.58f, true)},
+  };
+  for (const auto& image : {argb, pgs})
+    for (const SCase& c : hlgCases)
+    {
+      image->m_isHDROverlay = c.pq;
+      SRegime regime;
+      regime.epoch = ++epoch;
+      regime.encoding = c.encoding;
+      regime.limited = c.limited;
+      regime.peak = c.peak;
+      regime.hlg = true;
+      SetRegime(regime);
+      total++;
+      const std::string name = StringUtils::Format(
+          "p1/{}/{}/{}/peak={:.2f}/hlg", image->palette.empty() ? "argb" : "pgs",
           c.pq ? "pq" : "srgb", c.limited ? "limited" : "full", c.peak);
       Count(CheckPass1(*image, c.expect, name));
     }

@@ -4035,6 +4035,12 @@ bool CWinSystemAmlogicGLESContext::GuiPlaneIsPQ() const
   return DISPLAYSTATE::GetMainApplied().encoding == DISPLAYSTATE::GuiEncoding::ScalarPq;
 }
 
+bool CWinSystemAmlogicGLESContext::GuiCompositeIsHlg() const
+{
+  // main's own state, set by SetGuiCompositing on main where the overlay renderer reads it
+  return m_guiCompositing && m_guiCompositeTransfer == AVCOL_TRC_ARIB_STD_B67;
+}
+
 bool CWinSystemAmlogicGLESContext::HdrGraphicsOnPlane() const
 {
   return m_guiCompositing && m_graphicsPlane && m_graphicsPlane->CanShow();

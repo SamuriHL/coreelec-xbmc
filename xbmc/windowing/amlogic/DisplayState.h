@@ -121,7 +121,8 @@ struct DisplayState
   //! W's last HPD read (from B3-6); not read before
   HpdRead hpd;
   //! 5.K (D-G2-7): the running kernel processes an osd_pq_passthrough change with nothing
-  //! toggling (patch 0029, written 1 at init); false = the unpatched rule. Unread before 5.G2
+  //! toggling (patch 0029, written 1 at init; osd_hlg_passthrough too, patch 0044); false =
+  //! the unpatched rule. Unread before 5.G2
   bool knobForceProcess = false;
 };
 

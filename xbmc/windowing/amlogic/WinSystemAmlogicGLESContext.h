@@ -92,6 +92,8 @@ public:
   bool IsHdrComposite() const override { return m_guiCompositing; }
   //! main's applied encoding is ScalarPq (CRendererAML::ApplyGuiEncoding)
   bool GuiPlaneIsPQ() const override;
+  //! the composite runs with HLG LUTs (CRendererAML::ApplyGuiEncoding, osd_hlg_passthrough)
+  bool GuiCompositeIsHlg() const override;
   bool HdrGraphicsOnPlane() const override;
   const char* GraphicsTickRefusal() const override;
   uint64_t HdrGraphicsSelfClears() const override { return m_hdrGraphicsSelfClears; }

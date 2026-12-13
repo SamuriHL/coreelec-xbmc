@@ -32,6 +32,10 @@ public:
   //! the knob (main, and C from 5.G2 GT-6) and whether the kernel has it (patch 0016)
   static const char* const OSD_PQ_PASSTHROUGH;
   static bool OsdPqPassthroughAvailable();
+  //! the HLG knob (common_drivers 0044): true only where the kernel has it and acts on it
+  //! (G12B and S6, validated)
+  static const char* const OSD_HLG_PASSTHROUGH;
+  static bool OsdHlgPassthroughAvailable();
 
   // Registration
   static CBaseRenderer* Create(CVideoBuffer *buffer);
@@ -64,6 +68,12 @@ public:
                                                       AVColorTransferCharacteristic transfer,
                                                       unsigned int dvOutputMode,
                                                       bool isHdrDisplay);
+  //! the Composite class on native HLG output (osd_hlg_passthrough): the composite, its LUTs
+  //! and the pass-through knob are HLG's. Pure, from the same inputs as ResolveGuiEncoding
+  static bool CompositeIsHlg(StreamHdrType hdrType,
+                             AVColorTransferCharacteristic transfer,
+                             unsigned int dvOutputMode,
+                             bool isHdrDisplay);
   const char* GuiEncodingName() const;
   virtual CRenderInfo GetRenderInfo() override;
   virtual void UnInit() override {};
@@ -120,6 +130,7 @@ private:
   {
     GuiEncoding encoding{GuiEncoding::Srgb};
     bool isHdrDisplay{false};
+    bool hlg{false}; //!< CompositeIsHlg: a change between HLG and PQ composite reconfigures
   };
   std::atomic<SGuiState> m_guiState{SGuiState{}};
 

@@ -108,6 +108,8 @@ void CRendererAML::EndRenderSession()
   {
     CSysfsPath("/sys/class/amdolby_vision/graphic_fmt", 2 /* FORMAT_SDR */);
     CSysfsPath(OSD_PQ_PASSTHROUGH, 0);
+    if (OsdHlgPassthroughAvailable())
+      CSysfsPath(OSD_HLG_PASSTHROUGH, 0);
     DISPLAYSTATE::NoteKnobsWritten(knobs);
   }
   else
@@ -142,6 +144,23 @@ bool CRendererAML::OsdPqPassthroughAvailable()
   return available;
 }
 
+// Kernel switch (common_drivers patch 0044): the same pass-through for native HLG output, so
+// Kodi can hand the VPP a GUI it composited to BT.2020 HLG. The kernel acts on it on G12B and
+// S6 only, so it counts only there (an opted-in other SoC would get the HLG plane encoded twice)
+const char* const CRendererAML::OSD_HLG_PASSTHROUGH =
+    "/sys/module/aml_media/parameters/osd_hlg_passthrough";
+
+bool CRendererAML::OsdHlgPassthroughAvailable()
+{
+  static const bool available = []
+  {
+    const int id = aml_get_cpufamily_id();
+    return (id == AML_S6 || id == AML_G12B) && aml_presentation_validated() &&
+           CSysfsPath(OSD_HLG_PASSTHROUGH).Exists();
+  }();
+  return available;
+}
+
 // Single source of truth for the GUI/OSD encoding decision, shared by Configure
 // (which applies it) and ConfigChanged (which detects that it has gone stale).
 // Deliberately side-effect free: it reports the encoding the output REQUIRES,
@@ -173,12 +192,26 @@ CRendererAML::GuiEncoding CRendererAML::ResolveGuiEncoding(StreamHdrType hdrType
     return GuiEncoding::Srgb;
 
   // Native PQ output composites like the DV core does when the kernel can be
-  // told to pass the OSD through (see Configure). HLG output keeps the VPP's
-  // own SDR->HLG encode and the scalar trim.
+  // told to pass the OSD through (see Configure). Native HLG output does the
+  // same with osd_hlg_passthrough (CompositeIsHlg); without it HLG keeps the
+  // VPP's own SDR->HLG encode and the scalar trim.
   const bool native_hlg(hdrType == StreamHdrType::HDR_TYPE_HLG &&
                         transfer != AVCOL_TRC_SMPTE2084);
-  return !native_hlg && OsdPqPassthroughAvailable() ? GuiEncoding::Composite
-                                                    : GuiEncoding::Scalar;
+  if (native_hlg)
+    return OsdHlgPassthroughAvailable() ? GuiEncoding::Composite : GuiEncoding::Scalar;
+  return OsdPqPassthroughAvailable() ? GuiEncoding::Composite : GuiEncoding::Scalar;
+}
+
+bool CRendererAML::CompositeIsHlg(StreamHdrType hdrType,
+                                  AVColorTransferCharacteristic transfer,
+                                  unsigned int dvOutputMode,
+                                  bool isHdrDisplay)
+{
+  // ResolveGuiEncoding's native HLG branch: BYPASS output (the DV core idle), an HLG stream
+  return dvOutputMode == DOLBY_VISION_OUTPUT_MODE_BYPASS &&
+         hdrType == StreamHdrType::HDR_TYPE_HLG && transfer != AVCOL_TRC_SMPTE2084 &&
+         ResolveGuiEncoding(hdrType, transfer, dvOutputMode, isHdrDisplay) ==
+             GuiEncoding::Composite;
 }
 
 bool CRendererAML::ConfigChanged(const VideoPicture& picture)
@@ -208,7 +241,9 @@ bool CRendererAML::ConfigChanged(const VideoPicture& picture)
     return false;
 
   const SGuiState state = m_guiState;
-  return ResolveGuiEncoding(picture, dv_output_mode, state.isHdrDisplay) != state.encoding;
+  return ResolveGuiEncoding(picture, dv_output_mode, state.isHdrDisplay) != state.encoding ||
+         CompositeIsHlg(picture.hdrType, picture.color_transfer, dv_output_mode,
+                        state.isHdrDisplay) != state.hlg;
 }
 
 bool CRendererAML::Configure(const VideoPicture &picture, float fps, unsigned int orientation)
@@ -268,7 +303,9 @@ void CRendererAML::StoreGuiEncoding(const VideoPicture& picture,
                                     unsigned int dvOutputMode,
                                     bool isHdrDisplay)
 {
-  m_guiState = SGuiState{ResolveGuiEncoding(picture, dvOutputMode, isHdrDisplay), isHdrDisplay};
+  m_guiState = SGuiState{
+      ResolveGuiEncoding(picture, dvOutputMode, isHdrDisplay), isHdrDisplay,
+      CompositeIsHlg(picture.hdrType, picture.color_transfer, dvOutputMode, isHdrDisplay)};
 }
 
 const char* CRendererAML::GuiEncodingName() const
@@ -303,6 +340,9 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   // SDR on an HDR display (OSD PQ-encoded then tone-mapped a second time).
   const GuiEncoding encoding = ResolveGuiEncoding(picture, dv_output_mode, isHdrDisplay);
   const bool core_is_pq(encoding == GuiEncoding::Composite);
+  // native HLG output with osd_hlg_passthrough: the composite encodes to BT.2020 HLG
+  const bool hlg_plane(
+      CompositeIsHlg(picture.hdrType, picture.color_transfer, dv_output_mode, isHdrDisplay));
   const bool gui_is_pq(encoding != GuiEncoding::Srgb);
   const bool native_output(dv_output_mode == DOLBY_VISION_OUTPUT_MODE_BYPASS);
 
@@ -336,14 +376,18 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   //    input is sRGB, so nothing outside BT.709 or above SDR white survives.
   //    So when the kernel has osd_pq_passthrough (patch 0016), native PQ output
   //    resolves to Composite as well, and the switch below turns the VPP's OSD
-  //    SDR->HDR encode into a pass-through with the BT.2020 matrix. HLG, and a
-  //    kernel without the switch, stay on the scalar path described here.
+  //    SDR->HDR encode into a pass-through with the BT.2020 matrix. HLG does the
+  //    same with osd_hlg_passthrough (patch 0044, G12B and S6): the composite
+  //    encodes to BT.2020 HLG and PQ-authored graphics are converted PQ -> HLG
+  //    once. HLG without it, and a kernel without the PQ switch, stay on the
+  //    scalar path described here.
   //
   // Hence the composite is gated on core_is_pq (Kodi owns the transform), NOT
   // on gui_is_pq. If its shader/LUTs fail to build, fall back to the
   // per-primitive encode so a DV GUI stays visible rather than black.
   CWinSystemBase* const winSystem = CServiceBroker::GetWinSystem();
-  const bool composite(core_is_pq && winSystem->SetGuiCompositing(AVCOL_TRC_SMPTE2084));
+  const bool composite(core_is_pq && winSystem->SetGuiCompositing(hlg_plane ? AVCOL_TRC_ARIB_STD_B67
+                                                                            : AVCOL_TRC_SMPTE2084));
   if (!core_is_pq)
     winSystem->SetGuiCompositing(0);
 
@@ -353,18 +397,25 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   // (the validated FORMAT_HDR8 pairing below), and PQ-authored disc graphics
   // are drawn raw (ShouldConvertPQPaletteToSRGB, G's EncodeFor) instead of
   // PQ -> sRGB and the VPP's SDR -> PQ again. Elsewhere a failed composite
-  // falls back to the VPP's own encode, as before.
-  const bool scalar_pq(core_is_pq && !composite && aml_presentation_validated());
+  // falls back to the VPP's own encode, as before; so does a failed HLG
+  // composite, which has no PQ plane to keep (the plane is sRGB, the VPP's
+  // SDR->HLG encodes it).
+  const bool scalar_pq(core_is_pq && !hlg_plane && !composite && aml_presentation_validated());
 
-  // Only a native PQ plane goes to the VPP as a pass-through; with the DV core
-  // engaged the VPP OSD stage is not programmed at all.
-  const bool osd_pq_passthrough((composite || scalar_pq) && native_output);
-  // GT-6: on a route session C writes both knobs, one tick before the first OSD buffer drawn
+  // Only a native PQ or HLG plane goes to the VPP as a pass-through; with the
+  // DV core engaged the VPP OSD stage is not programmed at all.
+  const bool osd_pq_passthrough((composite || scalar_pq) && native_output && !hlg_plane);
+  const bool osd_hlg_passthrough(composite && hlg_plane);
+  // GT-6: on a route session C writes the knobs, one tick before the first OSD buffer drawn
   // for them
-  const DISPLAYSTATE::SKnobs knobs{osd_pq_passthrough, gui_is_pq};
+  const DISPLAYSTATE::SKnobs knobs{osd_pq_passthrough, gui_is_pq, osd_hlg_passthrough};
   const bool mainWrites = DISPLAYSTATE::MainWritesKnobs(knobs);
   if (mainWrites)
+  {
     CSysfsPath(OSD_PQ_PASSTHROUGH, osd_pq_passthrough ? 1 : 0);
+    if (OsdHlgPassthroughAvailable())
+      CSysfsPath(OSD_HLG_PASSTHROUGH, osd_hlg_passthrough ? 1 : 0);
+  }
 
   // Per-primitive m_sdrPeak encode: the intended path for native BYPASS output
   // (scalar trim only, the VPP does the transform), and the fallback when a DV
@@ -382,6 +433,7 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
   CLog::Log(LOGDEBUG, "CRendererAML::Configure - resolved DV output mode {}, GUI transform {} ({})",
     dv_output_mode,
     !gui_is_pq ? "none, plain sRGB"
+      : osd_hlg_passthrough ? "sRGB->BT.2020 HLG, FBO composite, VPP OSD passthrough"
       : composite && osd_pq_passthrough ? "sRGB->BT.2020 PQ, FBO composite, VPP OSD passthrough"
       : composite ? "sRGB->BT.2020 PQ, FBO composite"
       : scalar_pq ? "m_sdrPeak scalar on the PQ plane, composite unavailable"
@@ -415,8 +467,9 @@ void CRendererAML::ApplyGuiEncoding(const VideoPicture& picture,
     DISPLAYSTATE::NoteKnobsWritten(knobs);
   }
   else
-    CLog::Log(LOGINFO, "REGIME main skips the knobs at {} osd_pq={} gfmt={} (C writes them)", site,
-              osd_pq_passthrough ? 1 : 0, gui_is_pq ? 9 : 2);
+    CLog::Log(LOGINFO,
+              "REGIME main skips the knobs at {} osd_pq={} gfmt={} (C writes them) osd_hlg={}",
+              site, osd_pq_passthrough ? 1 : 0, gui_is_pq ? 9 : 2, osd_hlg_passthrough ? 1 : 0);
 
   // GT-4 (M3): what G draws in, the encoding these knobs were just written for
   DISPLAYSTATE::PublishMainApplied(composite      ? GuiEncoding::Composite

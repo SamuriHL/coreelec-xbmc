@@ -197,20 +197,22 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
     m_pma = false;
     const uint32_t* rgba = reinterpret_cast<const uint32_t*>(o.pixels.data());
     // A PQ-authored ARGB image (BD-J menu graphics on an HDR disc) takes the
-    // same two treatments as a PQ palette below: tone-mapped to sRGB when it is
-    // not going to a PQ destination, limited-range encoded for the direct
-    // back-buffer draw otherwise. Straight alpha, so the offset is not scaled.
+    // same treatments as a PQ palette below: tone-mapped to sRGB when it is
+    // not going to a PQ destination, converted PQ -> HLG once for an HLG
+    // composite, limited-range encoded for the direct back-buffer draw of a
+    // composite. Straight alpha, so the offset is not scaled.
     std::vector<uint32_t> hdrPixels;
     if (m_isHDROverlay)
     {
       const bool toSrgb = OVERLAY::ShouldConvertPQPaletteToSRGB(true);
+      const bool toHlg = OVERLAY::ShouldConvertPQPaletteToHLG(true);
       const bool limited = !toSrgb && CServiceBroker::GetWinSystem()->IsHdrComposite() &&
                            !CServiceBroker::GetWinSystem()->HdrOverlaysComposited() &&
                            CServiceBroker::GetWinSystem()->UseLimitedColor();
-      if (toSrgb || limited)
+      if (toSrgb || toHlg || limited)
       {
         hdrPixels.assign(rgba, rgba + o.linesize / 4 * o.height);
-        if (toSrgb)
+        if (toSrgb || toHlg)
         {
           // Menus are a handful of distinct colours; convert each once.
           std::unordered_map<uint32_t, uint32_t> converted;
@@ -223,14 +225,18 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
             if (it == converted.end())
             {
               one[0] = px;
-              OVERLAY::ConvertPQPaletteToSRGB(one);
+              if (toSrgb)
+                OVERLAY::ConvertPQPaletteToSRGB(one);
+              else
+                OVERLAY::ConvertPQPaletteToHLG(one);
               it = converted.emplace(px, one[0]).first;
             }
             px = it->second;
           }
-          m_pgsPaletteConvertedToSrgb = true;
+          if (toSrgb)
+            m_pgsPaletteConvertedToSrgb = true;
         }
-        else
+        if (limited)
         {
           for (uint32_t& px : hdrPixels)
           {
@@ -259,6 +265,13 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
       paletteOverride = &convertedPalette;
       m_pgsPaletteConvertedToSrgb = true;
     }
+    else if (OVERLAY::ShouldConvertPQPaletteToHLG(o.m_isHDROverlay))
+    {
+      // an HLG composite: the composite takes HDR overlays in the output encoding
+      convertedPalette = o.palette;
+      OVERLAY::ConvertPQPaletteToHLG(convertedPalette);
+      paletteOverride = &convertedPalette;
+    }
 
     // Which route a PGS palette takes decides whether it is PQ-encoded once or
     // twice; log it whenever the route changes.
@@ -266,7 +279,9 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
     {
       static int lastRoute = -1;
       const bool composite = CServiceBroker::GetWinSystem()->IsHdrComposite();
-      const int route = (o.m_isHDROverlay ? 1 : 0) | (paletteOverride ? 2 : 0) | (composite ? 4 : 0);
+      const bool hlg = paletteOverride && !m_pgsPaletteConvertedToSrgb;
+      const int route = (o.m_isHDROverlay ? 1 : 0) | (paletteOverride ? 2 : 0) |
+                        (composite ? 4 : 0) | (hlg ? 8 : 0);
       if (route != lastRoute)
       {
         lastRoute = route;
@@ -282,8 +297,8 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
         }
         CLog::Log(LOGDEBUG,
                   "COverlayTextureGLES - PGS route: hdrOverlay {} convertToSrgb {} hdrComposite {} "
-                  "palette[first opaque] {:08x} -> {:08x}",
-                  o.m_isHDROverlay, paletteOverride != nullptr, composite, raw, out);
+                  "palette[first opaque] {:08x} -> {:08x} convertToHlg {}",
+                  o.m_isHDROverlay, m_pgsPaletteConvertedToSrgb, composite, raw, out, hlg);
       }
     }
 

@@ -1176,9 +1176,11 @@ void CGraphicsPlaneAML::ShadowDraw()
   const int64_t start = MonotonicNs();
   CGraphicsRasterAML::SRegime regime;
   regime.epoch = published.epoch;
-  regime.encoding = DISPLAYSTATE::TagEncoding(DISPLAYSTATE::RegimeTag(published));
+  const uint8_t shadowTag = DISPLAYSTATE::RegimeTag(published);
+  regime.encoding = DISPLAYSTATE::TagEncoding(shadowTag);
   regime.limited = published.limited;
   regime.peak = published.peak;
+  regime.hlg = DISPLAYSTATE::TagKnobs(shadowTag).osdHlg;
   m_raster->ResetCounters();
   const bool cold = m_raster->SetRegime(regime) || m_shadowComps == 0;
   std::vector<std::shared_ptr<CDVDOverlay>> images;
@@ -1294,6 +1296,8 @@ CGraphicsRasterAML::SRegime CGraphicsPlaneAML::RouteRegime()
     regime.encoding = DISPLAYSTATE::TagEncoding(tag);
     regime.limited = published.limited;
     regime.peak = published.peak;
+    // the HLG composite's knob is on only while it is the class in effect (RegimeTag)
+    regime.hlg = DISPLAYSTATE::TagKnobs(tag).osdHlg;
     return regime;
   }
   m_routeKnobTag = 0;
@@ -1317,6 +1321,7 @@ CGraphicsRasterAML::SRegime CGraphicsPlaneAML::RouteRegime()
   regime.encoding = applied.encoding;
   regime.limited = applied.limited;
   regime.peak = peak;
+  regime.hlg = DISPLAYSTATE::TagKnobs(applied.tag).osdHlg;
   return regime;
 }
 

@@ -158,13 +158,16 @@ void CRenderer::ReleaseCache()
 }
 
 // A texture bakes in its conversion: a PQ-authored overlay converted to sRGB
-// for an SDR destination is wrong once the destination is PQ, and the reverse.
+// for an SDR destination is wrong once the destination is PQ, and the reverse;
+// so is one converted PQ -> HLG for an HLG composite.
 // The regime changes when a renderer configures (e.g. a disc screen shown with
 // no playlist, then its first video engaging the HDR composite); a static menu
 // is never re-posted, so its stale texture would stay until the next change.
 void CRenderer::ReleaseCacheOnRegimeChange()
 {
-  const int pqDestination = ShouldConvertPQPaletteToSRGB(true) ? 0 : 1;
+  const int pqDestination = ShouldConvertPQPaletteToSRGB(true)  ? 0
+                            : ShouldConvertPQPaletteToHLG(true) ? 2
+                                                                : 1;
   if (pqDestination != m_cachePqDestination)
   {
     if (m_cachePqDestination != -1)

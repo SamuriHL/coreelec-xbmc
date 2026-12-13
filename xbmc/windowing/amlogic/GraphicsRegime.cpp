@@ -48,12 +48,12 @@ std::atomic<uint64_t> s_stopPublishesAtOwed{0};
 
 uint32_t PackKnobs(SKnobs knobs)
 {
-  return 1u | (knobs.osdPq ? 2u : 0u) | (knobs.hdr8 ? 4u : 0u);
+  return 1u | (knobs.osdPq ? 2u : 0u) | (knobs.hdr8 ? 4u : 0u) | (knobs.osdHlg ? 8u : 0u);
 }
 
 SKnobs UnpackKnobs(uint32_t packed)
 {
-  return SKnobs{(packed & 2u) != 0, (packed & 4u) != 0};
+  return SKnobs{(packed & 2u) != 0, (packed & 4u) != 0, (packed & 8u) != 0};
 }
 
 int64_t SteadyNowNs()
@@ -178,22 +178,36 @@ const char* WriterName(DvWriter writer)
   return "?";
 }
 
+//! the class and its transfer for these inputs: CRendererAML's resolver, one rule for every
+//! publish and prediction
+void ResolveInto(GraphicsRegime& next,
+                 StreamHdrType hdrType,
+                 AVColorTransferCharacteristic transfer,
+                 unsigned int mode,
+                 bool isHdrDisplay)
+{
+  next.encoding = CRendererAML::ResolveGuiEncoding(hdrType, transfer, mode, isHdrDisplay);
+  next.hlg = CRendererAML::CompositeIsHlg(hdrType, transfer, mode, isHdrDisplay);
+}
+
 //! a new epoch when a field of the regime changed (the inputs alone make none); its log line in
 //! line
 void PublishLocked(GraphicsRegime next, const char* by, std::string& line)
 {
   const bool changed = s_pub.epoch == 0 || next.encoding != s_pub.encoding ||
                        next.limited != s_pub.limited || next.peak != s_pub.peak ||
-                       next.compositeAvailable != s_pub.compositeAvailable;
+                       next.compositeAvailable != s_pub.compositeAvailable ||
+                       next.hlg != s_pub.hlg;
   next.epoch = s_pub.epoch + (changed ? 1 : 0);
   s_pub = next;
   s_pubCell.Publish(s_pub);
   if (changed)
     line = StringUtils::Format(
         "GREGIME publish epoch={} class={} limited={} peak={:.4f} composite={} by={} dv={} "
-        "hdrdisplay={}",
+        "hdrdisplay={} hlg={}",
         s_pub.epoch, GuiEncodingName(s_pub.encoding), s_pub.limited ? 1 : 0, s_pub.peak,
-        s_pub.compositeAvailable ? 1 : 0, by, s_pub.dvOutputMode, s_pub.isHdrDisplay ? 1 : 0);
+        s_pub.compositeAvailable ? 1 : 0, by, s_pub.dvOutputMode, s_pub.isHdrDisplay ? 1 : 0,
+        s_pub.hlg ? 1 : 0);
 }
 
 std::string CompareLocked(const char* when)
@@ -260,8 +274,7 @@ void RepublishOnW(uint64_t n, const char* why)
     std::unique_lock lock(s_mutex);
     before = RegimeTag(s_pub);
     GraphicsRegime next = s_pub;
-    next.encoding = CRendererAML::ResolveGuiEncoding(s_stream.hdrType, s_stream.transfer, mode,
-                                                     isHdrDisplay);
+    ResolveInto(next, s_stream.hdrType, s_stream.transfer, mode, isHdrDisplay);
     next.dvOutputMode = mode;
     next.isHdrDisplay = isHdrDisplay;
     PublishLocked(next, why, publish);
@@ -427,8 +440,7 @@ void PublishRegimeDvMode(unsigned int mode, DvWriter writer)
     std::unique_lock lock(s_mutex);
     before = RegimeTag(s_pub);
     GraphicsRegime next = s_pub;
-    next.encoding = CRendererAML::ResolveGuiEncoding(s_stream.hdrType, s_stream.transfer, mode,
-                                                     isHdrDisplay);
+    ResolveInto(next, s_stream.hdrType, s_stream.transfer, mode, isHdrDisplay);
     next.dvOutputMode = mode;
     next.isHdrDisplay = isHdrDisplay;
     PublishLocked(next, WriterName(writer), line);
@@ -479,6 +491,7 @@ void RegimeStop()
                   s_stream = {};
                   GraphicsRegime next = s_pub;
                   next.encoding = GuiEncoding::Srgb;
+                  next.hlg = false;
                   next.dvOutputMode = aml_dv_get_output_mode();
                   PublishLocked(next, "stop", publish);
                   after = RegimeTag(s_pub);
@@ -502,8 +515,10 @@ void PublishMainApplied(GuiEncoding encoding, bool limited, SKnobs knobs)
 {
   const uint8_t tag = KnobTag(encoding, knobs);
   std::unique_lock lock(s_appliedMutex);
-  const bool same =
-      s_applied.epoch != 0 && s_applied.encoding == encoding && s_applied.limited == limited;
+  // an HLG composite and a PQ one are the same class drawn with other LUTs: G redraws
+  const bool same = s_applied.epoch != 0 && s_applied.encoding == encoding &&
+                    s_applied.limited == limited &&
+                    TagKnobs(s_applied.tag).osdHlg == knobs.osdHlg;
   if (same && s_applied.tag == tag)
     return;
   // the epoch is G's redraw key under gknob_off (GT-5): a knob-only change draws nothing new
@@ -577,12 +592,13 @@ void ShadowMainPeak(float peak)
 uint8_t KnobTag(GuiEncoding effective, SKnobs knobs)
 {
   return static_cast<uint8_t>(1u | (static_cast<unsigned int>(effective) << 1) |
-                              (knobs.osdPq ? 8u : 0u) | (knobs.hdr8 ? 16u : 0u));
+                              (knobs.osdPq ? 8u : 0u) | (knobs.hdr8 ? 16u : 0u) |
+                              (knobs.osdHlg ? 32u : 0u));
 }
 
 SKnobs TagKnobs(uint8_t tag)
 {
-  return SKnobs{(tag & 8u) != 0, (tag & 16u) != 0};
+  return SKnobs{(tag & 8u) != 0, (tag & 16u) != 0, (tag & 32u) != 0};
 }
 
 GuiEncoding TagEncoding(uint8_t tag)
@@ -595,15 +611,18 @@ uint8_t RegimeTag(const GraphicsRegime& regime)
   // CRendererAML::ApplyGuiEncoding's rules: a failed composite draws the GUI with the scalar trim
   // on the same PQ plane (ScalarPq, PQ-authored graphics raw), so the knobs follow the class:
   // osd_pq_passthrough for Composite on native output, graphic_fmt from the class. The regime is
-  // published on validated SoCs only, where ApplyGuiEncoding takes ScalarPq too
-  const GuiEncoding effective =
-      regime.encoding == GuiEncoding::Composite && !regime.compositeAvailable
-          ? GuiEncoding::ScalarPq
-          : regime.encoding;
+  // published on validated SoCs only, where ApplyGuiEncoding takes ScalarPq too.
+  // An HLG composite (native HLG output, osd_hlg_passthrough) that failed has no PQ plane to
+  // keep: it falls back to Scalar, the VPP's own SDR->HLG encode, with no pass-through knob
+  const bool composite = regime.encoding == GuiEncoding::Composite;
+  const GuiEncoding effective = composite && !regime.compositeAvailable
+                                    ? (regime.hlg ? GuiEncoding::Scalar : GuiEncoding::ScalarPq)
+                                    : regime.encoding;
+  const bool native = regime.dvOutputMode == DOLBY_VISION_OUTPUT_MODE_BYPASS;
   SKnobs knobs;
-  knobs.osdPq = regime.encoding == GuiEncoding::Composite &&
-                regime.dvOutputMode == DOLBY_VISION_OUTPUT_MODE_BYPASS;
+  knobs.osdPq = composite && native && !regime.hlg;
   knobs.hdr8 = regime.encoding != GuiEncoding::Srgb;
+  knobs.osdHlg = composite && native && regime.hlg && regime.compositeAvailable;
   return KnobTag(effective, knobs);
 }
 
@@ -612,8 +631,8 @@ std::string TagName(uint8_t tag)
   if (!tag)
     return "none";
   const SKnobs knobs = TagKnobs(tag);
-  return StringUtils::Format("{}/{}/{}", GuiEncodingName(TagEncoding(tag)), knobs.osdPq ? 1 : 0,
-                             knobs.hdr8 ? 9 : 2);
+  return StringUtils::Format("{}/{}/{}{}", GuiEncodingName(TagEncoding(tag)), knobs.osdPq ? 1 : 0,
+                             knobs.hdr8 ? 9 : 2, knobs.osdHlg ? "/hlg" : "");
 }
 
 bool KnobsAllowed()
@@ -746,8 +765,7 @@ uint8_t PredictVs10Tag(unsigned int mode)
     if (aml_dv_source_is_dv())
       after = pq ? current : DOLBY_VISION_OUTPUT_MODE_IPT_TUNNEL;
   }
-  next.encoding = CRendererAML::ResolveGuiEncoding(stream.hdrType, stream.transfer, after,
-                                                   PublishedHdrDisplay());
+  ResolveInto(next, stream.hdrType, stream.transfer, after, PublishedHdrDisplay());
   next.dvOutputMode = after;
   return RegimeTag(next);
 }
@@ -767,8 +785,7 @@ uint8_t PredictStreamTag(StreamHdrType hdrType,
     std::unique_lock lock(s_mutex);
     next = s_pub;
   }
-  next.encoding =
-      CRendererAML::ResolveGuiEncoding(hdrType, transfer, mode, PublishedHdrDisplay());
+  ResolveInto(next, hdrType, transfer, mode, PublishedHdrDisplay());
   next.dvOutputMode = mode;
   return RegimeTag(next);
 }

@@ -40,12 +40,25 @@ struct SQuads
 //! for the surface it will be drawn into.
 bool ShouldConvertPQPaletteToSRGB(bool isHDROverlay);
 
+//! True when a PQ overlay (isHDROverlay) goes into an HDR composite that
+//! encodes to HLG (CWinSystemBase::GuiCompositeIsHlg): converted PQ -> HLG
+//! once, as the composite's "already in the output encoding" input needs.
+bool ShouldConvertPQPaletteToHLG(bool isHDROverlay);
+
 //! Converts a PGS palette (CDVDOverlayImage::palette - PIXEL_A/R/G/BSHIFT-
 //! packed, see PlatformDefs.h) in place from BT.2020 ST.2084 (PQ) to
 //! BT.709/sRGB, with reference white (203 nits, ITU-R BT.2408) mapped to
 //! sRGB white and brighter colours scaled down to it, hue kept. Alpha is
 //! untouched.
 void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette);
+
+//! Converts a PGS palette in place from BT.2020 ST.2084 (PQ) to BT.2020 HLG
+//! (ARIB STD-B67): the ITU-R BT.2408 display-light transcode at the BT.2100
+//! HLG reference display (1000 cd/m2, system gamma 1.2), the reference the
+//! GUI composite's HLG encode uses. A colour above that peak, or one whose
+//! scene light leaves the HLG range, is scaled down until its brightest
+//! channel fits, hue kept. Alpha is untouched.
+void ConvertPQPaletteToHLG(std::vector<uint32_t>& palette);
 
 //! PQ code value (0-1) to linear light (1.0 == 10000 nits): the decode
 //! ConvertPQPaletteToSRGB runs per channel. Exported so that a GPU version of
