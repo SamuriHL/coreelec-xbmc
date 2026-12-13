@@ -4705,7 +4705,9 @@ void CRenderManager::UpdateResolution()
               m_sessionModeDecided = true;
             }
             m_resolutionInFlight = false;
-            CountModeFirstDecision(modeFirstGen);
+            // bluray #15 B3: a gated set met by an owed ask stays PENDING (m_modeFirstInFlight)
+            if (!askHeld)
+              CountModeFirstDecision(modeFirstGen);
           }
         }
         else
@@ -4719,7 +4721,8 @@ void CRenderManager::UpdateResolution()
           MAINCOUPLING_ACCESSOR("RM m_statelock");
           std::unique_lock lock(m_statelock);
           CMainHold hold("UpdateResolution");
-          CountModeFirstDecision(modeFirstGen);
+          if (!askHeld)
+            CountModeFirstDecision(modeFirstGen);
         }
         if (!askHeld)
           m_playerPort->VideoParamsChange();
