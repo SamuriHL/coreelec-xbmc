@@ -3810,8 +3810,9 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   if (!taken)
   {
     static int s_guiTakenTimeouts = 0;
-    CLog::Log(LOGERROR, "RPTIMEOUT gui_taken: GUI frame {} not taken by C in 50 ms (n={})", seq,
-              ++s_guiTakenTimeouts);
+    if (const int n = ++s_guiTakenTimeouts; n <= 3 || n % 100 == 0)
+      CLog::Log(LOGERROR, "RPTIMEOUT gui_taken: GUI frame {} not taken by C in 50 ms (n={})", seq,
+                n);
   }
   if (m_renderGate.Tracking())
   {

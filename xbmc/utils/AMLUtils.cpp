@@ -2988,7 +2988,13 @@ bool aml_presenter_hold_rewait(unsigned int epoch, int ms)
   while (s_presenterRunning && s_holdDepth > 0 && s_parkedEpoch < epoch)
   {
     if (std::chrono::steady_clock::now() >= until)
+    {
+      lock.unlock();
+      CLog::Log(LOGERROR,
+                "RPTIMEOUT presenter_rewait: coordinator did not park in {} ms (epoch {})", ms,
+                epoch);
       return false;
+    }
     s_holdCond.wait_for(lock, std::chrono::milliseconds(20));
   }
   return s_holdDepth > 0 || !s_presenterRunning;

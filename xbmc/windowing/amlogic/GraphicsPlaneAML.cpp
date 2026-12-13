@@ -811,9 +811,10 @@ bool CGraphicsPlaneAML::SubmitFrame(bool visible, int64_t nowNs, double pts)
   if (!m_coordinator->WaitTaken(seq, 50ms))
   {
     static int s_gfxTakenTimeouts = 0;
-    GRAPHICSTICK::GTLogF(LOGERROR,
-                         "RPTIMEOUT gui_taken: graphics frame {} not taken by C in 50 ms (n={})",
-                         seq, ++s_gfxTakenTimeouts);
+    if (const int n = ++s_gfxTakenTimeouts; n <= 3 || n % 100 == 0)
+      GRAPHICSTICK::GTLogF(LOGERROR,
+                           "RPTIMEOUT gui_taken: graphics frame {} not taken by C in 50 ms (n={})",
+                           seq, n);
   }
   return true;
 }
