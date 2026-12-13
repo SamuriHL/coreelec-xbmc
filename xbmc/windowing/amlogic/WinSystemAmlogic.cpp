@@ -1407,15 +1407,12 @@ void CWinSystemAmlogic::HotplugJob(SHotplugReply& reply,
       reply.upTo <= m_wDisconnectedAt)
   {
     // no event since the disconnected read: an event received after it confirms the connected
-    // one (up to 1 s), and its own job acts
-    const auto until = std::chrono::steady_clock::now() + 1s;
-    while (m_receiptSeq.load() <= m_wDisconnectedAt && std::chrono::steady_clock::now() < until)
-      KODI::TIME::Sleep(10ms);
+    // one, and its own job (queued behind this one) acts; W does not wait for it
     if (m_receiptSeq.load() > m_wDisconnectedAt)
       CLog::Log(LOGINFO, "HOTPLUG hpd confirmed by a later event: its job acts");
     else
       CLog::Log(LOGWARNING, "HOTPLUG hpd ahead of event: connected read with no event after the "
-                            "disconnected one");
+                            "disconnected one (not waited for: a later event's job acts)");
     reply.kind = Kind::WAIT_TIMEOUT;
     return;
   }
