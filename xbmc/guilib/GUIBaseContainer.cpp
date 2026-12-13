@@ -1159,7 +1159,7 @@ void CGUIBaseContainer::UpdateHoldGlide(unsigned int currentTime)
       m_scroller.EndTrack();
     return;
   }
-  // A list that lost the focus (a dialog over it) stops at once, as the ticks do.
+  // A list that lost the focus to another control stops at once, as the ticks do.
   if (!HasFocus())
   {
     EndHoldGlide();
