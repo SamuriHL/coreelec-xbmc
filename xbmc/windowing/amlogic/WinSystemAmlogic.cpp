@@ -294,10 +294,14 @@ void CWinSystemAmlogic::HotplugEvent()
 
   // A different panel may now be attached, so the cached VSVDB - which
   // describes one specific display - can no longer be trusted.
-  OUTPUT::COutputWorker::Get().Run(OUTPUT::Lane::RESTORE, "vsvdb refill", [] {
-    aml_display_vsvdb_invalidate();
-    aml_display_vsvdb_refill();
-  });
+  OUTPUT::COutputWorker::Get().Run(
+      OUTPUT::Lane::RESTORE, "vsvdb refill",
+      []
+      {
+        aml_display_vsvdb_invalidate();
+        aml_display_vsvdb_refill();
+      },
+      0, std::chrono::milliseconds(5000), "vsvdb_refill");
 
   DISPLAYSTATE::CapsWriteBegins();
   try
@@ -2433,7 +2437,8 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
           if (wordAhead)
             OUTPUT::COutputWorker::Get().WordCommitResult(
                 *committed, *committed && display->aml_set_not_connected());
-        });
+        },
+        0, std::chrono::milliseconds(5000), "modeset_legacy");
     ret = *committed;
     m_lastSetRejected = *rejected;
     if (ret && !commitTiming)

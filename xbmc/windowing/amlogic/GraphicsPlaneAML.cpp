@@ -808,7 +808,13 @@ bool CGraphicsPlaneAML::SubmitFrame(bool visible, int64_t nowNs, double pts)
       m_coordinator->Submit(CPresentationCoordinator::PLANE_GRAPHICS, bo, fb, req, fence, pts);
   m_lastFb = fb;
   m_lastVisible = visible;
-  m_coordinator->WaitTaken(seq, 50ms);
+  if (!m_coordinator->WaitTaken(seq, 50ms))
+  {
+    static int s_gfxTakenTimeouts = 0;
+    GRAPHICSTICK::GTLogF(LOGERROR,
+                         "RPTIMEOUT gui_taken: graphics frame {} not taken by C in 50 ms (n={})",
+                         seq, ++s_gfxTakenTimeouts);
+  }
   return true;
 }
 

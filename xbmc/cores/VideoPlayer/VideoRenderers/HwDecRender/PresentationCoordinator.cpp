@@ -1993,9 +1993,17 @@ bool CPresentationCoordinator::OsdHoldBegin(std::chrono::milliseconds bound)
   const uint64_t one = 1;
   if (write(m_wakeFd, &one, sizeof(one)) < 0)
     GRAPHICSTICK::GTLogF(LOGDEBUG, "CPresentationCoordinator - wake failed: {}", strerror(errno));
-  m_uiCond.wait_for(lock, bound,
-                    [this] { return m_osdHold.flipped || m_osdHold.failed || !m_osdHold.active; });
-  return m_osdHold.flipped;
+  const bool ended = m_uiCond.wait_for(
+      lock, bound, [this] { return m_osdHold.flipped || m_osdHold.failed || !m_osdHold.active; });
+  const bool flipped = m_osdHold.flipped;
+  lock.unlock();
+  if (!ended)
+  {
+    static std::atomic_int s_osdHoldTimeouts{0};
+    GRAPHICSTICK::GTLogF(LOGERROR, "RPTIMEOUT osd_hold: OSD hold not flipped in {} ms (n={})",
+                         bound.count(), ++s_osdHoldTimeouts);
+  }
+  return flipped;
 }
 
 void CPresentationCoordinator::OsdHoldEnd(uint64_t epoch)

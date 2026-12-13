@@ -1267,7 +1267,8 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
     const auto done = [&job] { return job->done; };
     if (!job->cond.wait_for(lock, 5s, done))
     {
-      CLog::Log(LOGERROR, "OUTPUTDRIVE request {} still waiting after 5000 ms", job->id);
+      CLog::Log(LOGERROR, "RPTIMEOUT setfullscreen: OUTPUTDRIVE request {} still waiting after "
+                          "5000 ms", job->id);
       if (!job->cond.wait_for(lock, 10s, done))
       {
         job->abandoned = true;
@@ -3806,6 +3807,12 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   const auto waitAt = m_renderGate.Tracking() ? SRenderGateProbe::Clock::now()
                                               : SRenderGateProbe::Clock::time_point{};
   const bool taken = m_coordinator->WaitTaken(seq, 50ms);
+  if (!taken)
+  {
+    static int s_guiTakenTimeouts = 0;
+    CLog::Log(LOGERROR, "RPTIMEOUT gui_taken: GUI frame {} not taken by C in 50 ms (n={})", seq,
+              ++s_guiTakenTimeouts);
+  }
   if (m_renderGate.Tracking())
   {
     m_renderGate.curWaitUs = std::chrono::duration_cast<std::chrono::microseconds>(

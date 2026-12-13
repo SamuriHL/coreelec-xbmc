@@ -63,13 +63,15 @@ public:
   bool OnWorker() const;
 
   //! Runs fn on W and waits for it. Inline when W is not active or when called on W. Logs an
-  //! ERROR once the wait passes errorAfter. The caller never abandons a job it waits for, so fn
-  //! may use the caller's locals. An exception fn throws reaches the caller, as it would inline.
+  //! ERROR once the wait passes errorAfter (as `RPTIMEOUT <rptimeout>` when named). The caller
+  //! never abandons a job it waits for, so fn may use the caller's locals. An exception fn
+  //! throws reaches the caller, as it would inline.
   void Run(Lane lane,
            const char* name,
            std::function<void()> fn,
            uint64_t generation = 0,
-           std::chrono::milliseconds errorAfter = std::chrono::milliseconds(5000));
+           std::chrono::milliseconds errorAfter = std::chrono::milliseconds(5000),
+           const char* rptimeout = nullptr);
   //! Queues fn on W and returns (inline when W is not active; queued behind the running job
   //! when called on W). fn must capture by value.
   void Post(Lane lane, const char* name, std::function<void()> fn, uint64_t generation = 0);

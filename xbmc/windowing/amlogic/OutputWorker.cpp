@@ -1555,7 +1555,8 @@ void COutputWorker::Run(Lane lane,
                         const char* name,
                         std::function<void()> fn,
                         uint64_t generation,
-                        std::chrono::milliseconds errorAfter)
+                        std::chrono::milliseconds errorAfter,
+                        const char* rptimeout)
 {
   // Lock rule (5.B2-5b review S4): a caller of this synchronous wait must hold none of RM's
   // m_statelock / m_presentlock, the player clock's lock or the player's message queue locks:
@@ -1579,8 +1580,12 @@ void COutputWorker::Run(Lane lane,
   const auto start = std::chrono::steady_clock::now();
   if (!m_doneCond.wait_for(lock, errorAfter, [&result] { return result->done; }))
   {
-    CLog::Log(LOGERROR, "OUTPUT: {} job {} still waiting after {} ms", name, id,
-              errorAfter.count());
+    if (rptimeout)
+      CLog::Log(LOGERROR, "RPTIMEOUT {}: OUTPUT: {} job {} still waiting after {} ms", rptimeout,
+                name, id, errorAfter.count());
+    else
+      CLog::Log(LOGERROR, "OUTPUT: {} job {} still waiting after {} ms", name, id,
+                errorAfter.count());
     m_doneCond.wait(lock, [&result] { return result->done; });
     CLog::Log(LOGERROR, "OUTPUT: {} job {} done after {} ms", name, id,
               std::chrono::duration_cast<std::chrono::milliseconds>(

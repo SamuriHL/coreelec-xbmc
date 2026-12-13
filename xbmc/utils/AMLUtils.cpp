@@ -2973,8 +2973,8 @@ bool aml_presenter_hold_acquire(const char* site, unsigned int* heldEpoch)
     }
     if (waited > std::chrono::seconds(2))
     {
-      CLog::Log(LOGERROR, "aml_presenter_hold_acquire - coordinator did not park in 2 s, "
-                          "proceeding (epoch {})", epoch);
+      CLog::Log(LOGERROR, "RPTIMEOUT presenter_hold: aml_presenter_hold_acquire - coordinator "
+                          "did not park in 2 s, proceeding (epoch {})", epoch);
       return false;
     }
   }
