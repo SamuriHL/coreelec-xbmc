@@ -451,13 +451,6 @@ bool CDVDMessageQueue::IsEmpty() const
   return m_messages.empty() && m_prioMessages.empty();
 }
 
-void CDVDMessageQueue::WaitUntilEmpty(const std::function<bool()>& consumerHeld)
-{
-  WaitUntilEmptyHeld(
-      [&consumerHeld]
-      { return consumerHeld && consumerHeld() ? EDrainHeld::HELD : EDrainHeld::NOT_HELD; });
-}
-
 void CDVDMessageQueue::SetDrain(bool drain)
 {
   std::unique_lock lock(m_section);
@@ -466,7 +459,7 @@ void CDVDMessageQueue::SetDrain(bool drain)
     Wake();
 }
 
-bool CDVDMessageQueue::WaitUntilEmptyHeld(const std::function<EDrainHeld()>& consumerHeld)
+void CDVDMessageQueue::WaitUntilEmpty(const std::function<bool()>& consumerHeld)
 {
   {
     std::unique_lock lock(m_section);
@@ -502,7 +495,6 @@ bool CDVDMessageQueue::WaitUntilEmptyHeld(const std::function<EDrainHeld()>& con
   XbmcThreads::EndTime<> stallTimer(1500ms);
   // bounds a hold that never ends (a display that does not come back)
   XbmcThreads::EndTime<> heldBudget(30000ms);
-  bool aborted = false;
   while (!m_bAbortRequest && !totalTimer.IsTimePast())
   {
     size_t remaining;
@@ -517,18 +509,7 @@ bool CDVDMessageQueue::WaitUntilEmptyHeld(const std::function<EDrainHeld()>& con
     // A consumer held by the player (paused across a display mode change)
     // is not stalled: the playout resumes when the display is back, so
     // neither the stall window nor the ceiling runs while it is held.
-    const EDrainHeld heldNow = consumerHeld();
-    // 5.E2-7 (R5): P's hook ends a held wait at once (OnExit on a real freeze)
-    if (heldNow == EDrainHeld::END)
-      break;
-    if (heldNow == EDrainHeld::ABORT)
-    {
-      CLog::Log(LOGINFO, "CDVDMessageQueue({})::WaitUntilEmpty - ended: the player stops, {} msgs left",
-                m_owner, remaining);
-      aborted = true;
-      break;
-    }
-    if (heldNow == EDrainHeld::HELD && !heldBudget.IsTimePast())
+    if (consumerHeld && consumerHeld() && !heldBudget.IsTimePast())
     {
       const auto heldStart = std::chrono::steady_clock::now();
       std::this_thread::sleep_for(25ms);
@@ -576,7 +557,6 @@ bool CDVDMessageQueue::WaitUntilEmptyHeld(const std::function<EDrainHeld()>& con
     std::unique_lock lock(m_section);
     m_drain = false;
   }
-  return aborted;
 }
 
 int CDVDMessageQueue::GetLevel(bool dataLevel) const

@@ -46,11 +46,10 @@ enum MsgQueueReturnCode
 
 #define MSGQ_IS_ERROR(c)    (c < 0)
 
-//! 5.E2-7 (R5): a draining close's held predicate with a third answer: END leaves the wait at once
+//! 5.E2-7 (R5): P's drain hook's answer to a hooked close's tail wait (polled; it runs RESUME)
 enum class EDrainHeld
 {
-  NOT_HELD,
-  HELD,
+  NOT_HELD, //!< go on waiting for the tail
   END,
   ABORT, //!< the player stops: END, and the close does not play the tail out
 };
@@ -112,9 +111,6 @@ public:
   bool IsEmpty() const;
   bool ReceivedAbortRequest() { return m_bAbortRequest; }
   void WaitUntilEmpty(const std::function<bool()>& consumerHeld = {});
-  //! 5.E2-7 (R5): as WaitUntilEmpty, with a tri-state held predicate (P's drain hook)
-  //! \return true when the hook answered ABORT
-  bool WaitUntilEmptyHeld(const std::function<EDrainHeld()>& held);
   //! rp-review 12-12 player_core #6: while set, the consumer takes data messages whatever priority
   //! it asks for (a draining close that waits for its own tail marker)
   void SetDrain(bool drain);

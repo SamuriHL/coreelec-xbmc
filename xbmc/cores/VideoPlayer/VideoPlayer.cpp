@@ -17458,7 +17458,7 @@ void CVideoPlayer::TxSetDrainHook(StreamType type, const char* site)
         }
         return EDrainHeld::END;
       }
-      return m_clock.IsPaused() ? EDrainHeld::HELD : EDrainHeld::NOT_HELD;
+      return EDrainHeld::NOT_HELD;
     };
   }
   else if (site)
@@ -17507,7 +17507,7 @@ void CVideoPlayer::TxSetDrainHook(StreamType type, const char* site)
             word.state == OUTPUT::COutputWorker::WordState::RETURNING && !word.spanOpen)
           TxResume(where.c_str(), true);
       }
-      return m_clock.IsPaused() ? EDrainHeld::HELD : EDrainHeld::NOT_HELD;
+      return EDrainHeld::NOT_HELD;
     };
   }
   if (type == StreamType::AUDIO)
