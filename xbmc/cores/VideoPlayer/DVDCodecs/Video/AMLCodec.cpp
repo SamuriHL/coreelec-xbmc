@@ -2510,6 +2510,9 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
           // optional VSVDB max-luminance override (force_vsvdb/vsvdb_data), or clear it
           aml_dv_apply_vsvdb();
 
+          // kernel 0050: only the title's own RPU may go out in its own format
+          aml_dv_set_source_native(hints.dovi.dv_profile != 0 && m_dvSourceNative);
+
           // use player led mode when enabled
           const bool ll_player_led =
               (OUTPUT::CSettingsMirror::Get().GetInt(CSettings::SETTING_COREELEC_AMLOGIC_DV_LED) == AML_DV_PLAYER_LED ||

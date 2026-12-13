@@ -105,6 +105,9 @@ public:
   //! layers (gcodec.dv_enable: the base decoder takes the merged EL). Valid
   //! from OpenDecoder's return to the next OpenDecoder or CloseDecoder.
   bool          DvDecodeEnabled() const { return m_dvDecodeEnabled; }
+  //! @brief Before OpenDecoder: false when the RPU is one CBitstreamConverter
+  //! made from HDR10+ (its metadata are Kodi's, not the title's).
+  void          SetDvSourceNative(bool native) { m_dvSourceNative = native; }
 
   void          SetSpeed(int speed);
   void          SetDrain(bool drain, bool endOfStream = false);
@@ -321,6 +324,7 @@ private:
   // benign park into a decoder flush - so the threshold moves with the pad.
   bool            m_felIdrPadding = false;
   bool            m_dvDecodeEnabled = false; //!< see DvDecodeEnabled()
+  bool            m_dvSourceNative = false; //!< see SetDvSourceNative()
   bool            m_drainPadded = false; //!< this drain's padding is written
   bool            m_decoderEos = false; //!< end of input signalled to the decoder
   bool            m_resetAfterEos = false; //!< input resumed after one: the decoder must be reinit

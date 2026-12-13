@@ -1646,6 +1646,7 @@ namespace
 {
 constexpr const char* DV_SOURCE_TRANSPORT =
     "/sys/module/aml_media/parameters/xbmc_dv_source_transport";
+constexpr const char* DV_SOURCE_NATIVE = "/sys/module/aml_media/parameters/xbmc_dv_source_native";
 constexpr const char* DV_SOURCE_APPLIED =
     "/sys/module/aml_media/parameters/xbmc_dv_source_applied";
 } // namespace
@@ -1667,6 +1668,13 @@ void aml_dv_apply_source_format()
   CSysfsPath(DV_SOURCE_TRANSPORT).Set(on ? "Y" : "N");
   CLog::Log(LOGINFO, "AMLUtils::{} - DV film's own format {}", __FUNCTION__,
             on ? "on" : "off");
+}
+
+void aml_dv_set_source_native(bool native)
+{
+  if (!aml_dv_source_format_supported())
+    return;
+  CSysfsPath(DV_SOURCE_NATIVE).Set(native ? "Y" : "N");
 }
 
 std::string aml_dv_source_format_label()

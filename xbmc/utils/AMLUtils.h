@@ -311,9 +311,11 @@ void aml_dv_apply_graphics_from_sink();
 // supported: G12B and the kernel has the switch; apply pushes
 // SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT (read per frame); the label is
 // "1" while the output carries the film's format, "0" while not, empty when
-// no video plays or the kernel lacks the switch.
+// no video plays or the kernel lacks the switch. source_native tells the
+// kernel whether the RPU is the title's own (N: made from HDR10+).
 bool aml_dv_source_format_supported();
 void aml_dv_apply_source_format();
+void aml_dv_set_source_native(bool native);
 std::string aml_dv_source_format_label();
 // Dolby Vision VSVDB max-luminance override: patch the display's advertised v2
 // VSVDB block and inject it via aml_media force_vsvdb/vsvdb_data. apply() reads

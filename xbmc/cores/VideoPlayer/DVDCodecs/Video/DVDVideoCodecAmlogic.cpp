@@ -1358,6 +1358,8 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
       }
 
       CLog::Log(LOGINFO, "CDVDVideoCodecAmlogic::{}: Open decoder: fps:{:d}/{:d}", __FUNCTION__, m_hints.fpsrate, m_hints.fpsscale);
+      if (m_Codec)
+        m_Codec->SetDvSourceNative(!hdr10plusToDv);
       if (m_Codec && !m_Codec->OpenDecoder(m_hints, doviIsFEL, packet.isDualStream))
         CLog::Log(LOGERROR, "CDVDVideoCodecAmlogic::{}: Failed to open Amlogic Codec", __FUNCTION__);
       else if (m_Codec && m_dvMergeLatchOn)
