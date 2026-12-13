@@ -191,6 +191,13 @@ public:
   bool IsFeatureLengthPlaylist() const;
   //! a stream change is held (not a still): Read() returns nothing until NextStream()
   bool IsHoldingBoundary() const { return m_hold == HOLD_HELD && m_holdIsBoundary; }
+  //! the current playlist's first clip's video and audio stream counts (0 without a title)
+  void FirstClipStreamCounts(unsigned int& video, unsigned int& audio) const
+  {
+    const bool clip = m_titleInfo && m_titleInfo->clip_count > 0;
+    video = clip ? m_titleInfo->clips[0].video_stream_count : 0;
+    audio = clip ? m_titleInfo->clips[0].audio_stream_count : 0;
+  }
   //! the current playlist's first clip has a video stream
   bool FirstClipHasVideo() const
   {

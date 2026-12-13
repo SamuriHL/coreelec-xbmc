@@ -1042,6 +1042,16 @@ protected:
   DiscClockHold UpdateDiscClockHold(bool readerAtEnd);
   void ResetDiscClockHold();
   std::optional<std::chrono::steady_clock::time_point> m_discClockWaitSince;
+  //! bluray #15 B7: the video and audio streams that failed to open in segment gen
+  struct SSegOpenFailures
+  {
+    unsigned int gen = 0;
+    unsigned int video = 0;
+    unsigned int audio = 0;
+  };
+  SSegOpenFailures m_segOpenFailures;
+  //! every video and audio stream the segment's first clip offers failed to open
+  bool NoStreamLeftToOpen() const;
   bool m_discClockGateExpired = false;
   std::chrono::steady_clock::time_point m_boundaryStartWaitSince{};
   //! E1: a full audio queue waiting on the video's first picture (bounded)

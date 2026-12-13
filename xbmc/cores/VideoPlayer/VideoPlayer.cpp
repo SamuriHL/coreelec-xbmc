@@ -2615,8 +2615,11 @@ CVideoPlayer::DiscClockHold CVideoPlayer::UpdateDiscClockHold(bool readerAtEnd)
     ResetDiscClockHold();
     return hold;
   }
-  // armed by the first entry it holds (ApplyDiscTimelineEvents)
-  if (m_discClockWaitSince && std::chrono::steady_clock::now() - *m_discClockWaitSince > 15s)
+  // armed by the first entry it holds (ApplyDiscTimelineEvents). rp-review 12-12 bluray #15
+  // B10: on validated SoCs no timer: the hold ends with the sync commit or the start's release,
+  // whose owners (E1 hold, start gate, transaction, first-picture wait) have their own bounds
+  if (!aml_presentation_validated() && m_discClockWaitSince &&
+      std::chrono::steady_clock::now() - *m_discClockWaitSince > 15s)
   {
     if (!m_discClockGateExpired)
       CLog::Log(LOGERROR, "RPTIMEOUT discclock: disc timeline waited 15 s for its streams' "
@@ -2635,17 +2638,34 @@ bool CVideoPlayer::ClockOnStreams()
   return !m_clock.GetPendingStart(ns, startClock);
 }
 
+bool CVideoPlayer::NoStreamLeftToOpen() const
+{
+  if (!m_pInputBluray || m_segOpenFailures.gen != m_segmentGen ||
+      m_segOpenFailures.video + m_segOpenFailures.audio == 0)
+    return false;
+  unsigned int video = 0;
+  unsigned int audio = 0;
+  m_pInputBluray->FirstClipStreamCounts(video, audio);
+  return m_segOpenFailures.video >= video && m_segOpenFailures.audio >= audio;
+}
+
 bool CVideoPlayer::BdjStartInstant(double stampPts, double clock, int64_t& startNs)
 {
   // a start the application cannot be left waiting on (no sync ever comes:
-  // a stream that never starts); libbluray's own limit is the same
-  if (!m_bdjStartWaitSince)
-    m_bdjStartWaitSince = std::chrono::steady_clock::now();
-  else if (std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
+  // a stream that never starts). rp-review 12-12 bluray #15 B7: on validated SoCs no timer (it
+  // also counted through E1's hold): the start ends at its sync commit or scheduled start, whose
+  // owners have their own bounds, or below when no stream is left to open
+  const bool validated = aml_presentation_validated();
+  if (!validated)
   {
-    CLog::Log(LOGERROR, "RPTIMEOUT bdjstart: BD-J start not presented in 15 s, released");
-    startNs = 0;
-    return true;
+    if (!m_bdjStartWaitSince)
+      m_bdjStartWaitSince = std::chrono::steady_clock::now();
+    else if (std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
+    {
+      CLog::Log(LOGERROR, "RPTIMEOUT bdjstart: BD-J start not presented in 15 s, released");
+      startNs = 0;
+      return true;
+    }
   }
 
   int64_t ns = 0;
@@ -2672,6 +2692,15 @@ bool CVideoPlayer::BdjStartInstant(double stampPts, double clock, int64_t& start
   // playlist of graphics only): no picture will come, so now (design 15.54)
   if (m_CurrentVideo.id < 0 && m_CurrentAudio.id < 0)
   {
+    // B7: nor when every stream the segment offers failed to open
+    if (validated && m_pDemuxer && NoStreamLeftToOpen())
+    {
+      startNs = 0;
+      CLog::Log(LOGINFO, "CVideoPlayer: BD-J start released: no stream left to open in its "
+                         "segment ({} video, {} audio failed)",
+                m_segOpenFailures.video, m_segOpenFailures.audio);
+      return true;
+    }
     if (!m_pDemuxer || !m_bdjAllDelivered)
       return false;
     startNs = 0;
@@ -14386,6 +14415,14 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
       CLog::Log(LOGWARNING, "{} - Unsupported stream {}. Stream disabled.", __FUNCTION__,
                 stream->uniqueId);
       stream->disabled = true;
+      // rp-review 12-12 bluray #15 B7: counted toward "no stream left to open" in this segment
+      if (current.type == StreamType::VIDEO || current.type == StreamType::AUDIO)
+      {
+        if (m_segOpenFailures.gen != m_segmentGen)
+          m_segOpenFailures = {m_segmentGen, 0, 0};
+        (current.type == StreamType::VIDEO ? m_segOpenFailures.video
+                                           : m_segOpenFailures.audio)++;
+      }
 
       CCurrentStream failedStream = current;
       failedStream.id = iStream;
