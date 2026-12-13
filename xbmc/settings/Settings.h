@@ -515,6 +515,7 @@ public:
   static constexpr auto SETTING_COREELEC_AMLOGIC_DV_L5_OSD_UNMASK = "coreelec.amlogic.dolbyvision.l5.osd.unmask";
   static constexpr auto SETTING_COREELEC_AMLOGIC_DV_GUI_SINK_PEAK = "coreelec.amlogic.dolbyvision.gui.sinkpeak";
   static constexpr auto SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT = "coreelec.amlogic.dolbyvision.source.format";
+  static constexpr auto SETTING_COREELEC_AMLOGIC_DV_BLACK_FIX = "coreelec.amlogic.dolbyvision.blackfix";
   static constexpr auto SETTING_COREELEC_AMLOGIC_DV_HDR10PLUS_CONVERT = "coreelec.amlogic.dolbyvision.hdr10plus.convert";
   static constexpr auto SETTING_COREELEC_AMLOGIC_DV_DUAL_PRIORITY = "coreelec.amlogic.dolbyvision.dual.priority";
   static constexpr auto SETTING_COREELEC_AMLOGIC_DV_NONDV_STOCKCONVERT = "coreelec.amlogic.dolbyvision.nondv.stockconvert";

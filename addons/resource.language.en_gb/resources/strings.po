@@ -26857,3 +26857,14 @@ msgstr ""
 msgctxt "#60419"
 msgid "Lists with 200 or more items, including a single row of posters, scroll faster: at full speed, the whole list passes in about 7 seconds. Posters may stay empty meanwhile. In a wall view, each line counts as one item."
 msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#60420"
+msgid "Dolby Vision black-level fix"
+msgstr ""
+
+#. Description of setting with label #60420 "Dolby Vision black-level fix"
+#: system/settings/settings.xml
+msgctxt "#60421"
+msgid "Experimental on this box. Corrects the slightly low dark levels and colour offset of Dolby Vision sent to a display-led TV. Turn it off if dark scenes look wrong. Applies to Dolby Vision titles only."
+msgstr ""

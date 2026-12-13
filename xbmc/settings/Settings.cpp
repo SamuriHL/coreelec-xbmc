@@ -44,6 +44,9 @@
 #include "settings/SkinSettings.h"
 #include "settings/SubtitlesSettings.h"
 #include "settings/lib/SettingsManager.h"
+#if defined(HAS_LIBAMCODEC)
+#include "utils/AMLUtils.h"
+#endif
 #include "utils/CharsetConverter.h"
 #include "utils/RssManager.h"
 #include "utils/StringUtils.h"
@@ -353,6 +356,19 @@ void CSettings::InitializeDefaults()
     else
       std::static_pointer_cast<CSettingInt>(setting)->SetDefault(POWERSTATE_SHUTDOWN);
   }
+
+#if defined(HAS_LIBAMCODEC)
+  // Kernel 0051 tier 1 (SoCs not yet tested): the film's own format is off
+  // unless the user turns it on. Before Load(), so a saved choice still wins
+  // and a value saved as default follows the new default.
+  if (aml_dv_fix_tier() == 1)
+  {
+    const SettingPtr setting =
+        GetSettingsManager()->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT);
+    if (setting)
+      std::static_pointer_cast<CSettingBool>(setting)->SetDefault(false);
+  }
+#endif
 
   // Initialize deviceUUID if not already set, used in zeroconf advertisements.
   std::shared_ptr<CSettingString> deviceUUID = std::static_pointer_cast<CSettingString>(GetSettingsManager()->GetSetting(CSettings::SETTING_SERVICES_DEVICEUUID));

@@ -307,13 +307,21 @@ void aml_dv_apply_target_overrides(unsigned int mode);
 void aml_dv_set_hdr10_osd_brightness(int nits);
 // Push SETTING_COREELEC_AMLOGIC_DV_GUI_SINK_PEAK to the kernel (read per frame).
 void aml_dv_apply_graphics_from_sink();
-// Kernel patch 0050 (G12B, display-led DV): the film's own colour format.
-// supported: G12B and the kernel has the switch; apply pushes
+// Kernel patches 0050/0051 (display-led DV): the film's own colour format and
+// the code-offset (black-level) fix. The kernel tiers SoCs (xbmc_dv_fix_tier):
+// 0 neither (missing param = 0), 1 exposed, both off unless the user turns
+// them on, 2 tested, film's format on by default, offset fix always on.
+// supported: tier 1 or 2 and the kernel has the switch; apply pushes
 // SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT (read per frame); the label is
 // "1" while the output carries the film's format, "0" while not, empty when
 // no video plays or the kernel lacks the switch. source_native tells the
 // kernel whether the RPU is the title's own (N: made from HDR10+).
+int aml_dv_fix_tier();
 bool aml_dv_source_format_supported();
+// Tier 1 only: SETTING_COREELEC_AMLOGIC_DV_BLACK_FIX goes to the kernel. On
+// tier 2 the kernel's own default (on) stands and Kodi writes nothing.
+bool aml_dv_black_fix_exposed();
+void aml_dv_apply_black_fix();
 void aml_dv_apply_source_format();
 void aml_dv_set_source_native(bool native);
 std::string aml_dv_source_format_label();

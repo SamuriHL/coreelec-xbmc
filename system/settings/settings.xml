@@ -4331,13 +4331,32 @@
           </constraints>
           <control type="spinner" format="string" />
         </setting>
-        <!-- Kernel 0050 (G12B): TV-led native DV in the title's own colour format;
-             shown by CWinSystemAmlogic only where the kernel has the switch -->
+        <!-- Kernel 0050/0051: TV-led native DV in the title's own colour format;
+             shown by CWinSystemAmlogic where the kernel tiers the SoC 1 or 2.
+             Default true; CSettings::InitializeDefaults makes it false on tier 1 -->
         <setting id="coreelec.amlogic.dolbyvision.source.format" type="boolean" label="60398" help="60399">
           <requirement>HAVE_AMCODEC</requirement>
           <visible>false</visible>
           <level>2</level>
           <default>true</default>
+          <dependencies>
+            <dependency type="visible">
+              <and>
+                <condition setting="coreelec.amlogic.disabledolbyvision" operator="is">false</condition>
+                <condition setting="coreelec.amlogic.dolbyvisionled" operator="is">0</condition>
+                <condition setting="coreelec.amlogic.dolbyvision.vs10.dv" operator="is">0</condition>
+              </and>
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <!-- Kernel 0051 tier 1 (not yet tested SoCs): the display-led DV code-offset
+             fix, off unless turned on; tier 2 has it on with no toggle -->
+        <setting id="coreelec.amlogic.dolbyvision.blackfix" type="boolean" label="60420" help="60421">
+          <requirement>HAVE_AMCODEC</requirement>
+          <visible>false</visible>
+          <level>2</level>
+          <default>false</default>
           <dependencies>
             <dependency type="visible">
               <and>

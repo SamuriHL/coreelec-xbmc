@@ -1649,14 +1649,41 @@ constexpr const char* DV_SOURCE_TRANSPORT =
 constexpr const char* DV_SOURCE_NATIVE = "/sys/module/aml_media/parameters/xbmc_dv_source_native";
 constexpr const char* DV_SOURCE_APPLIED =
     "/sys/module/aml_media/parameters/xbmc_dv_source_applied";
+constexpr const char* DV_FIX_TIER = "/sys/module/aml_media/parameters/xbmc_dv_fix_tier";
+constexpr const char* DV_OFFSET_FIX = "/sys/module/aml_media/parameters/xbmc_dv_offset_fix";
 } // namespace
+
+int aml_dv_fix_tier()
+{
+  // the kernel owns the SoC matrix (0051); it is fixed at probe
+  static const int tier = []
+  {
+    const int value = CSysfsPath(DV_FIX_TIER).Get<int>().value_or(0);
+    return value >= 0 && value <= 2 ? value : 0;
+  }();
+  return tier;
+}
 
 bool aml_dv_source_format_supported()
 {
-  // the kernel gates the film's format to G12B; elsewhere the switch stays hidden
-  static const bool supported =
-      aml_get_cpufamily_id() == AML_G12B && CSysfsPath(DV_SOURCE_TRANSPORT).Exists();
+  static const bool supported = aml_dv_fix_tier() >= 1 && CSysfsPath(DV_SOURCE_TRANSPORT).Exists();
   return supported;
+}
+
+bool aml_dv_black_fix_exposed()
+{
+  static const bool exposed = aml_dv_fix_tier() == 1 && CSysfsPath(DV_OFFSET_FIX).Exists();
+  return exposed;
+}
+
+void aml_dv_apply_black_fix()
+{
+  if (!aml_dv_black_fix_exposed())
+    return;
+  const bool on =
+      OUTPUT::CSettingsMirror::Get().GetBool(CSettings::SETTING_COREELEC_AMLOGIC_DV_BLACK_FIX);
+  CSysfsPath(DV_OFFSET_FIX).Set(on ? "Y" : "N");
+  CLog::Log(LOGINFO, "AMLUtils::{} - DV black-level fix {}", __FUNCTION__, on ? "on" : "off");
 }
 
 void aml_dv_apply_source_format()

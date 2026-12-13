@@ -2213,7 +2213,8 @@ bool CWinSystemAmlogic::InitWindowSystem()
                                    CSettings::SETTING_COREELEC_AMLOGIC_DV_CMV40_SMART_THRESHOLD,
                                    CSettings::SETTING_COREELEC_AMLOGIC_DV_CMV40_AUTO_TRIGGER,
                                    CSettings::SETTING_COREELEC_AMLOGIC_DV_GUI_SINK_PEAK,
-                                   CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT});
+                                   CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT,
+                                   CSettings::SETTING_COREELEC_AMLOGIC_DV_BLACK_FIX});
   }
   // D10: applied without a restart (outputworker_off: at init and hotplug only, as before)
   if (!OUTPUT::COutputWorker::SwitchedOff())
@@ -2222,6 +2223,7 @@ bool CWinSystemAmlogic::InitWindowSystem()
                CSettings::SETTING_COREELEC_AMLOGIC_HDR2SDR});
   aml_dv_apply_graphics_from_sink();
   aml_dv_apply_source_format();
+  aml_dv_apply_black_fix();
 
   m_nativeDisplay = EGL_DEFAULT_DISPLAY;
 
@@ -2315,6 +2317,14 @@ void CWinSystemAmlogic::OnSettingChanged(const std::shared_ptr<const CSetting>& 
   {
     OUTPUT::COutputWorker::Get().Post(OUTPUT::Lane::SETTINGS, "dv source format",
                                       [] { aml_dv_apply_source_format(); });
+    return;
+  }
+
+  // kernel 0051, tier 1 only: read per frame like the film's format
+  if (settingId == CSettings::SETTING_COREELEC_AMLOGIC_DV_BLACK_FIX)
+  {
+    OUTPUT::COutputWorker::Get().Post(OUTPUT::Lane::SETTINGS, "dv black fix",
+                                      [] { aml_dv_apply_black_fix(); });
     return;
   }
 
@@ -2951,10 +2961,14 @@ void CWinSystemAmlogic::SetDvVisibility(bool device_dv, bool sink_dv)
   }
 
   // The film's own format is TV-led DV out of the tunnel: a DV display, and a
-  // kernel with the switch (0050, G12B only)
+  // kernel that tiers this SoC 1 or 2 (0051)
   setting = settings->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT);
   if (setting)
     setting->SetVisible(sink_dv && aml_dv_source_format_supported());
+  // the black-level fix is a choice only where not yet tested (tier 1)
+  setting = settings->GetSetting(CSettings::SETTING_COREELEC_AMLOGIC_DV_BLACK_FIX);
+  if (setting)
+    setting->SetVisible(sink_dv && aml_dv_black_fix_exposed());
 }
 
 void CWinSystemAmlogic::RefreshDisplayCapabilities()
