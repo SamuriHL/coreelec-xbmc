@@ -133,12 +133,6 @@ void LatchRequested(const char* planeOff, bool planeFromFile)
                    else
                      CLog::Log(LOGINFO, "GTICK default on (graphicsplane {})",
                                planeFromFile ? "advancedsettings" : "default");
-                   if (Exists("graphicstick_on"))
-                     CLog::Log(LOGWARNING,
-                               "GTICK graphicstick_on does nothing: on by default (GT-7)");
-                   if (Exists("guntimed_off"))
-                     CLog::Log(LOGWARNING, "GTICK guntimed_off does nothing: GT-4's untimed "
-                                           "bridge is gone (GT-7)");
                    s_requested.store(!off, std::memory_order_release);
                  });
 }

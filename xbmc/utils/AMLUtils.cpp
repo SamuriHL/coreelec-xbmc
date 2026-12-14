@@ -227,8 +227,7 @@ void aml_vc1_validated_init()
 bool aml_geometrytick_validated()
 {
   // 5.V3 (Q5 (b)): G12B joins after its look through VRROOM input 0.
-  // 5.G-6: G12B listed, so the transaction needs no geometrytick_on there; geometrytick_off is
-  // the exit on both
+  // 5.G-6: G12B listed; geometrytick_off is the exit on both
   return aml_presentation_validated();
 }
 
@@ -3317,8 +3316,6 @@ void aml_displaystate_init()
 
                    // 5.V3's switch, in vconfigure's form; never aml_geometrytick_on() here
                    const bool listed = aml_geometrytick_validated();
-                   const bool optIn =
-                       aml_test_hook("geometrytick_on");
                    bool geometryTick = false;
                    if (!vconfigure)
                      reason = "vconfigure off";
@@ -3329,16 +3326,8 @@ void aml_displaystate_init()
                      reason = "listed SoC";
                      geometryTick = true;
                    }
-                   else if (optIn)
-                   {
-                     reason = "geometrytick_on";
-                     geometryTick = true;
-                   }
                    else
                      reason = "not in list";
-                   if (listed && optIn)
-                     CLog::Log(LOGWARNING,
-                               "GEOMETRYTICK geometrytick_on does nothing on a listed SoC");
                    s_geometryTickSkip = OUTPUT::ReadSkipList("geometrytick_skip", "GEOMETRYTICK");
                    if (!s_geometryTickSkip.empty())
                    {
@@ -3456,7 +3445,6 @@ STransactionHooks ReadTransactionHooks()
   hooks.exc1 = TransactionHookFlag("transaction_exc1");
   hooks.noPicture = TransactionHookWord("transaction_nopicture");
   hooks.audioTimeCapS = std::atof(TransactionHookWord("transaction_audiotimecap").c_str());
-  hooks.demuxStallMs = TransactionHookMs("transaction_demuxstall");
   hooks.reopenDelayMs = TransactionHookMs("transaction_reopendelay");
   hooks.boundaryNoHold = TransactionHookFlag("transaction_boundarynohold");
   hooks.restoreCapsDelayMs = TransactionHookMs("transaction_restorecapsdelay");
@@ -3464,11 +3452,6 @@ STransactionHooks ReadTransactionHooks()
   hooks.noVideo = TransactionHookFlag("transaction_novideo");
   hooks.resumeDelayMs = TransactionHookMs("transaction_resumedelay");
   hooks.keepAlive = TransactionHookWord("transaction_keepalive");
-  hooks.xletDelayMs = TransactionHookMs("transaction_xletdelay");
-  hooks.xletStopS = TransactionHookMs("transaction_xletstop");
-  hooks.prefetchStall = TransactionHookFlag("transaction_prefetchstall");
-  hooks.parkHold = TransactionHookWord("transaction_parkhold");
-  hooks.pDemuxDelayMs = TransactionHookMs("transaction_pdemuxdelay");
   hooks.noticeAt = TransactionHookWord("transaction_noticeat");
   hooks.requestAt = TransactionHookWord("transaction_requestat");
   hooks.resumeWaitMs = TransactionHookMs("transaction_resumewait");
@@ -3521,7 +3504,6 @@ void aml_transaction_latch()
         const bool geometryTick = aml_geometrytick_on();
         const bool timeline = PRESENTATION::TimelineClockActive().load();
         const bool off = XFILE::CFile::Exists("special://profile/transaction_off");
-        const bool optIn = XFILE::CFile::Exists("special://profile/transaction_on");
         const bool shadowOff = XFILE::CFile::Exists("special://profile/transaction_shadow_off");
 
         bool on = false;
@@ -3548,15 +3530,12 @@ void aml_transaction_latch()
           reason = "default, n/a items not evaluated";
           on = true;
         }
-        if (optIn)
-          CLog::Log(LOGWARNING,
-                    "TRANSACTION transaction_on does nothing: on by default (5.G-6d)");
         const auto onOff = [](bool v) { return v ? "on" : "off"; };
         // the per-open and per-stream switch files, as found at the latch (the open re-reads them)
         std::string files;
         for (const char* f : {"startgate_off", "heldstart_off", "scheduled_start_off",
                               "streamsplit_video_off", "disctime_off", "geometrytick_off",
-                              "geometrytick_on", "vconfigure_skip", "geometrytick_skip",
+                              "vconfigure_skip", "geometrytick_skip",
                               "outputdrive_skip", "wireprobe_off", "presentation_unvalidated",
                               "presentation_validated"})
           files += StringUtils::Format("{}{} {}", files.empty() ? "" : ", ", f,
@@ -3622,11 +3601,11 @@ void aml_transaction_latch()
                   "coordinator n/a (no accessor; outputdrive requires it), "
                   "tickowner n/a (no accessor; GLES m_tickOwner), "
                   "keepsink n/a (no accessor; ActiveAE m_keepOutputAcrossDisplay), "
-                  "files: {}, transaction_on {}, transaction_off {}, shadow {}",
+                  "files: {}, transaction_off {}, shadow {}",
                   onOff(on), reason, onOff(worker), onOff(displayState), onOff(outputDrive),
                   onOff(hotplug), onOff(vconfigure), onOff(geometryTick),
                   aml_geometrytick_validated() ? "listed SoC" : "not listed", onOff(timeline),
-                  files, optIn ? "present" : "absent", off ? "present" : "absent",
+                  files, off ? "present" : "absent",
                   onOff(s_transactionShadowOn.load()));
         // 5.E2-7: the loss path's own line (the line above is E2-1's, unchanged)
         CLog::Log(LOGINFO,

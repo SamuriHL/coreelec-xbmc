@@ -507,8 +507,8 @@ bool aml_vconfigure_on();
 //! vconfigure_skip "<substep>[,<substep>]": true for a listed 5.V2 sub-step (bisect only)
 bool aml_vconfigure_skip(const std::string& substep);
 // 5.V3's switch (geometrytick), latched after vconfigure: vconfigure on, no
-// special://profile/geometrytick_off, and a listed SoC (aml_geometrytick_validated) or
-// special://profile/geometrytick_on. Off before the latch.
+// special://profile/geometrytick_off, and a listed SoC (aml_geometrytick_validated). Off
+// before the latch.
 bool aml_geometrytick_on();
 //! 5.V3-3's published inputs: aml_geometrytick_on() and no geometrytick_skip "V3-3" (whose
 //! dependents are V3-4, V3-5 and V3-7)
@@ -529,9 +529,8 @@ struct SGeometryTickHooks
 SGeometryTickHooks aml_geometrytick_hooks();
 // 5.E2's switch (transaction; docs/phase5_e2_plan.md §3), latched once at W's start after the
 // hotplug switches (aml_transaction_latch) and logged as "TRANSACTION on|off (<reason>)
-// matrix=...". E2-1: opt-in by special://profile/transaction_on on every SoC (Q3).
-// 5.G-6d: on by default where the matrix holds; special://profile/transaction_off is the exit
-// and a transaction_on file does nothing. Off before the latch.
+// matrix=...". On by default where the matrix holds; special://profile/transaction_off is the
+// exit. Off before the latch.
 void aml_transaction_latch();
 bool aml_transaction_on();
 //! the latch's reason ("not latched" before it)
@@ -575,7 +574,6 @@ struct STransactionHooks
   std::string noPicture;
   //! transaction_audiotimecap <s>: the engaged open's audio queue time cap (E2-9c D6)
   double audioTimeCapS = 0.0;
-  int demuxStallMs = 0; //!< transaction_demuxstall <ms>: a demux stall (E2-7)
   int reopenDelayMs = 0; //!< transaction_reopendelay <ms>: the OPEN after row 3's step (E2-10)
   //! transaction_boundarynohold: a held Blu-ray boundary released at once inside a start (E2-10)
   bool boundaryNoHold = false;
@@ -584,11 +582,6 @@ struct STransactionHooks
   bool noVideo = false; //!< transaction_novideo: the next segment's video dropped (E2-13)
   int resumeDelayMs = 0; //!< transaction_resumedelay <ms>: the drain-side RESUME held (E2-13)
   std::string keepAlive; //!< transaction_keepalive novideo|reuse (E2-10, E2-13)
-  int xletDelayMs = 0; //!< transaction_xletdelay <ms> (E2-13)
-  int xletStopS = 0; //!< transaction_xletstop <s> (E2-13)
-  bool prefetchStall = false; //!< transaction_prefetchstall (E2-13)
-  std::string parkHold; //!< transaction_parkhold novideo (E2-13)
-  int pDemuxDelayMs = 0; //!< transaction_pdemuxdelay <ms> (E2-13)
   //! transaction_noticeat owed|posted (E2-13); E2-8b's <trigger|changed>@<prime|posted|settle>:
   //! P raises a notice with RM's facts (trigger) or different ones (changed) at that point
   std::string noticeAt;
