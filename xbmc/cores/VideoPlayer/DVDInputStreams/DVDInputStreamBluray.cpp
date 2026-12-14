@@ -1370,16 +1370,13 @@ void CDVDInputStreamBluray::ProcessEvent() {
     // is untouched during real menu use. Realistic in-feature overlays (PiP /
     // commentary indicators) are drawn AFTER playback starts, i.e. after this
     // clear, so they are unaffected.
-    // Hidden, not discarded: the application still holds that image and will
-    // send only what it changes when it shows the menu again, so the planes
-    // keep mirroring it and its next flush presents the whole menu.
     if (m_hasOverlay && !m_isInMainMenu && !IsMenuDomainVideo())
     {
       CLog::Log(LOGDEBUG,
                 "CDVDInputStreamBluray - menu->feature transition (playlist {}, {}s): "
-                "hiding lingering menu overlay",
+                "clearing lingering menu overlay",
                 m_playlist, m_titleInfo ? m_titleInfo->duration / 90000 : 0);
-      OverlayClose(false, true);
+      OverlayClose();
     }
     {
       // OSD-visible playlist identity (chapters/total time): timeline-stamped
@@ -2354,13 +2351,12 @@ static uint32_t build_rgba(const BD_PG_PALETTE_ENTRY& e, bool pqAuthored)
 // Known limitation: an SDR-authored BD-J menu on a DV disc would be treated as
 // PQ; not seen on tested discs.
 
-void CDVDInputStreamBluray::OverlayClose(bool hdmv, bool keepPlanes)
+void CDVDInputStreamBluray::OverlayClose(bool hdmv)
 {
 #if(BD_OVERLAY_INTERFACE_VERSION >= 2)
   std::unique_lock lock(m_overlayLock);
-  if (!keepPlanes)
-    for (SPlane& plane : m_planes)
-      plane.o.clear();
+  for(SPlane& plane : m_planes)
+    plane.o.clear();
   if (hdmv && OnReadThread())
   {
     // posted at the end of the read, unless a page follows in it (6.1)
