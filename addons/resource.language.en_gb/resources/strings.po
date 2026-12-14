@@ -26738,12 +26738,12 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#60398"
-msgid "Dolby Vision Master Reference"
+msgid "Dolby Vision Native Source Passthrough"
 msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#60399"
-msgid "Experimental. Send Dolby Vision video to a display-led TV in the title's own colour format and metadata, without converting it first. Turn it off if colours look wrong on your TV. Applies to Dolby Vision titles only."
+msgid "Send Dolby Vision video to a display-led TV in the title's own colour format and metadata, without converting it first. Turn it off if colours look wrong on your TV. Applies to Dolby Vision titles only."
 msgstr ""
 
 msgctxt "#60400"
