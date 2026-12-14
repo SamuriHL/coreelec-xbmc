@@ -589,7 +589,7 @@ protected:
 
   void OverlayFlush(int64_t pts, bool keepAliveEligible = false);
   //! hdmv: the HDMV graphics controller's CLOSE (deferrable inside a read)
-  void OverlayClose(bool hdmv = false);
+  void OverlayClose(bool hdmv = false, bool keepPlanes = false);
   //! a disc menu page posted inside a read goes out at its end (6.1): a first
   //! display waits for its segment's first picture, and a CLOSE followed by a
   //! page in the same read is folded into the page instead of blanking
