@@ -121,6 +121,12 @@ int aml_get_cpufamily_id()
 bool aml_test_hook([[maybe_unused]] const char* name)
 {
 #if defined(RP_TEST_HOOKS)
+  static const bool announced = []
+  {
+    CLog::Log(LOGWARNING, "RP_TEST_HOOKS build: test switch files are honoured");
+    return true;
+  }();
+  (void)announced;
   return XFILE::CFile::Exists(std::string("special://profile/") + name);
 #else
   return false;
