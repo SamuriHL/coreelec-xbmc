@@ -1871,7 +1871,7 @@ void LogCounters()
     if (n == c.logged)
       continue;
     c.logged = n;
-    CLog::Log(LOGINFO,
+    CLog::Log(LOGDEBUG,
               "DISPLAYSTATE {} match {} diff {} skipped {} window-set {} window-restore {} "
               "frac-held {} fail {}",
               c.field, n[MATCH], n[DIFF], n[SKIPPED], n[WINDOW_SET], n[WINDOW_RESTORE],

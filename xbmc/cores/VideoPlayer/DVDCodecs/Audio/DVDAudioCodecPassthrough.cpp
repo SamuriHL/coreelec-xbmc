@@ -1300,7 +1300,7 @@ bool CDVDAudioCodecPassthrough::GapFrameOut(double demuxerPts, bool slotMark, do
       if (f.inOverride)
         m_gapN.mismatchOverride++;
       if (m_gapD.mismatch++ < GAP_MAX_DETAIL)
-        CLog::Log(LOGINFO, "PTGAP mismatch: offset {} own {} slot {} diff {:+.3f} ms{}", f.offset,
+        CLog::Log(LOGDEBUG, "PTGAP mismatch: offset {} own {} slot {} diff {:+.3f} ms{}", f.offset,
                   GapPts(f.ownPts), GapPts(demuxerPts),
                   (demuxerPts - f.ownPts) / 1000.0, f.inOverride ? " (override)" : "");
     }
@@ -1319,7 +1319,7 @@ bool CDVDAudioCodecPassthrough::GapFrameOut(double demuxerPts, bool slotMark, do
     else
       m_gapN.markListOnly++;
     if (m_gapD.mark++ < GAP_MAX_DETAIL)
-      CLog::Log(LOGINFO, "PTGAP mark: {} only at offset {} (own {} slot {})",
+      CLog::Log(LOGDEBUG, "PTGAP mark: {} only at offset {} (own {} slot {})",
                 slotMark ? "slot" : "list", f.offset, GapPts(f.ownPts), GapPts(demuxerPts));
   }
   if (slotMark)

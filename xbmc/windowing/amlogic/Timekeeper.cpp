@@ -729,7 +729,7 @@ void CTimekeeper::Report()
       if (cs[CS_RUN_SINCE_NS] && vp[VP_ON_SCREEN_NS] < cs[CS_RUN_SINCE_NS])
       {
         if (std::abs(aheadMs) > 5.0)
-          CLog::Log(LOGINFO,
+          CLog::Log(LOGDEBUG,
                     "TIMEKEEPER pins off {:+.2f} ms not counted: video on screen at {} ns, before "
                     "the clock ran at {} ns",
                     aheadMs, vp[VP_ON_SCREEN_NS], cs[CS_RUN_SINCE_NS]);
@@ -739,7 +739,7 @@ void CTimekeeper::Report()
       else if (std::llabs(cs[CS_SPEED_PPM]) > 10000)
       {
         if (std::abs(aheadMs) > 5.0)
-          CLog::Log(LOGINFO, "TIMEKEEPER pins off {:+.2f} ms not counted: clock speed {:+} ppm",
+          CLog::Log(LOGDEBUG, "TIMEKEEPER pins off {:+.2f} ms not counted: clock speed {:+} ppm",
                     aheadMs, cs[CS_SPEED_PPM]);
       }
       else
@@ -763,7 +763,7 @@ void CTimekeeper::Report()
         videoVsClockSum += videoVsClock;
         audioVsClockSum += audioVsClock;
         if (std::abs(aheadMs) > 5.0)
-          CLog::Log(LOGINFO,
+          CLog::Log(LOGDEBUG,
                     "TIMEKEEPER pins off {:+.2f} ms: video {:+.2f} audio {:+.2f} ms against "
                     "CDVDClock | video pts {} us on screen at {} ns | audio pts {} us on the pins "
                     "at {} ns | CDVDClock {} us at vblank {} ns (seq {}) | vblank {} ns",
@@ -772,7 +772,7 @@ void CTimekeeper::Report()
                     tl[TL_VBLANK_NS]);
         if (pinsN == 1)
           CLog::Log(
-              LOGINFO,
+              LOGDEBUG,
               "TIMEKEEPER pins sample: video pts {} us on screen at {} ns | audio pts {} us on "
               "the pins at {} ns | CDVDClock {} us at vblank {} ns (seq {})",
               vp[VP_PTS_US], vp[VP_ON_SCREEN_NS], aq[AQ_PTS_US], aq[AQ_ON_PINS_NS], cs[CS_CLOCK_US],
@@ -828,7 +828,7 @@ void CTimekeeper::Report()
     const double audioHtPpm = h.n >= 3 ? (h.slope / framesPerTick - 1.0) * 1e6 : 0.0;
     const double usPerFrame = audioRate ? 1e6 / audioRate : 0.0;
 
-    CLog::Log(LOGINFO,
+    CLog::Log(LOGDEBUG,
               "TIMEKEEPER epoch {} tick {} kseq {} | wake us p50 {} p99 {} p99.9 {} max {} (n {}) | "
               "skips {} synthetic {} heldback {} queue errors {} stepped back {} rate corrections {} "
               "mode reads {} (max {} us) | vblank vs "
@@ -846,7 +846,7 @@ void CTimekeeper::Report()
               h.max * usPerFrame);
     maxLag = 0;
     if (pinsN)
-      CLog::Log(LOGINFO,
+      CLog::Log(LOGDEBUG,
                 "TIMEKEEPER pins: audio ahead of video at the outputs mean {:+.2f} ms min {:+.2f} "
                 "max {:+.2f} (n {}) | by label mean {:+.2f} min {:+.2f} max {:+.2f} | against "
                 "CDVDClock: video {:+.2f} ms, audio {:+.2f} ms",

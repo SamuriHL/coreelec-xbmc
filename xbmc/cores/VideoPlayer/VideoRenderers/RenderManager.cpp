@@ -272,7 +272,7 @@ public:
       tag = " (off path)";
     else if (!m_moved)
       tag = " (not moved)";
-    CLog::Log(*tag ? LOGINFO : LOGERROR, "RMHOLD {} held {:.1f} ms on main{}", m_site, ms, tag);
+    CLog::Log(*tag ? LOGDEBUG : LOGERROR, "RMHOLD {} held {:.1f} ms on main{}", m_site, ms, tag);
   }
 
 private:
@@ -7295,19 +7295,18 @@ void CRenderManager::PresentTick(const SPresentTick& tick, SPresentResult& resul
       if (b != t0)
         LOCKWAIT::Note(LOCKWAIT::RM_PRESENT, presentAtNs != 0, presentWait * 1000);
       if (stateAtNs && stateWait > 3000)
-        GRAPHICSTICK::GTLogF(LOGINFO, "RMLOCK C tick waited {} us for statelock: {}", stateWait,
+        GRAPHICSTICK::GTLogF(LOGDEBUG, "RMLOCK C tick waited {} us for statelock: {}", stateWait,
                              CRenderManager::LockOwnerText(stateOwner, stateAtNs));
       if (presentAtNs && presentWait > 3000)
-        GRAPHICSTICK::GTLogF(LOGINFO, "RMLOCK C tick waited {} us for presentlock: {}",
+        GRAPHICSTICK::GTLogF(LOGDEBUG, "RMLOCK C tick waited {} us for presentlock: {}",
                              presentWait, CRenderManager::LockOwnerText(presentOwner, presentAtNs));
 #endif
       if (us(t0, end) < threshold)
         return;
 #if defined(HAS_LIBAMCODEC)
-      // 3-5 ms (the route's measurement band) at debug: INFO keeps today's 5 ms line
-      GRAPHICSTICK::GTLogF(us(t0, end) < 5000 ? LOGDEBUG : LOGINFO,
+      GRAPHICSTICK::GTLogF(LOGDEBUG,
 #else
-      CLog::Log(LOGINFO,
+      CLog::Log(LOGDEBUG,
 #endif
                 "TICKDIAG total {} us: statelock {} presentlock {} prepare {} release {} rest {}",
                 us(t0, end), us(t0, last(a)), us(last(a), last(b)), us(last(b), last(c)),

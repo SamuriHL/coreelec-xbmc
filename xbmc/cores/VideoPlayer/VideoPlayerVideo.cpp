@@ -1806,7 +1806,7 @@ void CVideoPlayerVideo::LogStallFrames(const char* at)
   const PRESENTATION::SStallDiag& diag = PRESENTATION::StallDiag();
   const int head = diag.pairHead.load(std::memory_order_relaxed);
   GRAPHICSTICK::GTLogF(
-      LOGINFO,
+      LOGDEBUG,
       "STALLDIAG {}: demuxed BL dts {:.3f} pts {:.3f}, EL dts {:.3f} pts {:.3f} | V queue {} "
       "packets {:.3f} s | pairing {} queued, head {} dts {:.3f} | decoder in {:.3f} out {:.3f} | "
       "pool in use {} of {} | clock {:.3f}",

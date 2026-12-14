@@ -581,7 +581,7 @@ void CAudioFollower::Run()
     if (++seconds < REPORT_SECONDS)
       continue;
     seconds = 0;
-    CLog::Log(LOGINFO,
+    CLog::Log(LOGDEBUG,
               "FOLLOWER {} open {} {} Hz | samples/s {} noise {:.0f} us | phase {:+.1f} us drift "
               "{:+.2f} ppm (n {}) | trim written {:+.2f} applied {:+.2f} ppm | fine law: trim "
               "{:+.2f} ppm phase {:+.1f} us | grid law: trim {:+.0f} ppm phase {:+.1f} us "

@@ -2109,7 +2109,7 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
       m_starveReadStartNs = readStart;
       m_heldStallResume = false;
       CLog::Log(
-          LOGINFO, "STALLDIAG read returned: pool in use {} of {} | decoder in {:.3f} out {:.3f}",
+          LOGDEBUG, "STALLDIAG read returned: pool in use {} of {} | decoder in {:.3f} out {:.3f}",
           PRESENTATION::StallDiag().poolInUse.load(), PRESENTATION::StallDiag().poolSize.load(),
           PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE,
           PRESENTATION::StallDiag().decoderOutPts.load() / DVD_TIME_BASE);
@@ -7901,7 +7901,7 @@ bool CVideoPlayer::ScheduleUserResume()
   {
     // ISS27-D3 (log only): the decoder frames Kodi holds at a starvation's resume
     const PRESENTATION::SStallDiag& diag = PRESENTATION::StallDiag();
-    CLog::Log(LOGINFO,
+    CLog::Log(LOGDEBUG,
               "STALLDIAG resume: pool in use {} of {} | decoder in {:.3f} out {:.3f} | next frame "
               "{:.3f} held {:.3f}",
               diag.poolInUse.load(), diag.poolSize.load(), diag.decoderInPts.load() / DVD_TIME_BASE,

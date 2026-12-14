@@ -238,7 +238,7 @@ void EndRoute(const char* why)
     }
   }
   if (log)
-    GTLogF(LOGWARNING, "GTICK off ({})", why);
+    GTLogF(LOGDEBUG, "GTICK off ({})", why);
   // impl note §6 item 14: the class at the stereo hand-back, whichever thread ends the route
   if (handBack)
     DISPLAYSTATE::RequestRegimeRepublish("stereo hand-back");

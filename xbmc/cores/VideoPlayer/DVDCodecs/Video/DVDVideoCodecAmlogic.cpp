@@ -820,7 +820,7 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
 
   PublishPairing();
   if (PRESENTATION::StallDiagLine())
-    GRAPHICSTICK::GTLogF(LOGINFO,
+    GRAPHICSTICK::GTLogF(LOGDEBUG,
                          "STALLDIAG decoder in: {} dts {:.3f} pts {:.3f} | pairing {} queued, head "
                          "{} dts {:.3f} | decoder in {:.3f} out {:.3f}",
                          packet.isELPackage ? "EL" : (m_dualLayer ? "BL" : "AU"),
@@ -1844,7 +1844,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
   {
     PRESENTATION::StallDiag().decoderOutPts.store(pVideoPicture->pts, std::memory_order_relaxed);
     if (PRESENTATION::StallDiagLine())
-      GRAPHICSTICK::GTLogF(LOGINFO, "STALLDIAG decoder out: pts {:.3f} | decoder in {:.3f}",
+      GRAPHICSTICK::GTLogF(LOGDEBUG, "STALLDIAG decoder out: pts {:.3f} | decoder in {:.3f}",
                            pVideoPicture->pts / DVD_TIME_BASE,
                            PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE);
   }
