@@ -1979,7 +1979,15 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource,
 
       double pts2 = pOverlay->bForced ? matchPts : matchPts - m_iSubtitleDelay;
 
-      if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
+      const bool inTime = pOverlay->iPTSStartTime <= pts2 &&
+                          (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL);
+      if (!inTime && !pOverlay->IsOverlayContainerFlushable())
+        CLog::Log(LOGDEBUG, LOGREALPLAYER,
+                  "CVideoPlayerVideo::ProcessOverlays - menu overlay {:.3f}..{:.3f} not shown "
+                  "with the picture at {:.3f}",
+                  pOverlay->iPTSStartTime / DVD_TIME_BASE, pOverlay->iPTSStopTime / DVD_TIME_BASE,
+                  pts2 / DVD_TIME_BASE);
+      if (inTime)
       {
         if(pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
           overlays.insert(overlays.end(),

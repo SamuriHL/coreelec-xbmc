@@ -15540,6 +15540,13 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
                   overlay->m_segmentGen, m_segmentGen,
                   overlay->m_pageWait == CDVDOverlay::PAGE_NEXT_SEGMENT ? "next" : "current");
       }
+      if (overlay)
+        CLog::Log(LOGDEBUG, LOGREALPLAYER,
+                  "CVideoPlayer: menu overlay in, start {:.3f} latest {} (clock {:.3f}, "
+                  "segment {}), container {}",
+                  overlay->iPTSStartTime / DVD_TIME_BASE, overlay->m_presentLatest,
+                  m_clock.GetClock() / DVD_TIME_BASE, m_segmentGen,
+                  m_overlayContainer.GetSize());
       m_overlayContainer.ProcessAndAddOverlayIfValid(overlay);
       break;
     }

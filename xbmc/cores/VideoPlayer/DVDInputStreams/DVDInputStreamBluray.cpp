@@ -2626,6 +2626,13 @@ void CDVDInputStreamBluray::OverlayFlush(int64_t pts, bool keepAliveEligible)
     m_deferredClosePost = false;
     m_player->OnDiscNavResult(static_cast<void*>(&group), BD_EVENT_MENU_OVERLAY);
   }
+  CLog::Log(LOGDEBUG, LOGREALPLAYER,
+            "CDVDInputStreamBluray::OverlayFlush - pts {} ({}), planes PG {} IG {} BG {}{}, "
+            "{} images posted{}{}",
+            pts, pts < 0 ? "latest" : "timed", m_planes[0].o.size(), m_planes[1].o.size(),
+            m_planes[2].o.size(), m_bgVisible ? "" : " (BG hidden)", group->m_overlays.size(),
+            group->m_keepAliveTick != 0 ? ", keep-alive" : "",
+            m_deferredPage == group ? ", deferred to the end of the read" : "");
   // content-based, not latched-true: a HIDE (or a flush of fully-cleared
   // planes) must drop the "overlay up" state or menu-domain classification
   // and IsInMenu() stay stuck after the composition is gone. The background
@@ -2884,6 +2891,10 @@ void CDVDInputStreamBluray::OverlayCallbackARGB(const struct bd_argb_overlay_s *
     if (sampled(++m_argbDrawsSinceInit))
       CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD-J ARGB draw #{} plane {} at {},{} {}x{}",
                 m_argbDrawsSinceInit, ov->plane, ov->x, ov->y, ov->w, ov->h);
+    CLog::Log(LOGDEBUG, LOGREALPLAYER,
+              "CDVDInputStreamBluray - BD-J ARGB draw {} plane {} at {},{} {}x{}{}",
+              m_argbDrawsSinceInit, ov->plane, ov->x, ov->y, ov->w, ov->h,
+              ov->argb ? "" : " (clear)");
     OverlayClear(plane, ov->x, ov->y, ov->w, ov->h);
   }
 
