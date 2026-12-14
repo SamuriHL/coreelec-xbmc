@@ -79,6 +79,7 @@ constexpr auto componentMap = make_map<int, ComponentInfo>({
 #ifdef HAVE_LIBBLURAY
   {LOGBLURAY,       {"bluray",      39126}},
 #endif
+  {LOGREALPLAYER,   {"real_player", 60422}},
 });
 // clang-format on
 
