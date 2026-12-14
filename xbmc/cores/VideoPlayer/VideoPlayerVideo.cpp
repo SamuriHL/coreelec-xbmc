@@ -1388,14 +1388,16 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   {
     ++m_vcNoneRun;
     if (m_vcNoneRun == 50 || m_vcNoneRun % 1000 == 0)
-      CLog::Log(LOGDEBUG, "CVideoPlayerVideo - phase0: {} consecutive VC_NONE, {} msgs queued, speed {}",
+      CLog::Log(LOGDEBUG, LOGREALPLAYER,
+                "CVideoPlayerVideo - phase0: {} consecutive VC_NONE, {} msgs queued, speed {}",
                 m_vcNoneRun, m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET), m_speed);
   }
   else
   {
     if (m_vcNoneRun >= 50)
-      CLog::Log(LOGDEBUG, "CVideoPlayerVideo - phase0: VC_NONE run ended after {} (state {})",
-                m_vcNoneRun, static_cast<int>(decoderState));
+      CLog::Log(LOGDEBUG, LOGREALPLAYER,
+                "CVideoPlayerVideo - phase0: VC_NONE run ended after {} (state {})", m_vcNoneRun,
+                static_cast<int>(decoderState));
     m_vcNoneRun = 0;
   }
 
@@ -1805,8 +1807,8 @@ void CVideoPlayerVideo::LogStallFrames(const char* at)
 #if defined(HAS_LIBAMCODEC)
   const PRESENTATION::SStallDiag& diag = PRESENTATION::StallDiag();
   const int head = diag.pairHead.load(std::memory_order_relaxed);
-  GRAPHICSTICK::GTLogF(
-      LOGDEBUG,
+  GRAPHICSTICK::GTLogFC(
+      LOGDEBUG, LOGREALPLAYER,
       "STALLDIAG {}: demuxed BL dts {:.3f} pts {:.3f}, EL dts {:.3f} pts {:.3f} | V queue {} "
       "packets {:.3f} s | pairing {} queued, head {} dts {:.3f} | decoder in {:.3f} out {:.3f} | "
       "pool in use {} of {} | clock {:.3f}",
@@ -2159,11 +2161,15 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   {
 #if defined(HAS_LIBAMCODEC)
     // GT-D15: per frame on V, through the video path's log queue (no I/O on V)
-    GRAPHICSTICK::GTLogF(LOGDEBUG,"CVideoPlayerVideo::{} - ttd:{:d}ms pts:{:.3f} Clock:{:.3f} Level:{:d}",
-          __FUNCTION__, timeToDisplay.count(), pPicture->pts / DVD_TIME_BASE, static_cast<double>(iPlayingClock) / DVD_TIME_BASE, buffer);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "CVideoPlayerVideo::{} - ttd:{:d}ms pts:{:.3f} Clock:{:.3f} Level:{:d}",
+                          __FUNCTION__, timeToDisplay.count(), pPicture->pts / DVD_TIME_BASE,
+                          static_cast<double>(iPlayingClock) / DVD_TIME_BASE, buffer);
 #else
-    CLog::Log(LOGDEBUG,"CVideoPlayerVideo::{} - ttd:{:d}ms pts:{:.3f} Clock:{:.3f} Level:{:d}",
-          __FUNCTION__, timeToDisplay.count(), pPicture->pts / DVD_TIME_BASE, static_cast<double>(iPlayingClock) / DVD_TIME_BASE, buffer);
+    CLog::Log(LOGDEBUG, LOGREALPLAYER,
+              "CVideoPlayerVideo::{} - ttd:{:d}ms pts:{:.3f} Clock:{:.3f} Level:{:d}", __FUNCTION__,
+              timeToDisplay.count(), pPicture->pts / DVD_TIME_BASE,
+              static_cast<double>(iPlayingClock) / DVD_TIME_BASE, buffer);
 #endif
   }
   // Only once we are actually due and have a buffer: that is the first frame the

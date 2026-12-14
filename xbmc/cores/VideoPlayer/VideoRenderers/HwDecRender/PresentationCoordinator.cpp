@@ -2896,10 +2896,10 @@ void CPresentationCoordinator::SelectTimed(bool ticked)
         for (const UiBuffer& b : m_timed)
           held += StringUtils::Format(" {}:u{}{}{}{}", b.serial, b.u, b.clear ? "c" : "",
                                       b.bridge ? "b" : "", b.session != session ? "o" : "");
-        GRAPHICSTICK::GTLogF(LOGDEBUG,
-                             "GTICK no pick target={} withheld={} picked={} pageWaits={} held:{}",
-                             target.valid ? static_cast<int64_t>(target.serial) : -1,
-                             m_gtWithheld ? 1 : 0, m_gtPickedSerial, pageWaits ? 1 : 0, held);
+        GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                              "GTICK no pick target={} withheld={} picked={} pageWaits={} held:{}",
+                              target.valid ? static_cast<int64_t>(target.serial) : -1,
+                              m_gtWithheld ? 1 : 0, m_gtPickedSerial, pageWaits ? 1 : 0, held);
       }
     }
     if (pick < 0)
@@ -3041,7 +3041,7 @@ void CPresentationCoordinator::LogSlowBody(int64_t enter)
   // tick late by as much). 0: the phase did not run in that body
   if (m_lastBodyNs < 3000000 || !GRAPHICSTICK::Requested())
     return;
-  if (!GRAPHICSTICK::GTLogLevelOn(LOGDEBUG))
+  if (!GRAPHICSTICK::GTLogComponentOn(LOGDEBUG, LOGREALPLAYER))
   {
     m_phaseTailUs = m_phaseWakeUs = 0;
     return;
@@ -3060,9 +3060,10 @@ void CPresentationCoordinator::LogSlowBody(int64_t enter)
     parts += StringUtils::Format(" {}={}", names[i], (m_phaseNs[i] - last) / 1000);
     last = m_phaseNs[i];
   }
-  GRAPHICSTICK::GTLogF(LOGDEBUG, "GTLAT C body us={}{} rest={} held={} tail={} wake={}",
-                       m_lastBodyNs / 1000, parts, (enter - last) / 1000, m_bodyHeld ? 1 : 0,
-                       m_phaseTailUs, m_phaseWakeUs);
+  GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                        "GTLAT C body us={}{} rest={} held={} tail={} wake={}", m_lastBodyNs / 1000,
+                        parts, (enter - last) / 1000, m_bodyHeld ? 1 : 0, m_phaseTailUs,
+                        m_phaseWakeUs);
   m_phaseTailUs = m_phaseWakeUs = 0;
 }
 
@@ -3401,23 +3402,24 @@ void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64
     GRAPHICSTICK::GTLogF(LOGINFO, "{}", handBackLine);
   // the scan-out probe joins these on flip=: the OSD change latched at that vblank (§4)
   if (timed.timed && timed.clear)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "GCLEAR serial={} flip={} fb={} u={}", timed.serial, sequence, timed.fb,
-              timed.u);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER, "GCLEAR serial={} flip={} fb={} u={}",
+                          timed.serial, sequence, timed.fb, timed.u);
   else if (timed.timed && timed.bridge)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "GBRIDGE serial={} flip={} fb={} u={} rtag={}", timed.serial,
-                         sequence, timed.fb, timed.u, timed.knobTag);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER, "GBRIDGE serial={} flip={} fb={} u={} rtag={}",
+                          timed.serial, sequence, timed.fb, timed.u, timed.knobTag);
   else if (timed.timed)
   {
     // GT-D15 measurement: G's libass and draw times, its hand-in against the picking slot's
     // vblank (negative: ahead), the fence at the pick, and the commit against that vblank
     const int64_t slot = timed.pickVblankNs;
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-              "GPLACE serial={} qbuf={} flip={} delta={} period_us={} fb={} u={} page={} hold={} "
-              "ass_us={} draw_us={} submit_us={} fence={} commit_us={} rtag={}",
-              timed.serial, timed.qbuf, sequence, delta, periodNs / 1000, timed.fb, timed.u,
-              timed.firstPage ? 1 : 0, timed.afterHold ? 1 : 0, timed.assUs, timed.drawUs,
-              slot && timed.submitNs ? (timed.submitNs - slot) / 1000 : 0, timed.fenceAtPick,
-              slot && commitNs ? (commitNs - slot) / 1000 : 0, timed.knobTag);
+    GRAPHICSTICK::GTLogFC(
+        LOGDEBUG, LOGREALPLAYER,
+        "GPLACE serial={} qbuf={} flip={} delta={} period_us={} fb={} u={} page={} hold={} "
+        "ass_us={} draw_us={} submit_us={} fence={} commit_us={} rtag={}",
+        timed.serial, timed.qbuf, sequence, delta, periodNs / 1000, timed.fb, timed.u,
+        timed.firstPage ? 1 : 0, timed.afterHold ? 1 : 0, timed.assUs, timed.drawUs,
+        slot && timed.submitNs ? (timed.submitNs - slot) / 1000 : 0, timed.fenceAtPick,
+        slot && commitNs ? (commitNs - slot) / 1000 : 0, timed.knobTag);
   }
   // the buffer this one replaced is G's again
   if (timed.timed)
@@ -3446,10 +3448,11 @@ void CPresentationCoordinator::CountPlacement(double pts, unsigned int sequence)
     return;
   const int frames = static_cast<int>(std::lround((pts - shown->pts) / m_frameUs));
   m_report.gfxPlacement[std::clamp(frames, -2, 2) + 2]++;
-  GRAPHICSTICK::GTLogF(LOGDEBUG,
-            "CPresentationCoordinator - graphics for pts {:.3f} on screen at vblank {} with video "
-            "pts {:.3f} (shown from vblank {}, last tick {}): {:+d} frames",
-            pts / 1000000.0, sequence, shown->pts / 1000000.0, shown->fromSeq, m_lastSeq, frames);
+  GRAPHICSTICK::GTLogFC(
+      LOGDEBUG, LOGREALPLAYER,
+      "CPresentationCoordinator - graphics for pts {:.3f} on screen at vblank {} with video "
+      "pts {:.3f} (shown from vblank {}, last tick {}): {:+d} frames",
+      pts / 1000000.0, sequence, shown->pts / 1000000.0, shown->fromSeq, m_lastSeq, frames);
 }
 
 bool CPresentationCoordinator::RunVideoTick(SPresentTick& tick)
@@ -3985,10 +3988,11 @@ void CPresentationCoordinator::Account(const SPresentTick& tick,
     // poll from before the vblank (not run: scheduling or the event late); body_us: the loop
     // body before that poll
     if (wake > 3000.0 && GRAPHICSTICK::Requested())
-      GRAPHICSTICK::GTLogF(LOGDEBUG,
-                "GTLAT C tick seq={} wake_us={:.0f} poll_since_us={} poll_return_us={} body_us={}",
-                tick.seq, wake, (tick.vblankNs - m_pollEnterNs) / 1000,
-                (m_pollReturnNs - tick.vblankNs) / 1000, m_lastBodyNs / 1000);
+      GRAPHICSTICK::GTLogFC(
+          LOGDEBUG, LOGREALPLAYER,
+          "GTLAT C tick seq={} wake_us={:.0f} poll_since_us={} poll_return_us={} body_us={}",
+          tick.seq, wake, (tick.vblankNs - m_pollEnterNs) / 1000,
+          (m_pollReturnNs - tick.vblankNs) / 1000, m_lastBodyNs / 1000);
     r.woke++;
     r.wakeSum += wake;
     r.wakeMax = std::max(r.wakeMax, wake);
@@ -4080,42 +4084,45 @@ void CPresentationCoordinator::LogReport()
   if (!r.ticks && !r.uiSubmits)
     return;
   const int drops = ReadKernelDrops();
-  GRAPHICSTICK::GTLogF(LOGDEBUG,
-            "real_player coordinator: ticks={} source={} missed={} synthetic={} stale={} held={} "
-            "frames={} repeats={} skipped={} wake mean={:.0f}us max={:.0f}us "
-            "work mean={:.0f}us max={:.0f}us kernel drops={} | gui submits={} replaced={} "
-            "commits={} failed={} flips={} lost={} commit max={:.0f}us "
-            "[<1ms {} <5ms {} <20ms {} >=20ms {}] flip mean={:.0f}us max={:.0f}us "
-            "| graphics submits={} replaced={} commits={} placement [<-1 {} -1 {} 0 {} +1 {} >+1 {}]",
-            r.ticks, r.timeline ? "timeline" : "own", r.missed, r.synthetic, r.stale, r.held, r.frames, r.repeats, r.skipped,
-            r.woke ? r.wakeSum / r.woke : 0.0, r.wakeMax, r.ticks ? r.workSum / r.ticks : 0.0,
-            r.workMax, drops >= 0 && m_kernelDrops >= 0 ? drops - m_kernelDrops : -1,
-            r.uiSubmits, r.uiReplaced, r.uiCommits, r.uiFailed, r.uiFlips, r.uiLostFlips,
-            r.commitMax, r.commitHist[0], r.commitHist[1], r.commitHist[2], r.commitHist[3],
-            r.uiFlips ? r.flipSum / r.uiFlips : 0.0, r.flipMax, r.gfxSubmits, r.gfxReplaced,
-            r.gfxCommits, r.gfxPlacement[0], r.gfxPlacement[1], r.gfxPlacement[2],
-            r.gfxPlacement[3], r.gfxPlacement[4]);
+  GRAPHICSTICK::GTLogFC(
+      LOGDEBUG, LOGREALPLAYER,
+      "real_player coordinator: ticks={} source={} missed={} synthetic={} stale={} held={} "
+      "frames={} repeats={} skipped={} wake mean={:.0f}us max={:.0f}us "
+      "work mean={:.0f}us max={:.0f}us kernel drops={} | gui submits={} replaced={} "
+      "commits={} failed={} flips={} lost={} commit max={:.0f}us "
+      "[<1ms {} <5ms {} <20ms {} >=20ms {}] flip mean={:.0f}us max={:.0f}us "
+      "| graphics submits={} replaced={} commits={} placement [<-1 {} -1 {} 0 {} +1 {} >+1 {}]",
+      r.ticks, r.timeline ? "timeline" : "own", r.missed, r.synthetic, r.stale, r.held, r.frames,
+      r.repeats, r.skipped, r.woke ? r.wakeSum / r.woke : 0.0, r.wakeMax,
+      r.ticks ? r.workSum / r.ticks : 0.0, r.workMax,
+      drops >= 0 && m_kernelDrops >= 0 ? drops - m_kernelDrops : -1, r.uiSubmits, r.uiReplaced,
+      r.uiCommits, r.uiFailed, r.uiFlips, r.uiLostFlips, r.commitMax, r.commitHist[0],
+      r.commitHist[1], r.commitHist[2], r.commitHist[3], r.uiFlips ? r.flipSum / r.uiFlips : 0.0,
+      r.flipMax, r.gfxSubmits, r.gfxReplaced, r.gfxCommits, r.gfxPlacement[0], r.gfxPlacement[1],
+      r.gfxPlacement[2], r.gfxPlacement[3], r.gfxPlacement[4]);
   if (r.gfxSuspect)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "real_player coordinator: graphics suspect refusals={}", r.gfxSuspect);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "real_player coordinator: graphics suspect refusals={}", r.gfxSuspect);
   if (r.gfxTimed || r.gfxTimedReplaced || r.gfxMissing)
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-              "GTICK report timed={} gfxLate={} gfxMissing={} gfxReplaced={} latePick={} "
-              "latePickBack={} stalePickReplaced={} uiHeldForSlot={} uiHeldMax_us={} "
-              "uiHoldEndToCommitMax_us={} uiAloneGfxWaits={}",
-              r.gfxTimed, r.gfxLate, r.gfxMissing, r.gfxTimedReplaced, r.gfxLatePick,
-              r.gfxLatePickBack, r.stalePickReplaced, r.uiHeldForSlot, r.uiHeldMaxUs,
-              r.uiHoldEndToCommitMaxUs, r.uiAloneGfxWaits);
+    GRAPHICSTICK::GTLogFC(
+        LOGDEBUG, LOGREALPLAYER,
+        "GTICK report timed={} gfxLate={} gfxMissing={} gfxReplaced={} latePick={} "
+        "latePickBack={} stalePickReplaced={} uiHeldForSlot={} uiHeldMax_us={} "
+        "uiHoldEndToCommitMax_us={} uiAloneGfxWaits={}",
+        r.gfxTimed, r.gfxLate, r.gfxMissing, r.gfxTimedReplaced, r.gfxLatePick, r.gfxLatePickBack,
+        r.stalePickReplaced, r.uiHeldForSlot, r.uiHeldMaxUs, r.uiHoldEndToCommitMaxUs,
+        r.uiAloneGfxWaits);
   // GT-D15: C's loop body (bounded: no I/O on it) and the log writer that took C's lines
   if (GRAPHICSTICK::Requested())
   {
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-                         "GTICK C body [<1ms {} <5ms {} <10ms {} <20ms {} >=20ms {}] max_us={} "
-                         "held={} held_max_us={}",
-                         r.bodyHist[0], r.bodyHist[1], r.bodyHist[2], r.bodyHist[3],
-                         r.bodyHist[4], r.bodyMaxUs, r.bodyHeld, r.bodyHeldMaxUs);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "GTICK C body [<1ms {} <5ms {} <10ms {} <20ms {} >=20ms {}] max_us={} "
+                          "held={} held_max_us={}",
+                          r.bodyHist[0], r.bodyHist[1], r.bodyHist[2], r.bodyHist[3], r.bodyHist[4],
+                          r.bodyMaxUs, r.bodyHeld, r.bodyHeldMaxUs);
   }
   // the video path's log writer, in each report (its drops are lost lines)
-  GRAPHICSTICK::GTLogF(LOGDEBUG, "{}", GRAPHICSTICK::GTLogStatsLine(true));
+  GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER, "{}", GRAPHICSTICK::GTLogStatsLine(true));
   // issue 27 (log only): P's demuxer reads in this window (INFO when one took over 100 ms)
   {
     PRESENTATION::SPlayerReads& reads = PRESENTATION::PlayerReads();
@@ -4124,9 +4131,9 @@ void CPresentationCoordinator::LogReport()
     const int64_t over100 = reads.over100ms.exchange(0);
     const int64_t over1s = reads.over1s.exchange(0);
     if (n)
-      GRAPHICSTICK::GTLogF(over100 ? LOGINFO : LOGDEBUG,
-                           "PREAD reads={} max_ms={} over_100ms={} over_1s={}", n, maxNs / 1000000,
-                           over100, over1s);
+      GRAPHICSTICK::GTLogFC(
+          over100 ? LOGINFO : LOGDEBUG, over100 ? CLog::LOG_COMPONENT_GENERAL : LOGREALPLAYER,
+          "PREAD reads={} max_ms={} over_100ms={} over_1s={}", n, maxNs / 1000000, over100, over1s);
   }
   // GT-D21: C's and G's waits for the locks they share (INFO when one waited over 1 ms)
   for (int thread = 0; thread < 2; thread++)
@@ -4136,7 +4143,8 @@ void CPresentationCoordinator::LogReport()
       over |= c.overMs.load(std::memory_order_relaxed) > 0;
     const std::string locks = LOCKWAIT::ReportLine(thread, true);
     if (!locks.empty())
-      GRAPHICSTICK::GTLogF(over ? LOGINFO : LOGDEBUG, "{}", locks);
+      GRAPHICSTICK::GTLogFC(over ? LOGINFO : LOGDEBUG,
+                            over ? CLog::LOG_COMPONENT_GENERAL : LOGREALPLAYER, "{}", locks);
   }
   // review rB m7: whenever GT-5's route ran in this report's window, both halves per window
   // (G's counters are taken and reset with C's)
@@ -4146,31 +4154,32 @@ void CPresentationCoordinator::LogReport()
     const std::string counts = GRAPHICSTICK::UntimedCountsLine(true, any);
     if (any || GRAPHICSTICK::RouteOn() || r.untimedReplaced || r.untimedRegress ||
         r.gfxEpochDrop || r.firstPages)
-      GRAPHICSTICK::GTLogF(LOGDEBUG,
-                "GUNTIMED report untimedReplaced={} untimedRegress={} gfxEpochDrop={} "
-                "firstPageFlips={} pageLate={} {}",
-                r.untimedReplaced, r.untimedRegress, r.gfxEpochDrop, r.firstPages, r.pageLate,
-                counts);
+      GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                            "GUNTIMED report untimedReplaced={} untimedRegress={} gfxEpochDrop={} "
+                            "firstPageFlips={} pageLate={} {}",
+                            r.untimedReplaced, r.untimedRegress, r.gfxEpochDrop, r.firstPages,
+                            r.pageLate, counts);
   }
   uint64_t predicts = 0;
   uint64_t predictMiss = 0;
   DISPLAYSTATE::TakePredictCounts(predicts, predictMiss);
   if (r.knobWrites || r.knobChanges || r.osdHolds || r.knobOldCommits || predicts ||
       r.knobWriteFail || r.knobRewrites)
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-                         "REGIME report changes={} writes={} write_max_us={} write_over_1ms={} "
-                         "noToggle={} guiLate={} gfxLate={} dropUi={} dropGfx={} osdHolds={} "
-                         "oldCommits={} predicts={} predictMiss={} knobWriteFail={} rewrites={}",
-                         r.knobChanges, r.knobWrites, r.knobWriteMaxUs, r.knobSlow, r.knobNoToggle,
-                         r.knobGuiLate, r.knobGfxLate, r.knobDropUi, r.knobDropGfx, r.osdHolds,
-                         r.knobOldCommits, predicts, predictMiss, r.knobWriteFail,
-                         r.knobRewrites);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "REGIME report changes={} writes={} write_max_us={} write_over_1ms={} "
+                          "noToggle={} guiLate={} gfxLate={} dropUi={} dropGfx={} osdHolds={} "
+                          "oldCommits={} predicts={} predictMiss={} knobWriteFail={} rewrites={}",
+                          r.knobChanges, r.knobWrites, r.knobWriteMaxUs, r.knobSlow, r.knobNoToggle,
+                          r.knobGuiLate, r.knobGfxLate, r.knobDropUi, r.knobDropGfx, r.osdHolds,
+                          r.knobOldCommits, predicts, predictMiss, r.knobWriteFail, r.knobRewrites);
   if (r.knobReads)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "REGIME knob readback reads={} read_max_us={} mismatch={}",
-                         r.knobReads, r.knobReadMaxUs, r.knobReadMismatch);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "REGIME knob readback reads={} read_max_us={} mismatch={}", r.knobReads,
+                          r.knobReadMaxUs, r.knobReadMismatch);
   if (r.uiTimed)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "GEOMDIAG ui commits late={} of {} timed over {} ticks", r.uiLate,
-              r.uiTimed, r.ticks);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "GEOMDIAG ui commits late={} of {} timed over {} ticks", r.uiLate,
+                          r.uiTimed, r.ticks);
   if (std::any_of(std::begin(r.releaseHist), std::end(r.releaseHist), [](int n) { return n; }) ||
       r.releaseOver)
   {
@@ -4178,29 +4187,32 @@ void CPresentationCoordinator::LogReport()
     for (int i = 0; i < RELEASE_BINS; i++)
       if (r.releaseHist[i])
         bins += fmt::format(" {}:{}", i, r.releaseHist[i]);
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "GEOMDIAG release after vblank, 10 us bin:ticks{} over={}", bins,
-              r.releaseOver);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "GEOMDIAG release after vblank, 10 us bin:ticks{} over={}", bins,
+                          r.releaseOver);
   }
   if (r.tails || r.wakeTails || r.wakeBusy || r.wakeTicking)
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-              "GEOMDIAG C tails: tick {} (wrote {}, max {} us, over a vblank {}), wake {} "
-              "(wrote {}, max {} us, busy {}, not run while ticking {})",
-              r.tails, r.tailWrites, r.tailMaxNs / 1000, r.tailsOverVblank, r.wakeTails,
-              r.wakeWrites, r.wakeMaxNs / 1000, r.wakeBusy, r.wakeTicking);
+    GRAPHICSTICK::GTLogFC(
+        LOGDEBUG, LOGREALPLAYER,
+        "GEOMDIAG C tails: tick {} (wrote {}, max {} us, over a vblank {}), wake {} "
+        "(wrote {}, max {} us, busy {}, not run while ticking {})",
+        r.tails, r.tailWrites, r.tailMaxNs / 1000, r.tailsOverVblank, r.wakeTails, r.wakeWrites,
+        r.wakeMaxNs / 1000, r.wakeBusy, r.wakeTicking);
   if (r.shadowN)
   {
     const double mean = r.shadowSum / r.shadowN;
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-              "real_player shadow: n={} audio-minus-screen mean={:.2f}ms sd={:.2f}ms "
-              "min={:.2f}ms max={:.2f}ms beyond half a frame={} vsyncAdjust mean={:.2f}ms "
-              "unsynced={}",
-              r.shadowN, mean,
-              std::sqrt(std::max(0.0, r.shadowSumSq / r.shadowN - mean * mean)), r.shadowMin,
-              r.shadowMax, r.shadowFolds, r.shadowAdjustSum / r.shadowN, r.shadowUnsynced);
+    GRAPHICSTICK::GTLogFC(
+        LOGDEBUG, LOGREALPLAYER,
+        "real_player shadow: n={} audio-minus-screen mean={:.2f}ms sd={:.2f}ms "
+        "min={:.2f}ms max={:.2f}ms beyond half a frame={} vsyncAdjust mean={:.2f}ms "
+        "unsynced={}",
+        r.shadowN, mean, std::sqrt(std::max(0.0, r.shadowSumSq / r.shadowN - mean * mean)),
+        r.shadowMin, r.shadowMax, r.shadowFolds, r.shadowAdjustSum / r.shadowN, r.shadowUnsynced);
   }
   else if (r.shadowUnsynced)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "real_player shadow: clock sync off, {} samples not compared",
-              r.shadowUnsynced);
+    GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                          "real_player shadow: clock sync off, {} samples not compared",
+                          r.shadowUnsynced);
   m_kernelDrops = drops;
   m_report = Report();
 }

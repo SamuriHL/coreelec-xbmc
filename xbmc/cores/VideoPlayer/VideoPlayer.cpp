@@ -2108,11 +2108,12 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
       m_starveResumeArmed = true;
       m_starveReadStartNs = readStart;
       m_heldStallResume = false;
-      CLog::Log(
-          LOGDEBUG, "STALLDIAG read returned: pool in use {} of {} | decoder in {:.3f} out {:.3f}",
-          PRESENTATION::StallDiag().poolInUse.load(), PRESENTATION::StallDiag().poolSize.load(),
-          PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE,
-          PRESENTATION::StallDiag().decoderOutPts.load() / DVD_TIME_BASE);
+      CLog::Log(LOGDEBUG, LOGREALPLAYER,
+                "STALLDIAG read returned: pool in use {} of {} | decoder in {:.3f} out {:.3f}",
+                PRESENTATION::StallDiag().poolInUse.load(),
+                PRESENTATION::StallDiag().poolSize.load(),
+                PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE,
+                PRESENTATION::StallDiag().decoderOutPts.load() / DVD_TIME_BASE);
       m_starveAudioNext = DVD_NOPTS_VALUE;
       SetCaching(CACHESTATE_FULL);
     }
@@ -7901,7 +7902,7 @@ bool CVideoPlayer::ScheduleUserResume()
   {
     // ISS27-D3 (log only): the decoder frames Kodi holds at a starvation's resume
     const PRESENTATION::SStallDiag& diag = PRESENTATION::StallDiag();
-    CLog::Log(LOGDEBUG,
+    CLog::Log(LOGDEBUG, LOGREALPLAYER,
               "STALLDIAG resume: pool in use {} of {} | decoder in {:.3f} out {:.3f} | next frame "
               "{:.3f} held {:.3f}",
               diag.poolInUse.load(), diag.poolSize.load(), diag.decoderInPts.load() / DVD_TIME_BASE,
@@ -9690,8 +9691,11 @@ void CVideoPlayer::ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket, do
   {
     PRESENTATION::StallDiag().demuxElDts.store(pPacket->dts, std::memory_order_relaxed);
     PRESENTATION::StallDiag().demuxElPts.store(pPacket->pts, std::memory_order_relaxed);
-    CLog::Log(LOGDEBUG, "CVideoPlayer::ProcessPacket packet from enhancement layer: size:{:d} dts:{:.3f} pts:{:.3f} dur:{:.3f}ms",
-      pPacket->iSize, pPacket->dts/DVD_TIME_BASE, pPacket->pts/DVD_TIME_BASE, pPacket->duration/1000.0);
+    CLog::Log(LOGDEBUG, LOGREALPLAYER,
+              "CVideoPlayer::ProcessPacket packet from enhancement layer: size:{:d} dts:{:.3f} "
+              "pts:{:.3f} dur:{:.3f}ms",
+              pPacket->iSize, pPacket->dts / DVD_TIME_BASE, pPacket->pts / DVD_TIME_BASE,
+              pPacket->duration / 1000.0);
     // a disc clip's EL can be muxed ahead of its first BL: before the BL opens
     // the video stream the queue is closed, and losing the IDR's EL cost the
     // clip its first GOP (13.u3). Once ELs are held, later ones join them
@@ -9880,13 +9884,19 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream,
 
 #if defined(HAS_LIBAMCODEC)
   // GT-D15: per packet on P, through the video path's log queue (no I/O on P)
-  GRAPHICSTICK::GTLogF(LOGDEBUG, "CVideoPlayer::ProcessVideoData size:{:d} dts:{:.3f} pts:{:.3f} dur:{:.3f}ms, clock:{:.3f} level:{:d}",
-    pPacket->iSize, pPacket->dts/1000000, pPacket->pts/1000000, pPacket->duration/1000.0,
-    m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
+  GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                        "CVideoPlayer::ProcessVideoData size:{:d} dts:{:.3f} pts:{:.3f} "
+                        "dur:{:.3f}ms, clock:{:.3f} level:{:d}",
+                        pPacket->iSize, pPacket->dts / 1000000, pPacket->pts / 1000000,
+                        pPacket->duration / 1000.0, m_clock.GetClock() / 1000000.0,
+                        m_processInfo->GetLevelVQ());
 #else
-  CLog::Log(LOGDEBUG, "CVideoPlayer::ProcessVideoData size:{:d} dts:{:.3f} pts:{:.3f} dur:{:.3f}ms, clock:{:.3f} level:{:d}",
-    pPacket->iSize, pPacket->dts/1000000, pPacket->pts/1000000, pPacket->duration/1000.0,
-    m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
+  CLog::Log(LOGDEBUG, LOGREALPLAYER,
+            "CVideoPlayer::ProcessVideoData size:{:d} dts:{:.3f} pts:{:.3f} dur:{:.3f}ms, "
+            "clock:{:.3f} level:{:d}",
+            pPacket->iSize, pPacket->dts / 1000000, pPacket->pts / 1000000,
+            pPacket->duration / 1000.0, m_clock.GetClock() / 1000000.0,
+            m_processInfo->GetLevelVQ());
 #endif
   NoteReplayMark(m_replay.video, pPacket);
   // a DVD VOBU is played with the offset of the first video packet after its NAV packet

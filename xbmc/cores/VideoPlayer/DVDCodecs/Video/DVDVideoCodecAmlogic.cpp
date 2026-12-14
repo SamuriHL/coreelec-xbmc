@@ -820,15 +820,16 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
 
   PublishPairing();
   if (PRESENTATION::StallDiagLine())
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-                         "STALLDIAG decoder in: {} dts {:.3f} pts {:.3f} | pairing {} queued, head "
-                         "{} dts {:.3f} | decoder in {:.3f} out {:.3f}",
-                         packet.isELPackage ? "EL" : (m_dualLayer ? "BL" : "AU"),
-                         packet.dts / DVD_TIME_BASE, packet.pts / DVD_TIME_BASE, m_packages.size(),
-                         m_packages.empty() ? "-" : (std::get<2>(m_packages.front()) ? "EL" : "BL"),
-                         m_packages.empty() ? 0.0 : std::get<3>(m_packages.front()) / DVD_TIME_BASE,
-                         PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE,
-                         PRESENTATION::StallDiag().decoderOutPts.load() / DVD_TIME_BASE);
+    GRAPHICSTICK::GTLogFC(
+        LOGDEBUG, LOGREALPLAYER,
+        "STALLDIAG decoder in: {} dts {:.3f} pts {:.3f} | pairing {} queued, head "
+        "{} dts {:.3f} | decoder in {:.3f} out {:.3f}",
+        packet.isELPackage ? "EL" : (m_dualLayer ? "BL" : "AU"), packet.dts / DVD_TIME_BASE,
+        packet.pts / DVD_TIME_BASE, m_packages.size(),
+        m_packages.empty() ? "-" : (std::get<2>(m_packages.front()) ? "EL" : "BL"),
+        m_packages.empty() ? 0.0 : std::get<3>(m_packages.front()) / DVD_TIME_BASE,
+        PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE,
+        PRESENTATION::StallDiag().decoderOutPts.load() / DVD_TIME_BASE);
 
   // Latch on arrival, once per JUMP rather than once per delivery. The
   // transport re-delivers the identical packet - on every AddData retry
@@ -1844,9 +1845,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
   {
     PRESENTATION::StallDiag().decoderOutPts.store(pVideoPicture->pts, std::memory_order_relaxed);
     if (PRESENTATION::StallDiagLine())
-      GRAPHICSTICK::GTLogF(LOGDEBUG, "STALLDIAG decoder out: pts {:.3f} | decoder in {:.3f}",
-                           pVideoPicture->pts / DVD_TIME_BASE,
-                           PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE);
+      GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                            "STALLDIAG decoder out: pts {:.3f} | decoder in {:.3f}",
+                            pVideoPicture->pts / DVD_TIME_BASE,
+                            PRESENTATION::StallDiag().decoderInPts.load() / DVD_TIME_BASE);
   }
   return retVal;
 }

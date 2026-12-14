@@ -7295,23 +7295,27 @@ void CRenderManager::PresentTick(const SPresentTick& tick, SPresentResult& resul
       if (b != t0)
         LOCKWAIT::Note(LOCKWAIT::RM_PRESENT, presentAtNs != 0, presentWait * 1000);
       if (stateAtNs && stateWait > 3000)
-        GRAPHICSTICK::GTLogF(LOGDEBUG, "RMLOCK C tick waited {} us for statelock: {}", stateWait,
-                             CRenderManager::LockOwnerText(stateOwner, stateAtNs));
+        GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                              "RMLOCK C tick waited {} us for statelock: {}", stateWait,
+                              CRenderManager::LockOwnerText(stateOwner, stateAtNs));
       if (presentAtNs && presentWait > 3000)
-        GRAPHICSTICK::GTLogF(LOGDEBUG, "RMLOCK C tick waited {} us for presentlock: {}",
-                             presentWait, CRenderManager::LockOwnerText(presentOwner, presentAtNs));
+        GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                              "RMLOCK C tick waited {} us for presentlock: {}", presentWait,
+                              CRenderManager::LockOwnerText(presentOwner, presentAtNs));
 #endif
       if (us(t0, end) < threshold)
         return;
 #if defined(HAS_LIBAMCODEC)
       // 3-5 ms (the route's measurement band) at debug: INFO keeps today's 5 ms line
-      GRAPHICSTICK::GTLogF(us(t0, end) < 5000 ? LOGDEBUG : LOGINFO,
+      GRAPHICSTICK::GTLogFC(
+          us(t0, end) < 5000 ? LOGDEBUG : LOGINFO,
+          us(t0, end) < 5000 ? LOGREALPLAYER : CLog::LOG_COMPONENT_GENERAL,
 #else
       CLog::Log(LOGINFO,
 #endif
-                "TICKDIAG total {} us: statelock {} presentlock {} prepare {} release {} rest {}",
-                us(t0, end), us(t0, last(a)), us(last(a), last(b)), us(last(b), last(c)),
-                us(last(c), last(d)), us(last(d), end));
+          "TICKDIAG total {} us: statelock {} presentlock {} prepare {} release {} rest {}",
+          us(t0, end), us(t0, last(a)), us(last(a), last(b)), us(last(b), last(c)),
+          us(last(c), last(d)), us(last(d), end));
     }
   } diagLog{diag0, diagLock, diagPresent, diagPrepare, diagFrame, {}, 0, {}, 0};
 

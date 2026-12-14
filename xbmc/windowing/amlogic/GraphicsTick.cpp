@@ -243,7 +243,8 @@ void EndRoute(const char* why)
     // a stop or a non-presenter player is routine; any other reason is a fallback
     const bool routine = std::string_view(why) == "stop" ||
                          std::string_view(why) == "not on the presenter path";
-    GTLogF(routine ? LOGDEBUG : LOGWARNING, "GTICK off ({})", why);
+    GTLogFC(routine ? LOGDEBUG : LOGWARNING, routine ? LOGREALPLAYER : CLog::LOG_COMPONENT_GENERAL,
+            "GTICK off ({})", why);
   }
   // impl note §6 item 14: the class at the stereo hand-back, whichever thread ends the route
   if (handBack)

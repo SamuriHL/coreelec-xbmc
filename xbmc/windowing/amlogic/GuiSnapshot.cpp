@@ -269,7 +269,7 @@ void Tick()
       now[3] == s_lastLogged[3])
     return;
   std::memcpy(s_lastLogged, now, sizeof(now));
-  CLog::Log(LOGDEBUG,
+  CLog::Log(LOGDEBUG, LOGREALPLAYER,
             "GEOMDIAG snapshot publishes {} (unchanged {}), reads {}, torn {}, reads over 20 us "
             "{}, read max {} ns",
             now[0], now[1], now[2], now[3], s_readsOver20us.load(), s_readMaxNs.load());

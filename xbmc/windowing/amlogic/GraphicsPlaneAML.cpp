@@ -896,8 +896,9 @@ bool CGraphicsPlaneAML::TakeShown()
   m_untimed.insert(m_untimed.end(), m_shown.untimed.begin(), m_shown.untimed.end());
   m_shown.untimed.clear();
   m_redraw = true;
-  GRAPHICSTICK::GTLogF(LOGDEBUG, "CGraphicsPlaneAML - showing {} images, video pts {:.3f}",
-            m_shown.images.size(), m_shown.pts / 1000000.0);
+  GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                        "CGraphicsPlaneAML - showing {} images, video pts {:.3f}",
+                        m_shown.images.size(), m_shown.pts / 1000000.0);
   return true;
 }
 
@@ -2435,13 +2436,14 @@ bool CGraphicsPlaneAML::RedrawUntimed()
       GRAPHICSTICK::Count(GRAPHICSTICK::UntimedCount::WAIT_SUPPRESSED);
       return;
     }
-    GRAPHICSTICK::GTLogF(LOGDEBUG,
-              "GUNTIMED wait u={} why={} free={} drawn={} ahead={} screen={} released={} "
-              "advancing={}",
-              m_uCur.u, why, RouteFree(), m_routeDrawn.size(), ahead.size(),
-              screen >= 0 ? static_cast<int64_t>(m_routeDrawn[screen].serial) : -1,
-              m_routeHaveReleased ? static_cast<int64_t>(m_routeReleased.serial) : -1,
-              m_uAdvancing ? 1 : 0);
+    GRAPHICSTICK::GTLogFC(
+        LOGDEBUG, LOGREALPLAYER,
+        "GUNTIMED wait u={} why={} free={} drawn={} ahead={} screen={} released={} "
+        "advancing={}",
+        m_uCur.u, why, RouteFree(), m_routeDrawn.size(), ahead.size(),
+        screen >= 0 ? static_cast<int64_t>(m_routeDrawn[screen].serial) : -1,
+        m_routeHaveReleased ? static_cast<int64_t>(m_routeReleased.serial) : -1,
+        m_uAdvancing ? 1 : 0);
   };
   // review rA M1, rB M2: C picks no frame entry now (paused, RM unconfigured between titles,
   // video detached; C's own state, CAdvancing). Neither a frame entry nor the re-draw unit
@@ -2523,8 +2525,9 @@ bool CGraphicsPlaneAML::RedrawUntimed()
       {
         m_uDeferredU = m_uCur.u;
         GRAPHICSTICK::Count(GRAPHICSTICK::UntimedCount::UNIT_DEFERRED);
-        GRAPHICSTICK::GTLogF(LOGDEBUG, "GUNTIMED gUnitDeferred u={} entries={} free={}", m_uCur.u,
-                  ahead.size(), RouteFree());
+        GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER,
+                              "GUNTIMED gUnitDeferred u={} entries={} free={}", m_uCur.u,
+                              ahead.size(), RouteFree());
       }
       // ended by a buffer back (C advances: its flip or pick wakes G) or by the next frame's
       // entry, which carries the new state at a higher serial
@@ -2564,7 +2567,8 @@ bool CGraphicsPlaneAML::RedrawUntimed()
     // gUnitDeferred 0)
     ReleaseReturned();
     if (m_uDeferredU == m_uCur.u)
-      GRAPHICSTICK::GTLogF(LOGDEBUG, "GUNTIMED gUnitDeferred u={} ended (buffers)", m_uCur.u);
+      GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGREALPLAYER, "GUNTIMED gUnitDeferred u={} ended (buffers)",
+                            m_uCur.u);
   }
   // then the frame on screen's composition with the new state, picked at the next slot (an
   // untimed change is not frame-paced, item 3); never while an older entry waits above it
