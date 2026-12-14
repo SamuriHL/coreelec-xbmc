@@ -1813,7 +1813,19 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
   const bool replay = m_recueReplayItem >= 0 && m_event.event == BD_EVENT_PLAYITEM &&
                       m_event.param == static_cast<uint32_t>(m_recueReplayItem);
   m_recueReplayItem = -1;
-  if (m_seamlessHold && (m_seamlessGlideAllowed || replay) &&
+  // A seam is crossed by reading on into the next clip. A seek into another
+  // playitem (a BD-J chapter pick) queues the PLAYITEM ahead of its SEEK, so
+  // the reader having moved is what tells the two apart: a jump is held, and
+  // the SEEK behind it decides the queue as any application jump.
+  const bool jumped = !replay && m_event.event == BD_EVENT_PLAYITEM &&
+                      (!m_lastReadContinued ||
+                       static_cast<int64_t>(bd_tell(m_bd)) != m_lastDataReadEnd);
+  if (jumped && m_seamlessHold && m_seamlessGlideAllowed)
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray - playitem {} entered by a jump (read end {}, reader at "
+              "{}): held, not glided",
+              m_event.param, m_lastDataReadEnd, bd_tell(m_bd));
+  if (m_seamlessHold && (m_seamlessGlideAllowed || replay) && !jumped &&
       m_event.event == BD_EVENT_PLAYITEM && ClipConnectionIsSeamless(next) &&
       !ShouldDiscardStreamQueue())
   {
@@ -1908,6 +1920,7 @@ void CDVDInputStreamBluray::EndDataRead(uint64_t readStart, int result)
     m_readTitleGen = m_titleByteGen + 1;
   }
   m_titleByteJump = false;
+  m_lastReadContinued = m_readTitleGen == m_titleByteGen;
   m_lastDataReadStart = static_cast<int64_t>(readStart);
   m_lastDataReadEnd = m_lastDataReadStart + result;
   m_titleByteGen = m_readTitleGen;

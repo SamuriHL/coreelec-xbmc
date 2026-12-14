@@ -703,6 +703,7 @@ protected:
   std::deque<GlidedSeam> m_glidedSeams;
   int64_t m_lastDataReadStart = -1; // title byte where the last read returning data began
   int64_t m_lastDataReadEnd = -1; // and where it ended
+  bool m_lastReadContinued = false; // that read began where the one before it ended
   uint32_t m_titleByteGen = 0; // the generation of m_lastDataReadStart's title bytes
   uint32_t m_readTitleGen = 0; // the generation of the read in progress
   bool m_titleByteJump = false; // a playlist or seek event: the next data is a new generation
