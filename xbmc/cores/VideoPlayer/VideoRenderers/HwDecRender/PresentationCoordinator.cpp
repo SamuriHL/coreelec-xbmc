@@ -2529,7 +2529,7 @@ void CPresentationCoordinator::CommitWorker()
     m_report.commitMax = std::max(m_report.commitMax, took);
     // TICKDIAG (P5-2: kept): a slow commit, logged through GTLOG (never blocks)
     if (took >= 20000.0)
-      GRAPHICSTICK::GTLogF(LOGDEBUG, "TICKDIAG commit {:.0f} us (ui {} graphics {})", took,
+      GRAPHICSTICK::GTLogF(LOGINFO, "TICKDIAG commit {:.0f} us (ui {} graphics {})", took,
                 commit.has[PLANE_UI], commit.has[PLANE_GRAPHICS]);
     m_report.commitHist[took < 1000.0 ? 0 : took < 5000.0 ? 1 : took < 20000.0 ? 2 : 3]++;
     if (ret == 0)
@@ -3473,7 +3473,7 @@ bool CPresentationCoordinator::RunVideoTick(SPresentTick& tick)
   const SDetachAtEnd detachAtEnd{*this};
   // TICKDIAG (P5-2: kept): a slow video mutex wait, logged through GTLOG
   if (MonotonicNs() - diagWait > 5000000)
-    GRAPHICSTICK::GTLogF(LOGDEBUG, "TICKDIAG video mutex wait {} us",
+    GRAPHICSTICK::GTLogF(LOGINFO, "TICKDIAG video mutex wait {} us",
               (MonotonicNs() - diagWait) / 1000);
   if (!m_video)
     return false;
@@ -4116,7 +4116,7 @@ void CPresentationCoordinator::LogReport()
   }
   // the video path's log writer, in each report (its drops are lost lines)
   GRAPHICSTICK::GTLogF(LOGDEBUG, "{}", GRAPHICSTICK::GTLogStatsLine(true));
-  // issue 27 (log only): P's demuxer reads in this window
+  // issue 27 (log only): P's demuxer reads in this window (INFO when one took over 100 ms)
   {
     PRESENTATION::SPlayerReads& reads = PRESENTATION::PlayerReads();
     const int64_t n = reads.reads.exchange(0);
@@ -4124,16 +4124,19 @@ void CPresentationCoordinator::LogReport()
     const int64_t over100 = reads.over100ms.exchange(0);
     const int64_t over1s = reads.over1s.exchange(0);
     if (n)
-      GRAPHICSTICK::GTLogF(LOGDEBUG,
+      GRAPHICSTICK::GTLogF(over100 ? LOGINFO : LOGDEBUG,
                            "PREAD reads={} max_ms={} over_100ms={} over_1s={}", n, maxNs / 1000000,
                            over100, over1s);
   }
-  // GT-D21: C's and G's waits for the locks they share
+  // GT-D21: C's and G's waits for the locks they share (INFO when one waited over 1 ms)
   for (int thread = 0; thread < 2; thread++)
   {
+    bool over = false;
+    for (const LOCKWAIT::SCounters& c : LOCKWAIT::g_counters[thread])
+      over |= c.overMs.load(std::memory_order_relaxed) > 0;
     const std::string locks = LOCKWAIT::ReportLine(thread, true);
     if (!locks.empty())
-      GRAPHICSTICK::GTLogF(LOGDEBUG, "{}", locks);
+      GRAPHICSTICK::GTLogF(over ? LOGINFO : LOGDEBUG, "{}", locks);
   }
   // review rB m7: whenever GT-5's route ran in this report's window, both halves per window
   // (G's counters are taken and reset with C's)

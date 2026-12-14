@@ -28,6 +28,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <pthread.h>
@@ -238,7 +239,12 @@ void EndRoute(const char* why)
     }
   }
   if (log)
-    GTLogF(LOGDEBUG, "GTICK off ({})", why);
+  {
+    // a stop or a non-presenter player is routine; any other reason is a fallback
+    const bool routine = std::string_view(why) == "stop" ||
+                         std::string_view(why) == "not on the presenter path";
+    GTLogF(routine ? LOGDEBUG : LOGWARNING, "GTICK off ({})", why);
+  }
   // impl note §6 item 14: the class at the stereo hand-back, whichever thread ends the route
   if (handBack)
     DISPLAYSTATE::RequestRegimeRepublish("stereo hand-back");

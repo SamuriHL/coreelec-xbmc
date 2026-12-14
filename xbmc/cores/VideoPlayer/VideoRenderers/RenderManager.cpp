@@ -7304,9 +7304,10 @@ void CRenderManager::PresentTick(const SPresentTick& tick, SPresentResult& resul
       if (us(t0, end) < threshold)
         return;
 #if defined(HAS_LIBAMCODEC)
-      GRAPHICSTICK::GTLogF(LOGDEBUG,
+      // 3-5 ms (the route's measurement band) at debug: INFO keeps today's 5 ms line
+      GRAPHICSTICK::GTLogF(us(t0, end) < 5000 ? LOGDEBUG : LOGINFO,
 #else
-      CLog::Log(LOGDEBUG,
+      CLog::Log(LOGINFO,
 #endif
                 "TICKDIAG total {} us: statelock {} presentlock {} prepare {} release {} rest {}",
                 us(t0, end), us(t0, last(a)), us(last(a), last(b)), us(last(b), last(c)),
