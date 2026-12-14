@@ -1820,7 +1820,8 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
   const bool jumped = !replay && m_event.event == BD_EVENT_PLAYITEM &&
                       (!m_lastReadContinued ||
                        static_cast<int64_t>(bd_tell(m_bd)) != m_lastDataReadEnd);
-  if (jumped && m_seamlessHold && m_seamlessGlideAllowed)
+  if (jumped && m_seamlessHold && m_seamlessGlideAllowed && ClipConnectionIsSeamless(next) &&
+      !ShouldDiscardStreamQueue())
     CLog::Log(LOGINFO,
               "CDVDInputStreamBluray - playitem {} entered by a jump (read end {}, reader at "
               "{}): held, not glided",
