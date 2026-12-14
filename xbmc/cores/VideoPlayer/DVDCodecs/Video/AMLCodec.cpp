@@ -67,6 +67,7 @@ namespace
 {
 
 constexpr const char* MVHEVC_SWAP_VIEWS{"/sys/module/amvdec_h265/parameters/mvhevc_swap_views"};
+constexpr int HEVC_HFR_BUFFER_MARGIN{20};
 
 std::mutex pollSyncMutex;
 
@@ -2820,6 +2821,18 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
                                        m_hevcMvPairDoubleWrite.load());
     m_hevcMvPairSwap = HevcMvPairSwap();
     CSysfsPath(MVHEVC_SWAP_VIEWS, m_hevcMvPairSwap ? 1 : 0);
+  }
+
+  // Above 30 fps the render queue holds most of the stock 16-buffer pool, so
+  // a stretch needing more reference frames stalls the decoder on a free
+  // buffer and the lead drains. Ask for the driver's 24-buffer cap.
+  if (am_private->video_format == VFORMAT_HEVC && aml_presentation_validated() &&
+      m_hints.fpsscale > 0 && m_hints.fpsrate > 30 * m_hints.fpsscale)
+  {
+    config_data += StringUtils::Format("{}parm_buffer_margin:{}",
+                                       config_data.empty() ? "" : ";", HEVC_HFR_BUFFER_MARGIN);
+    CLog::Log(LOGINFO, "CAMLCodec::OpenDecoder HEVC {:.3f} fps: decoder buffer margin {}",
+              static_cast<double>(m_hints.fpsrate) / m_hints.fpsscale, HEVC_HFR_BUFFER_MARGIN);
   }
 
   if (!config_data.empty())
