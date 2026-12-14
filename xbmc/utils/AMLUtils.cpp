@@ -1699,8 +1699,6 @@ namespace
 constexpr const char* DV_SOURCE_TRANSPORT =
     "/sys/module/aml_media/parameters/xbmc_dv_source_transport";
 constexpr const char* DV_SOURCE_NATIVE = "/sys/module/aml_media/parameters/xbmc_dv_source_native";
-constexpr const char* DV_SOURCE_APPLIED =
-    "/sys/module/aml_media/parameters/xbmc_dv_source_applied";
 constexpr const char* DV_FIX_TIER = "/sys/module/aml_media/parameters/xbmc_dv_fix_tier";
 constexpr const char* DV_OFFSET_FIX = "/sys/module/aml_media/parameters/xbmc_dv_offset_fix";
 } // namespace
@@ -1755,25 +1753,6 @@ void aml_dv_set_source_native(bool native)
   if (!aml_dv_source_format_supported())
     return;
   CSysfsPath(DV_SOURCE_NATIVE).Set(native ? "Y" : "N");
-}
-
-std::string aml_dv_source_format_label()
-{
-  if (!aml_dv_source_format_supported())
-    return "";
-  // GUI readers poll labels every frame: read the kernel at most twice a second
-  static std::atomic<int64_t> s_sampledMs{-1000};
-  static std::atomic<bool> s_applied{false};
-  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now().time_since_epoch())
-                          .count();
-  if (now - s_sampledMs.load(std::memory_order_relaxed) >= 500)
-  {
-    const std::optional<std::string> value = CSysfsPath(DV_SOURCE_APPLIED).Get<std::string>();
-    s_applied.store(value && !value->empty() && (*value)[0] == 'Y', std::memory_order_relaxed);
-    s_sampledMs.store(now, std::memory_order_relaxed);
-  }
-  return s_applied.load(std::memory_order_relaxed) ? "1" : "0";
 }
 
 void aml_dv_set_hdr10_osd_brightness(int nits)

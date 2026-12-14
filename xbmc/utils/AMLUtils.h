@@ -316,9 +316,7 @@ void aml_dv_apply_graphics_from_sink();
 // 0 neither (missing param = 0), 1 exposed, both off unless the user turns
 // them on, 2 tested, film's format on by default, offset fix always on.
 // supported: tier 1 or 2 and the kernel has the switch; apply pushes
-// SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT (read per frame); the label is
-// "1" while the output carries the film's format, "0" while not, empty when
-// no video plays or the kernel lacks the switch. source_native tells the
+// SETTING_COREELEC_AMLOGIC_DV_SOURCE_FORMAT (read per frame); source_native tells the
 // kernel whether the RPU is the title's own (N: made from HDR10+).
 int aml_dv_fix_tier();
 bool aml_dv_source_format_supported();
@@ -328,7 +326,6 @@ bool aml_dv_black_fix_exposed();
 void aml_dv_apply_black_fix();
 void aml_dv_apply_source_format();
 void aml_dv_set_source_native(bool native);
-std::string aml_dv_source_format_label();
 // Dolby Vision VSVDB max-luminance override: patch the display's advertised v2
 // VSVDB block and inject it via aml_media force_vsvdb/vsvdb_data. apply() reads
 // the settings and enables/disables accordingly; clear() disables injection.
