@@ -658,6 +658,7 @@ protected:
   uint32_t m_bdjAtEndEndSeq = 0; //!< the END batch, stamped while at the end
   void LeaveBdjEnd();
   int ReadAtBdjEnd(uint8_t* buf, int buf_size);
+  void ProcessQueuedEvents();
   std::vector<BdjMarkTime> m_stampMarkTimes;
   uint32_t m_stampAfterSeq = 0;
   uint32_t m_bdjStampedSeq = 0;

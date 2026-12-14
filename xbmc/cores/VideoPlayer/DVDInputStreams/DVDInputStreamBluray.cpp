@@ -3393,10 +3393,7 @@ int CDVDInputStreamBluray::GetBdjWaitState(bool drain)
   // BD-J starts playlists (and changes titles) on its own threads; the events
   // it queues are what move us on, so consume them before asking
   if (drain)
-  {
-    while (bd_get_event(m_bd, &m_event))
-      ProcessEvent();
-  }
+    ProcessQueuedEvents();
 
   const int state = bd_bdj_waiting_for_playback(m_bd);
   // the background is behind video: show it only while no playlist is open,
@@ -3421,11 +3418,20 @@ void CDVDInputStreamBluray::UserInput(bd_vk_key_e vk)
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray::UserInput - user input failed");
   }
   else
-  {
-    /* process all queued up events */
-    while (bd_get_event(m_bd, &m_event))
-      ProcessEvent();
-  }
+    ProcessQueuedEvents();
+}
+
+// The held boundary stays in m_event for NextStream(): events pulled while it
+// waits must not overwrite it (a key press pulling a BD-J seek's events lost
+// the held SEEK, and the transition never saw the jump).
+void CDVDInputStreamBluray::ProcessQueuedEvents()
+{
+  const bool holding = m_hold == HOLD_HELD;
+  const BD_EVENT held = m_event;
+  while (bd_get_event(m_bd, &m_event))
+    ProcessEvent();
+  if (holding)
+    m_event = held;
 }
 
 bool CDVDInputStreamBluray::MouseMove(const CPoint &point)
