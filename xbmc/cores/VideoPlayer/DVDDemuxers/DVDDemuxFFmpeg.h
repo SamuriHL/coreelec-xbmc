@@ -154,6 +154,10 @@ protected:
   friend class CDemuxStreamSubtitleFFmpeg;
 
   CDemuxStream* AddStream(int streamIdx);
+  void ProbeSoftTelecine();
+  void ApplySoftTelecine(int streamIdx, CDemuxStreamVideo* st);
+  void CheckSoftTelecine(const AVPacket& pkt);
+  void ClearPreRead();
   void AddStream(int streamIdx, CDemuxStream* stream);
   void CreateStreams(unsigned int program = UINT_MAX);
   void DisposeStreams();
@@ -264,6 +268,17 @@ protected:
   double m_startTime = 0;
   std::vector<ChapterFFmpeg> m_chapters;
   bool m_dv_dual_stream = false;
+
+  // VC-1 film streams (by AVStream index) and the hints they replaced
+  struct SoftTelecine
+  {
+    int fpsRate = 0;
+    int fpsScale = 0;
+    bool interlaced = false;
+  };
+  std::map<int, SoftTelecine> m_softTelecine;
+  // packets ProbeSoftTelecine() read, handed out before av_read_frame()
+  std::deque<AVPacket*> m_preRead;
   // uniqueId of the video stream the user's HDR-format preference selects when
   // a file offers a real choice between two full video streams; -1 otherwise.
   int m_dv_preferred_video_stream = -1;

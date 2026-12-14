@@ -60,6 +60,7 @@ void CDVDStreamInfo::Clear()
   level    = 0;
   profile  = 0;
   ptsinvalid = false;
+  softTelecine = false;
   forced_aspect = false;
   bitsperpixel = 0;
   hdrType = StreamHdrType::HDR_TYPE_NONE;
@@ -110,6 +111,7 @@ bool CDVDStreamInfo::Equal(const CDVDStreamInfo& right, int compare)
   || level != right.level
   || profile != right.profile
   || ptsinvalid != right.ptsinvalid
+  || softTelecine != right.softTelecine
   || forced_aspect != right.forced_aspect
   || bitsperpixel != right.bitsperpixel
   || bitdepth != right.bitdepth
@@ -207,6 +209,7 @@ std::string CDVDStreamInfo::Differences(const CDVDStreamInfo& right, int compare
   note(level != right.level, "level");
   note(profile != right.profile, "profile");
   note(ptsinvalid != right.ptsinvalid, "ptsinvalid");
+  note(softTelecine != right.softTelecine, "softTelecine");
   note(forced_aspect != right.forced_aspect, "forced_aspect");
   note(bitsperpixel != right.bitsperpixel || bitdepth != right.bitdepth, "bitdepth");
   note(vfr != right.vfr, "vfr");
@@ -279,6 +282,7 @@ void CDVDStreamInfo::Assign(const CDVDStreamInfo& right, bool withextradata)
   level    = right.level;
   profile  = right.profile;
   ptsinvalid = right.ptsinvalid;
+  softTelecine = right.softTelecine;
   forced_aspect = right.forced_aspect;
   orientation = right.orientation;
   bitsperpixel = right.bitsperpixel;
@@ -351,6 +355,7 @@ void CDVDStreamInfo::Assign(const CDemuxStream& right, bool withextradata)
     aspect    = stream->fAspect;
     vfr       = stream->bVFR;
     ptsinvalid = stream->bPTSInvalid;
+    softTelecine = stream->softTelecine;
     forced_aspect = stream->bForcedAspect;
     orientation = stream->iOrientation;
     bitsperpixel = stream->iBitsPerPixel;

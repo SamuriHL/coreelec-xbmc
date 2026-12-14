@@ -221,6 +221,11 @@ private:
   bool             m_speedFix = false; //!< 5.C, latched at OpenDecoder
   uint64_t         m_cur_pts;
   uint64_t         m_last_pts;
+  // VC-1 soft telecine: output pts snapped to the 23.976 grid
+  bool             m_softTelecine = false;
+  double           m_filmAnchor = DVD_NOPTS_VALUE;
+  double           m_filmLastRaw = DVD_NOPTS_VALUE;
+  double           m_filmLastOut = DVD_NOPTS_VALUE;
   uint32_t         m_bufferIndex;
 
   CRect            m_dst_rect;

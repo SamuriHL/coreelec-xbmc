@@ -47,6 +47,7 @@
 
 #include <unistd.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <queue>
 #include <vector>
@@ -2211,6 +2212,8 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   m_decoderEos = false;
   BDSTAGE::DecoderOpen();
   m_cur_pts = DVD_NOPTS_VALUE;
+  m_softTelecine = false;
+  m_filmAnchor = m_filmLastRaw = m_filmLastOut = DVD_NOPTS_VALUE;
   m_dst_rect.SetRect(0, 0, 0, 0);
   m_zoom = -1.0f;
   m_contrast = -1;
@@ -2835,6 +2838,14 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
               static_cast<double>(m_hints.fpsrate) / m_hints.fpsscale, HEVC_HFR_BUFFER_MARGIN);
   }
 
+  // Film the demuxer found soft-telecined: the driver sends whole frames.
+  if (am_private->video_format == VFORMAT_VC1 && hints.softTelecine && aml_presentation_validated())
+  {
+    m_softTelecine = true;
+    config_data += StringUtils::Format("{}parm_vc1_progressive:1", config_data.empty() ? "" : ";");
+    CLog::Log(LOGINFO, "CAMLCodec::OpenDecoder VC-1 soft telecine: progressive frames");
+  }
+
   if (!config_data.empty())
   {
     am_private->vcodec.config_len = static_cast<int>(config_data.size());
@@ -3336,6 +3347,7 @@ void CAMLCodec::Reset()
   // reset some interal vars
   m_cur_pts = DVD_NOPTS_VALUE;
   m_last_pts = DVD_NOPTS_VALUE;
+  m_filmAnchor = m_filmLastRaw = m_filmLastOut = DVD_NOPTS_VALUE;
   m_state = 0;
   m_buffer_level_ready = false;
   m_starve_bypass = false;
@@ -3846,6 +3858,24 @@ int CAMLCodec::DequeueBuffer()
 
     m_cur_pts =  static_cast<uint64_t>(static_cast<uint32_t>(vbuf.timestamp.tv_sec)) << 32;
     m_cur_pts += static_cast<uint32_t>(vbuf.timestamp.tv_usec);
+
+    // The pictures keep their 3:2 field times (50 and 33 ms apart); a 23.976
+    // display needs them 41.7 ms apart. Snap to the grid through the first
+    // picture, re-anchored on a jump.
+    if (m_softTelecine)
+    {
+      constexpr double FRAME = DVD_TIME_BASE * 1001.0 / 24000;
+      const double raw = static_cast<double>(m_cur_pts);
+      if (m_filmAnchor == DVD_NOPTS_VALUE || raw < m_filmLastRaw ||
+          raw - m_filmLastRaw > DVD_TIME_BASE)
+        m_filmAnchor = raw;
+      double out = m_filmAnchor + std::round((raw - m_filmAnchor) / FRAME) * FRAME;
+      if (m_filmLastOut != DVD_NOPTS_VALUE && out <= m_filmLastOut && raw > m_filmLastRaw)
+        out = m_filmAnchor = raw;
+      m_filmLastRaw = raw;
+      m_filmLastOut = out;
+      m_cur_pts = static_cast<uint64_t>(std::llround(out));
+    }
 
     GRAPHICSTICK::GTLogFC(LOGDEBUG, LOGAVTIMING, "CAMLCodec::DequeueBuffer: pts:{:.3f} idx:{:d}",
   			static_cast<double>(m_cur_pts) /  DVD_TIME_BASE, vbuf.index);

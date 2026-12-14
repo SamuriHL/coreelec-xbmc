@@ -165,6 +165,7 @@ public:
   double fAspect = 0; // display aspect of stream
   bool bVFR = false; // variable framerate
   bool bPTSInvalid = false; // pts cannot be trusted (avi's).
+  bool softTelecine = false; // VC-1 progressive film flagged 3:2 in an interlaced sequence
   bool bForcedAspect = false; // aspect is forced from container
   int iOrientation = 0; // orientation of the video in degrees counter clockwise
   int iBitsPerPixel = 0;

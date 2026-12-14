@@ -91,6 +91,63 @@ static const struct StereoModeConversionMap WmvToInternalStereoModeMap[] =
 
 namespace
 {
+struct Vc1Headers
+{
+  int film = -1; // sequence header: -1 none, 1 Advanced Profile with INTERLACE and PULLDOWN
+  int fcm = -1; // first picture header: -1 none, 0 progressive, 1 frame, 2 field interlace
+};
+
+// The headers sit at the start of a VC-1 access unit; FCM is only coded when the
+// sequence has INTERLACE set.
+Vc1Headers ParseVc1Headers(const uint8_t* data, int size)
+{
+  Vc1Headers h;
+  if (!data)
+    return h;
+  const int end = std::min(size, 512);
+  for (int i = 0; i + 4 < end; ++i)
+  {
+    if (data[i] || data[i + 1] || data[i + 2] != 1)
+      continue;
+    const uint8_t code = data[i + 3];
+    const uint8_t* p = data + i + 4;
+    const int left = end - i - 4;
+    if (code == 0x0F)
+    {
+      uint64_t bits = 0;
+      int n = 0;
+      int zeros = 0;
+      for (int j = 0; j < left && n < 6; ++j)
+      {
+        if (zeros >= 2 && p[j] == 3)
+        {
+          zeros = 0;
+          continue;
+        }
+        zeros = p[j] ? 0 : zeros + 1;
+        bits = (bits << 8) | p[j];
+        ++n;
+      }
+      if (n == 6)
+      {
+        // PROFILE(2) LEVEL(3) COLORDIFF(2) FRMRTQ(3) BITRTQ(5) POSTPROC(1)
+        // MAX_CODED_WIDTH(12) MAX_CODED_HEIGHT(12) PULLDOWN(1) INTERLACE(1)
+        const bool advanced = ((bits >> 46) & 3) == 3;
+        const bool pulldown = (bits >> 7) & 1;
+        const bool interlace = (bits >> 6) & 1;
+        h.film = advanced && pulldown && interlace ? 1 : 0;
+      }
+    }
+    else if (code == 0x0D && left > 0)
+    {
+      h.fcm = !(p[0] & 0x80) ? 0 : !(p[0] & 0x40) ? 1 : 2;
+      break;
+    }
+    i += 3;
+  }
+  return h;
+}
+
 const std::vector<std::string> font_mimetypes = {"application/x-truetype-font",
                                                  "application/vnd.ms-opentype",
                                                  "application/x-font-ttf",
@@ -898,7 +955,155 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
     m_pFormatContext->duration = duration;
   }
 
+  if (streaminfo && !fileinfo)
+    ProbeSoftTelecine();
+
   return true;
+}
+
+void CDVDDemuxFFmpeg::ClearPreRead()
+{
+  for (AVPacket* pkt : m_preRead)
+    av_packet_free(&pkt);
+  m_preRead.clear();
+}
+
+// 24p film soft-telecined into 1080i29.97 (every picture progressive, 3:2 by
+// RFF) plays as 23.976 progressive. That has to be in the hints before the
+// player picks the display mode, so read the first pictures here.
+void CDVDDemuxFFmpeg::ProbeSoftTelecine()
+{
+  if (!m_pFormatContext || m_pSSIF || !m_pInput || m_pInput->IsRealtime() ||
+      !aml_presentation_validated())
+    return;
+
+  struct Probe
+  {
+    int film = -1;
+    int progressive = 0;
+    bool interlaced = false;
+  };
+  std::map<int, Probe> probes;
+  for (const auto& [idx, stream] : m_streams)
+  {
+    if (stream->type != StreamType::VIDEO || stream->codec != AV_CODEC_ID_VC1)
+      continue;
+    const auto* st = static_cast<const CDemuxStreamVideo*>(stream);
+    if (st->iFpsRate <= 0 || st->iFpsScale <= 0)
+      continue;
+    const double fps = static_cast<double>(st->iFpsRate) / st->iFpsScale;
+    if (std::abs(fps - 30000.0 / 1001) > 0.01 && std::abs(fps - 60000.0 / 1001) > 0.01)
+      continue;
+    const AVCodecParameters* par = m_pFormatContext->streams[idx]->codecpar;
+    Probe probe;
+    probe.film = ParseVc1Headers(par->extradata, par->extradata_size).film;
+    if (probe.film != 0)
+      probes[idx] = probe;
+  }
+  if (probes.empty())
+    return;
+
+  constexpr int PICTURES = 12;
+  constexpr size_t MAX_PACKETS = 400;
+  constexpr size_t MAX_BYTES = 8 * 1024 * 1024;
+  size_t bytes = 0;
+  int retries = 0;
+  const auto pending = [&probes]()
+  {
+    return std::any_of(probes.begin(), probes.end(), [](const auto& p)
+                       { return p.second.film != 0 && !p.second.interlaced &&
+                                p.second.progressive < PICTURES; });
+  };
+  while (pending() && m_preRead.size() < MAX_PACKETS && bytes < MAX_BYTES)
+  {
+    AVPacket* pkt = av_packet_alloc();
+    if (!pkt)
+      break;
+    m_timeout.Set(20s);
+    m_timeoutHeldInSource = true;
+    const int ret = av_read_frame(m_pFormatContext, pkt);
+    m_timeoutHeldInSource = false;
+    m_timeout.SetInfinite();
+    if (ret < 0)
+    {
+      av_packet_free(&pkt);
+      if ((ret == AVERROR(EAGAIN) || ret == AVERROR(EINTR)) && ++retries < 100)
+        continue;
+      break;
+    }
+    bytes += pkt->size;
+    m_preRead.push_back(pkt);
+    const auto it = probes.find(pkt->stream_index);
+    if (it == probes.end())
+      continue;
+    const Vc1Headers h = ParseVc1Headers(pkt->data, pkt->size);
+    if (h.film >= 0)
+      it->second.film = h.film;
+    if (it->second.film == 1 && h.fcm >= 0)
+    {
+      if (h.fcm)
+        it->second.interlaced = true;
+      else
+        it->second.progressive++;
+    }
+  }
+
+  for (const auto& [idx, probe] : probes)
+  {
+    const bool film = probe.film == 1 && !probe.interlaced && probe.progressive >= PICTURES / 2;
+    CLog::Log(LOGINFO,
+              "CDVDDemuxFFmpeg::ProbeSoftTelecine - stream {}: VC-1 sequence {}, {} progressive "
+              "pictures, interlaced {}, {} packets read: {}",
+              idx, probe.film == 1 ? "interlaced+pulldown" : probe.film == 0 ? "other" : "unseen",
+              probe.progressive, probe.interlaced, m_preRead.size(),
+              film ? "film, 23.976 progressive" : "unchanged");
+    if (!film)
+      continue;
+    const auto stream = m_streams.find(idx);
+    if (stream == m_streams.end())
+      continue;
+    m_softTelecine[idx] = {};
+    ApplySoftTelecine(idx, static_cast<CDemuxStreamVideo*>(stream->second));
+  }
+}
+
+void CDVDDemuxFFmpeg::ApplySoftTelecine(int streamIdx, CDemuxStreamVideo* st)
+{
+  const auto it = m_softTelecine.find(streamIdx);
+  if (it == m_softTelecine.end())
+    return;
+  it->second = {st->iFpsRate, st->iFpsScale, st->interlaced};
+  st->iFpsRate = 24000;
+  st->iFpsScale = 1001;
+  st->interlaced = false;
+  st->softTelecine = true;
+}
+
+// An interlaced picture in a stream judged film: back to the field hints, which
+// reopens the video stream.
+void CDVDDemuxFFmpeg::CheckSoftTelecine(const AVPacket& pkt)
+{
+  const auto it = m_softTelecine.find(pkt.stream_index);
+  if (it == m_softTelecine.end())
+    return;
+  // a new sequence without INTERLACE and PULLDOWN codes no FCM
+  const Vc1Headers h = ParseVc1Headers(pkt.data, pkt.size);
+  if (h.film != 0 && h.fcm <= 0)
+    return;
+  const auto stream = m_streams.find(pkt.stream_index);
+  if (stream != m_streams.end() && stream->second->type == StreamType::VIDEO)
+  {
+    auto* st = static_cast<CDemuxStreamVideo*>(stream->second);
+    st->iFpsRate = it->second.fpsRate;
+    st->iFpsScale = it->second.fpsScale;
+    st->interlaced = it->second.interlaced;
+    st->softTelecine = false;
+    st->changes++;
+  }
+  CLog::Log(LOGINFO,
+            "CDVDDemuxFFmpeg::CheckSoftTelecine - stream {}: {}, back to the stream's hints",
+            pkt.stream_index, h.film == 0 ? "new sequence not film" : "interlaced picture");
+  m_softTelecine.erase(it);
 }
 
 void CDVDDemuxFFmpeg::Dispose()
@@ -909,6 +1114,8 @@ void CDVDDemuxFFmpeg::Dispose()
   av_packet_unref(&m_pkt.pkt);
   m_readAnchors.clear();
   m_corruptPes.clear();
+  ClearPreRead();
+  m_softTelecine.clear();
 
   delete m_pSSIF;
   m_pSSIF = nullptr;
@@ -968,6 +1175,7 @@ void CDVDDemuxFFmpeg::Flush()
   m_flushGen++;
   // the parsers' held frames die with avformat_flush
   m_corruptPes.clear();
+  ClearPreRead();
 
   m_pkt.result = -1;
   av_packet_unref(&m_pkt.pkt);
@@ -1308,14 +1516,25 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
         m_pkt.pkt.size = 0;
         m_pkt.pkt.data = NULL;
 
-        // timeout reads after 100ms
-        m_timeout.Set(20s);
-        // ISS27-D3: not for a realtime input (live TV, PVR): there the timeout stays the
-        // wall-clock bound that hands the player loop back during a signal loss, as today
-        m_timeoutHeldInSource = m_pInput && !m_pInput->IsRealtime();
-        m_pkt.result = av_read_frame(m_pFormatContext, &m_pkt.pkt);
-        m_timeoutHeldInSource = false;
-        m_timeout.SetInfinite();
+        if (!m_preRead.empty())
+        {
+          AVPacket* queued = m_preRead.front();
+          m_preRead.pop_front();
+          av_packet_move_ref(&m_pkt.pkt, queued);
+          av_packet_free(&queued);
+          m_pkt.result = 0;
+        }
+        else
+        {
+          // timeout reads after 100ms
+          m_timeout.Set(20s);
+          // ISS27-D3: not for a realtime input (live TV, PVR): there the timeout stays the
+          // wall-clock bound that hands the player loop back during a signal loss, as today
+          m_timeoutHeldInSource = m_pInput && !m_pInput->IsRealtime();
+          m_pkt.result = av_read_frame(m_pFormatContext, &m_pkt.pkt);
+          m_timeoutHeldInSource = false;
+          m_timeout.SetInfinite();
+        }
 
         // BD glued playitem seams: a corrupt PES is the outgoing clip's
         // truncated tail (cc=1 authoring permits mid-body truncation; ffmpeg's
@@ -1524,6 +1743,8 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
           // the stream might not have been created yet
           pPacket->iStreamId = m_pkt.pkt.stream_index;
           pPacket->filePos = m_pkt.pkt.pos;
+          if (!m_softTelecine.empty())
+            CheckSoftTelecine(m_pkt.pkt);
           int64_t streamPos;
           uint32_t streamGen;
           if (TitleBytePos(m_pkt.pkt.pos, streamPos, streamGen))
@@ -1658,6 +1879,7 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
   m_pkt.result = -1;
   av_packet_unref(&m_pkt.pkt);
+  ClearPreRead();
 
   CDVDInputStream::IPosTime* ist = m_pInput->GetIPosTime();
   if (ist)
@@ -1870,6 +2092,7 @@ bool CDVDDemuxFFmpeg::SeekByte(int64_t pos)
 
   m_pkt.result = -1;
   av_packet_unref(&m_pkt.pkt);
+  ClearPreRead();
 
   return (ret >= 0);
 }
@@ -2925,6 +3148,8 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
             (pStream->disposition & AV_DISPOSITION_MULTILAYER) &&
             aml_display_support_3d() && aml_support_hevc_mv_pair())
           st->stereo_mode = "block_lr";
+        if (pStream->codecpar->codec_id == AV_CODEC_ID_VC1)
+          ApplySoftTelecine(pStream->index, st);
         break;
       }
       case AVMEDIA_TYPE_DATA:
