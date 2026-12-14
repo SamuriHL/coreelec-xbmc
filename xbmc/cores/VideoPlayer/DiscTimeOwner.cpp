@@ -69,15 +69,14 @@ void CDiscTimeOwner::Begin(bool enabled)
   m_frozen = false;
   m_writtenRunAtNs = 0;
   m_active = enabled;
-  CLog::Log(LOGINFO, "DISCDIAG TEMP owner begin: {}", enabled ? "on" : "off");
-  Evaluate("begin");
+  Evaluate();
 }
 
 void CDiscTimeOwner::End()
 {
   std::unique_lock lock(m_lock);
   if (m_active && m_frozen)
-    Write(true, 0, "end");
+    Write(true, 0);
   m_active = false;
   m_startHeld = false;
   m_heldExpired = false;
@@ -96,7 +95,7 @@ void CDiscTimeOwner::SetDisplayLost(bool lost, int64_t runAtNs)
     m_lostSince = std::chrono::steady_clock::now();
   else if (runAtNs > 0)
     m_runAtNs = runAtNs;
-  Evaluate(lost ? "display lost" : "display reset");
+  Evaluate();
 }
 
 void CDiscTimeOwner::SetStartHeld(bool held, int64_t runAtNs)
@@ -109,7 +108,7 @@ void CDiscTimeOwner::SetStartHeld(bool held, int64_t runAtNs)
   m_heldExpired = false;
   if (!held && runAtNs > 0)
     m_runAtNs = runAtNs;
-  Evaluate(held ? "start held" : "start released");
+  Evaluate();
 }
 
 void CDiscTimeOwner::SetTxHeld(bool held, int64_t runAtNs)
@@ -123,7 +122,7 @@ void CDiscTimeOwner::SetTxHeld(bool held, int64_t runAtNs)
     m_txSince = std::chrono::steady_clock::now();
   else if (runAtNs > 0)
     m_runAtNs = runAtNs;
-  Evaluate(held ? "start transaction held" : "start transaction released");
+  Evaluate();
 }
 
 void CDiscTimeOwner::CheckBounds()
@@ -155,10 +154,10 @@ void CDiscTimeOwner::CheckBounds()
     expired = true;
   }
   if (expired)
-    Evaluate("cap");
+    Evaluate();
 }
 
-void CDiscTimeOwner::Evaluate(const char* why)
+void CDiscTimeOwner::Evaluate()
 {
   if (!m_active)
     return;
@@ -170,7 +169,7 @@ void CDiscTimeOwner::Evaluate(const char* why)
     {
       // a T0 from before this freeze is stale
       m_runAtNs = 0;
-      Write(false, 0, why);
+      Write(false, 0);
       m_frozen = true;
     }
     return;
@@ -180,28 +179,21 @@ void CDiscTimeOwner::Evaluate(const char* why)
   const int64_t at = std::max(now, m_runAtNs);
   if (m_frozen)
   {
-    Write(true, at, why);
+    Write(true, at);
     m_frozen = false;
     m_writtenRunAtNs = at;
   }
   else if (m_runAtNs > 0 && m_writtenRunAtNs > now && at != m_writtenRunAtNs)
   {
     // a run instant still to come moved
-    Write(true, at, why);
+    Write(true, at);
     m_writtenRunAtNs = at;
   }
   m_runAtNs = 0;
 }
 
-void CDiscTimeOwner::Write(bool running, int64_t atNs, const char* why)
+void CDiscTimeOwner::Write([[maybe_unused]] bool running, [[maybe_unused]] int64_t atNs)
 {
-  // DISCDIAG TEMP
-  CLog::Log(LOGINFO, "DISCDIAG TEMP owner: {} at {} ({}; lost {}{}, held {}{})",
-            running ? "RUN" : "FREEZE", atNs, why, m_displayLost, m_lostExpired ? " expired" : "",
-            m_startHeld, m_heldExpired ? " expired" : "");
-  if (m_txHeld || m_txExpired)
-    CLog::Log(LOGINFO, "DISCDIAG TEMP owner: start transaction held {}{}", m_txHeld,
-              m_txExpired ? " expired" : "");
 #if defined(HAVE_LIBBLURAY) && defined(BD_DISC_CLOCK)
   bd_disc_clock_set(running ? 1 : 0, atNs);
 #endif

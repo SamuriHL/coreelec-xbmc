@@ -44,8 +44,8 @@ public:
   void CheckBounds();
 
 private:
-  void Evaluate(const char* why);
-  void Write(bool running, int64_t atNs, const char* why);
+  void Evaluate();
+  void Write(bool running, int64_t atNs);
 
   std::mutex m_lock;
   bool m_active = false;
