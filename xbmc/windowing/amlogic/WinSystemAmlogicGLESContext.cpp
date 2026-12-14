@@ -507,9 +507,9 @@ bool CWinSystemAmlogicGLESContext::InitWindowSystem()
                 !XFILE::CFile::Exists("special://profile/tickowner_off");
   m_timelineClock = (aml_presentation_validated() &&
                      !XFILE::CFile::Exists("special://profile/timelineclock_off")) ||
-                    XFILE::CFile::Exists("special://profile/timeline_clock");
+                    aml_test_hook("timeline_clock");
   m_timekeeperShadow =
-      m_timelineClock || XFILE::CFile::Exists("special://profile/timekeeper_shadow");
+      m_timelineClock || aml_test_hook("timekeeper_shadow");
   StartTimekeeper();
 
   if (coordinator)
@@ -948,7 +948,7 @@ bool CWinSystemAmlogicGLESContext::BuildCompositeShader()
   // diag, for the TV look of the composite-unavailable fallback (ScalarPq):
   // special://profile/gcomposite_fail fails the build as a compile failure would
   // (one stat per build or composite Configure, never per frame)
-  if (XFILE::CFile::Exists("special://profile/gcomposite_fail"))
+  if (aml_test_hook("gcomposite_fail"))
   {
     CLog::Log(LOGWARNING, "CWinSystemAmlogicGLESContext: GUI composite refused (gcomposite_fail)");
     m_compositeShader.reset();

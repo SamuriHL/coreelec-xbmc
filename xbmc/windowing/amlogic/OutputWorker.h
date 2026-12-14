@@ -448,7 +448,8 @@ void NoteWrite(const std::string& target);
 void StartAccounting();
 void StopAccounting();
 
-//! the first line of special://profile/<name>, or nullopt without the file
+//! the first line of the test hook file special://profile/<name>, or nullopt without the file
+//! (always nullopt without RP_TEST_HOOKS, see aml_test_hook)
 std::optional<std::string> ReadTestSwitch(const char* name);
 //! a "<substep>[,<substep>]" bisect file (outputdrive_skip, hotplugworker_skip, vconfigure_skip),
 //! logged by tag

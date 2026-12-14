@@ -1189,7 +1189,7 @@ SPlayerFileFlags CVideoPlayer::ReadFileFlags(const CPlayerOptions& options)
   // timeline (A/B flag)
   f.scheduledStart = (aml_presentation_validated() && PRESENTATION::TimelineClockActive() &&
                       !XFILE::CFile::Exists("special://profile/scheduled_start_off")) ||
-                     XFILE::CFile::Exists("special://profile/scheduled_start");
+                     aml_test_hook("scheduled_start");
   // design §15.33: glided seams crossed per stream by byte position (A/B flag)
   f.seamByPos =
       aml_presentation_validated() && !XFILE::CFile::Exists("special://profile/seamstep_off");
@@ -1200,14 +1200,14 @@ SPlayerFileFlags CVideoPlayer::ReadFileFlags(const CPlayerOptions& options)
   // a subtitle switch on a Matroska file re-reads with the demuxer alone (A/B
   // flag); the trace and the two fault hooks are for its gate
   f.subrereadOff = XFILE::CFile::Exists("special://profile/subreread_off");
-  f.subrereadTrace = XFILE::CFile::Exists("special://profile/subreread_trace");
-  f.subrereadFaultLand = XFILE::CFile::Exists("special://profile/subreread_fault_land");
-  f.subrereadFaultFlush = XFILE::CFile::Exists("special://profile/subreread_fault_flush");
+  f.subrereadTrace = aml_test_hook("subreread_trace");
+  f.subrereadFaultLand = aml_test_hook("subreread_fault_land");
+  f.subrereadFaultFlush = aml_test_hook("subreread_fault_flush");
   // design 4.3: a disc join keeps the last picture; the debug flag turns it off
   f.keepFrame = !XFILE::CFile::Exists("special://profile/keepframe_off");
   if (!f.keepFrame)
     CLog::Log(LOGWARNING, "VideoPlayer: DEBUG kept picture across disc reinits disabled");
-  f.bdjKeepAlive = XFILE::CFile::Exists("special://profile/bdj_keepalive");
+  f.bdjKeepAlive = aml_test_hook("bdj_keepalive");
   if (f.bdjKeepAlive)
     CLog::Log(LOGWARNING, "VideoPlayer: DEBUG BD-J keep-alive transitions enabled");
   return f;
@@ -1501,7 +1501,7 @@ bool CVideoPlayer::OpenInputStream()
   m_displayResumeOnGrid = m_scheduledStart && !m_pInputStream->IsRealtime();
 #if defined(HAS_LIBAMCODEC)
   // test (vconfigure_tweakvideo): the tweak and the offset on the video, as for a realtime input
-  static const bool tweakVideo = XFILE::CFile::Exists("special://profile/vconfigure_tweakvideo");
+  static const bool tweakVideo = aml_test_hook("vconfigure_tweakvideo");
   if (tweakVideo && m_displayResumeOnGrid)
   {
     m_displayResumeOnGrid = false;
@@ -4079,9 +4079,11 @@ const char* CVideoPlayer::TxEngageRefusal(const char* where)
     return "skip segment";
   if (aml_transaction_skip("gate"))
     return "skip gate";
-  for (const char* f : {"disctime_off", "streamsplit_video_off", "vconfigure_skip",
-                        "geometrytick_skip", "outputdrive_skip"})
+  for (const char* f : {"disctime_off", "streamsplit_video_off"})
     if (XFILE::CFile::Exists(std::string("special://profile/") + f))
+      return f;
+  for (const char* f : {"vconfigure_skip", "geometrytick_skip", "outputdrive_skip"})
+    if (aml_test_hook(f))
       return f;
   return nullptr;
 }

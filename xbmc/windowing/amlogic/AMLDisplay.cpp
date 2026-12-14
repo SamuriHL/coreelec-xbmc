@@ -112,7 +112,7 @@ bool On()
 {
   static const bool on = []
   {
-    const bool result = XFILE::CFile::Exists("special://profile/m5probe_on");
+    const bool result = aml_test_hook("m5probe_on");
     if (result)
       CLog::Log(LOGINFO, "SB3 probe on (m5probe_on)");
     return result;

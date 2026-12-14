@@ -2273,7 +2273,7 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   // down as a plain close does and let this join go black.
   m_felKeepStage = 0;
   if (aml_frame_kept() && (hints.dovi.dv_profile == 4 || hints.dovi.dv_profile == 7) &&
-      doviIsFEL && XFILE::CFile::Exists("special://profile/felkeep_on"))
+      doviIsFEL && aml_test_hook("felkeep_on"))
   {
     // TEST (open-issues item 5): the reset waits for this decoder's first
     // frame, so the joined picture stays until then instead of black

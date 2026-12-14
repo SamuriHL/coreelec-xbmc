@@ -9,11 +9,11 @@
 #include "SettingsMirror.h"
 
 #include "ServiceBroker.h"
-#include "filesystem/File.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
 #include "settings/lib/SettingsManager.h"
+#include "utils/AMLUtils.h"
 #include "utils/log.h"
 #include "windowing/amlogic/GraphicsRegime.h"
 #include "windowing/amlogic/OutputWorker.h"
@@ -240,7 +240,7 @@ void CSettingsMirror::Start()
   if (m_started.load())
     return;
   const SettingsContainer ids = Load();
-  m_check.store(XFILE::CFile::Exists("special://profile/settingsmirror_check"));
+  m_check.store(aml_test_hook("settingsmirror_check"));
   m_started.store(true, std::memory_order_release);
   settings->RegisterCallback(this, ids);
   // a profile load sets every value with the callbacks off

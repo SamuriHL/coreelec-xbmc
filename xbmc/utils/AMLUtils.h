@@ -70,6 +70,8 @@ enum AML_DISPLAY_DV_LED
 #define AML_S6      0x48
 
 int  aml_get_cpufamily_id();
+// a test hook file special://profile/<name> exists; always false without RP_TEST_HOOKS
+bool aml_test_hook(const char* name);
 // the SoCs the presentation timeline work is validated on (S6, G12B): elsewhere
 // the player keeps today's behaviour
 bool aml_presentation_validated();

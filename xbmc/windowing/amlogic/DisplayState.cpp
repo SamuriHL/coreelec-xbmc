@@ -514,7 +514,7 @@ void LiveDisplayCheck(const std::function<bool()>& abort)
   }
   // test hook displaystate_livetest: the published state is taken as stale, so the open waits
   // for the next publish or the bound
-  static const bool testStale = XFILE::CFile::Exists("special://profile/displaystate_livetest");
+  static const bool testStale = aml_test_hook("displaystate_livetest");
   if (state->liveSig == live && !testStale)
   {
     CLog::Log(LOGDEBUG, "DISPLAYSTATE live check: the published display ({} us)", sinceUs());

@@ -650,7 +650,7 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
   m_lastInserted = nullptr;
   m_frameSeq = 0;
   m_seedPending = false;
-  m_metaLogOn = XFILE::CFile::Exists("special://profile/framemeta_log");
+  m_metaLogOn = aml_test_hook("framemeta_log");
   m_metaInserts = m_metaPrunes = m_metaNoptsSkipped = 0;
   m_metaMaxMap = 0;
   m_metadataToken = CAMLFrameMetadataStore::GetInstance().Register(m_metaLogOn);

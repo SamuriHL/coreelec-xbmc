@@ -118,7 +118,7 @@ const std::pair<std::string, int>& MainStallConfig()
     std::pair<std::string, int> result{"", 0};
     XFILE::CFile file;
     std::vector<uint8_t> buf;
-    if (XFILE::CFile::Exists("special://profile/displaystate_mainstall") &&
+    if (aml_test_hook("displaystate_mainstall") &&
         file.LoadFile("special://profile/displaystate_mainstall", buf) > 0)
     {
       std::string line(buf.begin(), buf.end());
@@ -224,7 +224,7 @@ bool TestForceSwap()
 {
   static const bool on = []
   {
-    const bool result = XFILE::CFile::Exists("special://profile/vconfigure_forceswap");
+    const bool result = aml_test_hook("vconfigure_forceswap");
     if (result)
       CLog::Log(LOGWARNING, "VCONFIGURE test: a forced reconfigure in the afterpublish stall");
     return result;
@@ -1747,6 +1747,7 @@ void CRenderManager::FrameMove()
   // while C's ack waits on it
   if (VStallAt("parkflip") && aml_presenter_test_parkflip_mainstall())
     TestStall("parkflip", true);
+#if defined(RP_TEST_HOOKS)
   // the local path, uncached: special:// re-enters CFile::Exists with the directory cache, which
   // hides a file created after the cache was filled
   static const std::string trigger = CSpecialProtocol::TranslatePath("special://temp/geometrystall_now");
@@ -1756,6 +1757,7 @@ void CRenderManager::FrameMove()
     ArmTestStall("geometry");
     TestStall("geometry");
   }
+#endif
 #endif
   bool firstFrame = false;
   std::shared_ptr<CBaseRenderer> renderer;

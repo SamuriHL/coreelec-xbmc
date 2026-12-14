@@ -207,7 +207,7 @@ void CAudioFollower::Run()
   // default on validated SoCs, off with special://profile/audio_follower_off
   const bool enabled = (aml_presentation_validated() &&
                         !XFILE::CFile::Exists("special://profile/audio_follower_off")) ||
-                       XFILE::CFile::Exists("special://profile/audio_follower");
+                       aml_test_hook("audio_follower");
   const bool haveControl = enabled && control.Open();
   CLog::Log(LOGINFO, "FOLLOWER {}", !enabled     ? "log-only (off on this SoC, or audio_follower_off)"
                                     : haveControl ? "enabled"

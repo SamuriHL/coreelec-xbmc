@@ -253,16 +253,16 @@ bool CPresentationCoordinator::Start()
 
   m_report = Report();
   m_kernelDrops = ReadKernelDrops();
-  s_untimedLog = XFILE::CFile::Exists("special://profile/guntimed_log");
+  s_untimedLog = aml_test_hook("guntimed_log");
   if (s_untimedLog)
     GRAPHICSTICK::GTLogF(LOGWARNING, "GUNTIMED logging on (guntimed_log)");
-  s_geomWakeAlways = XFILE::CFile::Exists("special://profile/geomwake_always");
+  s_geomWakeAlways = aml_test_hook("geomwake_always");
   // issue 27: the freeze acts on validated hardware only, and reads the audio pins board, which
   // the sink writes only with the shadow on; elsewhere the starvation is measured
   s_starveOff =
       XFILE::CFile::Exists("special://profile/starve_off") || !aml_presentation_validated();
   PRESENTATION::PlayerReads().freezeOn.store(!s_starveOff);
-  s_starveNoFreeze = XFILE::CFile::Exists("special://profile/starve_nofreeze");
+  s_starveNoFreeze = aml_test_hook("starve_nofreeze");
   if (s_starveNoFreeze)
     GRAPHICSTICK::GTLogF(
         LOGWARNING, "STARVE freeze off for the test (starve_nofreeze): the picture hold stays");

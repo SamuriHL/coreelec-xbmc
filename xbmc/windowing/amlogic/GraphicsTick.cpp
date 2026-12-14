@@ -145,13 +145,13 @@ void LatchRequested(const char* planeOff, bool planeFromFile)
 
 bool TestDelay1()
 {
-  static const bool on = Requested() && Exists("gt_delay1");
+  static const bool on = Requested() && aml_test_hook("gt_delay1");
   return on;
 }
 
 bool ReleasedLog()
 {
-  static const bool on = Requested() && Exists("gt_released_log");
+  static const bool on = Requested() && aml_test_hook("gt_released_log");
   return on;
 }
 

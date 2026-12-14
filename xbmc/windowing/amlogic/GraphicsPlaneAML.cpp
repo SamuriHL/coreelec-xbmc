@@ -93,7 +93,7 @@ int TestHoldMs()
   {
     XFILE::CFile file;
     std::vector<uint8_t> buf;
-    if (!XFILE::CFile::Exists("special://profile/displaystate_ghold") ||
+    if (!aml_test_hook("displaystate_ghold") ||
         file.LoadFile("special://profile/displaystate_ghold", buf) <= 0)
       return 0;
     const int value = std::atoi(std::string(buf.begin(), buf.end()).c_str());
@@ -111,7 +111,7 @@ int TestRingFails()
   {
     XFILE::CFile file;
     std::vector<uint8_t> buf;
-    if (!XFILE::CFile::Exists("special://profile/gring_fail") ||
+    if (!aml_test_hook("gring_fail") ||
         file.LoadFile("special://profile/gring_fail", buf) <= 0)
       return 0;
     const int value = std::atoi(std::string(buf.begin(), buf.end()).c_str());
@@ -1125,11 +1125,11 @@ void CGraphicsPlaneAML::DrawGraphics()
 void CGraphicsPlaneAML::InitRaster()
 {
   const bool tick = GRAPHICSTICK::Requested();
-  m_selfTest = XFILE::CFile::Exists("special://profile/gselftest");
+  m_selfTest = aml_test_hook("gselftest");
   // M5: without the route or gselftest no new program is compiled and G is GT-2's
   if (!tick && !m_selfTest)
     return;
-  const bool failCompile = XFILE::CFile::Exists("special://profile/gselftest_failcompile");
+  const bool failCompile = aml_test_hook("gselftest_failcompile");
   if (m_selfTest)
   {
     XFILE::CFile file;
@@ -1158,6 +1158,7 @@ void CGraphicsPlaneAML::InitRaster()
   glViewport(0, 0, WIDTH, HEIGHT);
 }
 
+#if defined(RP_TEST_HOOKS)
 void CGraphicsPlaneAML::ShadowDraw()
 {
   const DISPLAYSTATE::GraphicsRegime published = DISPLAYSTATE::GetRegime();
@@ -1230,6 +1231,7 @@ void CGraphicsPlaneAML::ShadowDraw()
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(0, 0, WIDTH, HEIGHT);
 }
+#endif
 
 const char* CGraphicsPlaneAML::TickRefusal() const
 {
@@ -2639,6 +2641,7 @@ void CGraphicsPlaneAML::Process()
   // a disable, nor alpha 0)
   SubmitFrame(m_testPattern, MonotonicNs());
   m_ready = true;
+#if defined(RP_TEST_HOOKS)
   // after the plane is up: the self-test holds G, not its start
   if (m_raster && m_selfTest)
   {
@@ -2646,6 +2649,7 @@ void CGraphicsPlaneAML::Process()
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, WIDTH, HEIGHT);
   }
+#endif
 
   while (!m_bStop)
   {
@@ -2760,12 +2764,14 @@ void CGraphicsPlaneAML::Process()
                                    std::exchange(m_untimed, {}));
       if (m_redraw && SubmitFrame(!m_shown.images.empty(), MonotonicNs(), m_shown.pts))
         m_redraw = false;
+#if defined(RP_TEST_HOOKS)
       // after route C's own submit, so the test never delays what is shown
       if (m_shadowOwed && !m_redraw)
       {
         m_shadowOwed = false;
         ShadowDraw();
       }
+#endif
       m_wake.Wait(m_redraw ? 16ms : 100ms);
     }
   }

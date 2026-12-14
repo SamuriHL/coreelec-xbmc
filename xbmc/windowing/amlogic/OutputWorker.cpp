@@ -1476,7 +1476,7 @@ void COutputWorker::Start()
   {
     XFILE::CFile file;
     std::vector<uint8_t> buf;
-    if (XFILE::CFile::Exists("special://profile/outputworker_stall") &&
+    if (aml_test_hook("outputworker_stall") &&
         file.LoadFile("special://profile/outputworker_stall", buf) > 0)
     {
       std::string line(buf.begin(), buf.end());
@@ -1939,9 +1939,9 @@ void COutputWorker::Process()
 
 std::optional<std::string> ReadTestSwitch(const char* name)
 {
-  const std::string path = std::string("special://profile/") + name;
-  if (!XFILE::CFile::Exists(path))
+  if (!aml_test_hook(name))
     return std::nullopt;
+  const std::string path = std::string("special://profile/") + name;
   XFILE::CFile file;
   std::vector<uint8_t> buf;
   file.LoadFile(path, buf);
@@ -2782,7 +2782,7 @@ bool TestHotplugHoldHpd()
 {
   static const bool on = []
   {
-    const bool result = XFILE::CFile::Exists("special://profile/hotplugworker_holdhpd");
+    const bool result = aml_test_hook("hotplugworker_holdhpd");
     if (result)
       CLog::Log(LOGWARNING, "HOTPLUGWORKER: test hold at a plug-out until hpd_state reads 1");
     return result;
@@ -2861,7 +2861,7 @@ bool TestHotplugNoHpdCb()
 {
   static const bool on = []
   {
-    const bool result = XFILE::CFile::Exists("special://profile/hotplugworker_nohpdcb");
+    const bool result = aml_test_hook("hotplugworker_nohpdcb");
     if (result)
       CLog::Log(LOGWARNING, "HOTPLUGWORKER: test hpd_cb_state/hpd_cb_seq taken as absent");
     return result;

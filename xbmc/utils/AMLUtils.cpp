@@ -118,11 +118,19 @@ int aml_get_cpufamily_id()
   return aml_cpufamily_id;
 }
 
+bool aml_test_hook([[maybe_unused]] const char* name)
+{
+#if defined(RP_TEST_HOOKS)
+  return XFILE::CFile::Exists(std::string("special://profile/") + name);
+#else
+  return false;
+#endif
+}
+
 bool aml_presentation_validated()
 {
   // test hook: a validated box runs as an unvalidated SoC does
-  static const bool unvalidated =
-      XFILE::CFile::Exists("special://profile/presentation_unvalidated");
+  static const bool unvalidated = aml_test_hook("presentation_unvalidated");
   // the experimental setting's opt-in on another SoC, to collect test logs for adding it
   static const bool optIn = []
   {
@@ -3241,12 +3249,12 @@ void AddGeometryTickSkipDependents(std::vector<std::string>& list)
 SGeometryTickHooks ReadGeometryTickHooks()
 {
   SGeometryTickHooks hooks;
-  if (XFILE::CFile::Exists("special://profile/geometrytick_shadow"))
+  if (aml_test_hook("geometrytick_shadow"))
   {
     hooks.shadow = true;
     CLog::Log(LOGWARNING, "GEOMETRYTICK test: shadow (parsed only: shadow A is V3-2's, B V3-3's)");
   }
-  if (XFILE::CFile::Exists("special://profile/geometrytick_rateshadow"))
+  if (aml_test_hook("geometrytick_rateshadow"))
   {
     hooks.rateShadow = true;
     CLog::Log(LOGWARNING,
@@ -3257,12 +3265,12 @@ SGeometryTickHooks ReadGeometryTickHooks()
     hooks.gfxHoldMs = std::max(0, std::atoi(line->c_str()));
     CLog::Log(LOGWARNING, "GEOMETRYTICK test: gfx lock held {} ms at a notice", hooks.gfxHoldMs);
   }
-  if (XFILE::CFile::Exists("special://profile/geometrytick_fsbeforenotice"))
+  if (aml_test_hook("geometrytick_fsbeforenotice"))
   {
     hooks.fsBeforeNotice = true;
     CLog::Log(LOGWARNING, "GEOMETRYTICK test: fullscreen before the notice");
   }
-  if (XFILE::CFile::Exists("special://profile/geometrytick_reopenpending"))
+  if (aml_test_hook("geometrytick_reopenpending"))
   {
     hooks.reopenPending = true;
     CLog::Log(LOGWARNING, "GEOMETRYTICK test: a reopen while the notice is pending");
@@ -3310,7 +3318,7 @@ void aml_displaystate_init()
                    // 5.V3's switch, in vconfigure's form; never aml_geometrytick_on() here
                    const bool listed = aml_geometrytick_validated();
                    const bool optIn =
-                       XFILE::CFile::Exists("special://profile/geometrytick_on");
+                       aml_test_hook("geometrytick_on");
                    bool geometryTick = false;
                    if (!vconfigure)
                      reason = "vconfigure off";
@@ -3423,7 +3431,7 @@ int TransactionHookMs(const char* name)
 
 bool TransactionHookFlag(const char* name)
 {
-  if (!XFILE::CFile::Exists(std::string("special://profile/") + name))
+  if (!aml_test_hook(name))
     return false;
   CLog::Log(LOGWARNING, "TRANSACTION test: {}", name);
   return true;

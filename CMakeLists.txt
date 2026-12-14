@@ -109,6 +109,7 @@ option(ENABLE_AIRTUNES    "Enable AirTunes support?" ON)
 option(ENABLE_OPTICAL     "Enable optical support?" ON)
 option(ENABLE_PYTHON      "Enable python support?" ON)
 option(ENABLE_TESTING     "Enable testing support?" ON)
+option(RP_TEST_HOOKS      "Enable the real_player test hooks (gate builds)?" OFF)
 
 # Internal Depends - supported on all platforms
 
@@ -328,6 +329,10 @@ endif()
 
 if(ENABLE_UPNP)
   list(APPEND DEP_DEFINES "-DHAS_UPNP=1")
+endif()
+
+if(RP_TEST_HOOKS)
+  list(APPEND DEP_DEFINES -DRP_TEST_HOOKS)
 endif()
 
 if(ENABLE_OPTICAL)
