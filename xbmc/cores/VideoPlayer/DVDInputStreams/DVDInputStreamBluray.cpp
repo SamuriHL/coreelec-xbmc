@@ -3002,6 +3002,12 @@ bool CDVDInputStreamBluray::CanRecueFrom(int64_t pos, uint64_t& seam)
               "hold {} seamless {}/{}/{})",
               pos, why, m_playItem, clipPos, static_cast<int>(m_hold), m_seamlessHold,
               m_seamlessCarry, m_pendingSeamlessTransition);
+  // inside the margin past the seam the landing can be on either side of it
+  else if (seam && pos >= static_cast<int64_t>(seam))
+    CLog::Log(LOGINFO,
+              "CDVDInputStreamBluray - re-cue from title byte {} is inside the margin past the "
+              "seam into playitem {} at byte {}: it may land on either side",
+              pos, m_playItem, seam);
   else if (seam)
     CLog::Log(LOGINFO,
               "CDVDInputStreamBluray - re-cue from title byte {} crosses back over the seam into "
