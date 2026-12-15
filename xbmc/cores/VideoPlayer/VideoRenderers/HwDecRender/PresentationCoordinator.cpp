@@ -3588,7 +3588,7 @@ bool CPresentationCoordinator::RunVideoTick(SPresentTick& tick)
     m_onScreen.push_back({tick.seq + 2, result.pts});
     m_frameUs = result.frametime;
     if (PRESENTATION::ShadowActive())
-      ShadowFrameOnScreen(tick, result.pts, result.playing);
+      ShadowFrameOnScreen(tick, result.pts, result.playing && !result.startPicture);
   }
   NoteStarve(tick, result);
 

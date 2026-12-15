@@ -7665,6 +7665,7 @@ void CRenderManager::PresentTick(const SPresentTick& tick, SPresentResult& resul
       static_cast<CRendererAML*>(m_pRenderer.get())
           ->PresentFrameOnC(m_presentsource, result.qbufCodec, result.qbufShown, startPicture,
                             &result.qbufIndex);
+      result.startPicture = m_txPrerollThisTick;
       if (m_txPrerollThisTick)
         txLog.lines.push_back(StringUtils::Format(
             "TXGATE pre-roll shown set={} epoch {} pts {:.3f} vblank {} shown {}",

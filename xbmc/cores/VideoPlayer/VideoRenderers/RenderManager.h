@@ -216,6 +216,7 @@ struct SPresentResult
   bool playing = false; //!< clock running, display not lost
   bool displayLost = false;
   bool newFrame = false;
+  bool startPicture = false; //!< newFrame is an engaged start's pre-roll, shown before its clock runs
   double pts = 0.0;
   int skipped = 0; //!< queued frames discarded unshown this vsync
   //! Phase 4 shadow: the clock audio syncs to (clock + vsyncAdjust) minus the
