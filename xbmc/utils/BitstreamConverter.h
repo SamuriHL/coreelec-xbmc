@@ -357,6 +357,8 @@ protected:
   // Sentinel-as-"not yet decided": the effective mode is only ever ALWAYS or
   // NONE, so CMV40_SMART means nothing has been logged for this stream yet.
   DOVICMv40Mode m_cmv40_auto_last_effective{CMV40_SMART};
+  // CMv4.0 append: the stream's L8 target set (bit n = target display index n)
+  uint64_t m_cmv40_l8_targets{0};
   bool m_doviIsFEL{false};
   bool m_lastAuIsIrap = false;
   bool m_lastAuIrapKnown = false;

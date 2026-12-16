@@ -2834,11 +2834,15 @@ int max_pq_to_nits(int pq)
 // No-op if already CMv4.0 (level254 present) or the mode does not call for an
 // append on this stream (NO_L2 requires an empty L2 block).
 //
+// l8Targets is the stream's L8 target set: every target an earlier frame had
+// keeps an L8 (neutral without trims), as authored CMv4.0 carries them.
+//
 // Reports WHICH of those outcomes occurred rather than a bare bool: the caller
 // logs it, and CMV40_APPEND_FAILED is otherwise undetectable on-box.
 DOVICMv40AppendResult AppendCMv40(DOVICMv40Mode mode,
                                   const DoviVdrDmData* vdr,
-                                  DoviRpuOpaque* rpu)
+                                  DoviRpuOpaque* rpu,
+                                  uint64_t* l8Targets)
 {
   if (!vdr || !rpu)
     return CMV40_APPEND_NO_DM_DATA;
@@ -2850,7 +2854,7 @@ DOVICMv40AppendResult AppendCMv40(DOVICMv40Mode mode,
     return CMV40_APPEND_NOT_WANTED;
   // libdovi: 2 = inserted + L8 from L2, 1 = inserted (no L2 trims),
   //          0 = RPU already had CMv4.0, -1 = error.
-  const int ret = dovi_rpu_add_cmv40_metadata_with_l8_trims(rpu);
+  const int ret = dovi_rpu_add_cmv40_metadata_with_l8_targets(rpu, l8Targets);
   if (ret == 2)
     return CMV40_APPEND_ADDED_TRIMS;
   if (ret == 1)
@@ -3165,7 +3169,8 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
     }
     if (effectiveMode != CMV40_NONE)
     {
-      const DOVICMv40AppendResult appendResult = AppendCMv40(effectiveMode, vdr, rpu);
+      const DOVICMv40AppendResult appendResult =
+          AppendCMv40(effectiveMode, vdr, rpu, &m_cmv40_l8_targets);
       if (appendResult == CMV40_APPEND_ADDED || appendResult == CMV40_APPEND_ADDED_TRIMS)
         processed = true;
       // What the RPU actually GOT. The Smart lines above only report the
