@@ -337,6 +337,12 @@ void CPresentationCoordinator::Stop()
   }
   for (DumbBuffer& dumb : dumbs)
     FreeDumb(dumb);
+  {
+    std::unique_lock lock(m_clearMemMutex);
+    for (const ClearMemory& memory : m_clearMem)
+      CloseClearMemory(memory.handle);
+    m_clearMem.clear();
+  }
   close(m_vblankFd);
   close(m_wakeFd);
   m_vblankFd = m_wakeFd = -1;
@@ -790,8 +796,20 @@ void CPresentationCoordinator::PrepareClearedUi(
               width, height);
 }
 
-bool CPresentationCoordinator::CreateDumb(int width, int height, uint32_t format, DumbBuffer& dumb)
+bool CPresentationCoordinator::ClearMemoryFor(int width,
+                                              int height,
+                                              uint32_t format,
+                                              ClearMemory& memory)
 {
+  std::unique_lock lock(m_clearMemMutex);
+  for (const ClearMemory& known : m_clearMem)
+  {
+    if (known.width == width && known.height == height && known.format == format)
+    {
+      memory = known;
+      return true;
+    }
+  }
   drm_mode_create_dumb create = {};
   create.width = static_cast<uint32_t>(width);
   create.height = static_cast<uint32_t>(height);
@@ -801,10 +819,7 @@ bool CPresentationCoordinator::CreateDumb(int width, int height, uint32_t format
     GRAPHICSTICK::GTLogF(LOGERROR, "CBUF dumb buffer {}x{} failed: {}", width, height, strerror(errno));
     return false;
   }
-  dumb.handle = create.handle;
-  dumb.width = width;
-  dumb.height = height;
-  // every byte 0: transparent, plane alpha full
+  // every byte 0: transparent, plane alpha full; nothing writes it after this
   drm_mode_map_dumb map = {};
   map.handle = create.handle;
   bool cleared = false;
@@ -819,18 +834,55 @@ bool CPresentationCoordinator::CreateDumb(int width, int height, uint32_t format
       cleared = true;
     }
   }
-  const uint32_t handles[4] = {create.handle};
-  const uint32_t pitches[4] = {create.pitch};
-  const uint32_t offsets[4] = {};
-  if (!cleared || drmModeAddFB2(m_masterFd, create.width, create.height, format, handles,
-                                pitches, offsets, &dumb.fb, 0) != 0)
+  if (!cleared)
   {
-    GRAPHICSTICK::GTLogF(LOGERROR, "CBUF fb {}x{} failed (cleared {}): {}", width, height, cleared,
-              strerror(errno));
-    FreeDumb(dumb);
+    GRAPHICSTICK::GTLogF(LOGERROR, "CBUF dumb buffer {}x{} not cleared: {}", width, height,
+                         strerror(errno));
+    CloseClearMemory(create.handle);
     return false;
   }
-  GRAPHICSTICK::GTLogF(LOGINFO, "CBUF made fb={} {}x{} pitch={}", dumb.fb, width, height, create.pitch);
+  memory = {create.handle, create.pitch, width, height, format};
+  // the oldest goes (a GUI size since): its fbs keep its memory until they are removed
+  if (m_clearMem.size() >= CLEAR_MEMORIES)
+  {
+    GRAPHICSTICK::GTLogF(LOGINFO, "CBUF memory {}x{} closed (fbs keep it until retired)",
+                         m_clearMem.front().width, m_clearMem.front().height);
+    CloseClearMemory(m_clearMem.front().handle);
+    m_clearMem.erase(m_clearMem.begin());
+  }
+  m_clearMem.push_back(memory);
+  GRAPHICSTICK::GTLogF(LOGINFO, "CBUF memory {}x{} made ({:.1f} MB), shared by every clear of its size",
+                       width, height, create.size / 1048576.0);
+  return true;
+}
+
+void CPresentationCoordinator::CloseClearMemory(uint32_t handle)
+{
+  drm_mode_destroy_dumb destroy = {};
+  destroy.handle = handle;
+  drmIoctl(m_masterFd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy);
+}
+
+bool CPresentationCoordinator::CreateDumb(int width, int height, uint32_t format, DumbBuffer& dumb)
+{
+  ClearMemory memory;
+  if (!ClearMemoryFor(width, height, format, memory))
+    return false;
+  dumb.handle = 0; // the memory is m_clearMem's; the fb holds its own reference
+  dumb.width = width;
+  dumb.height = height;
+  const uint32_t handles[4] = {memory.handle};
+  const uint32_t pitches[4] = {memory.pitch};
+  const uint32_t offsets[4] = {};
+  if (drmModeAddFB2(m_masterFd, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
+                    format, handles, pitches, offsets, &dumb.fb, 0) != 0)
+  {
+    GRAPHICSTICK::GTLogF(LOGERROR, "CBUF fb {}x{} failed: {}", width, height, strerror(errno));
+    dumb = DumbBuffer();
+    return false;
+  }
+  GRAPHICSTICK::GTLogF(LOGINFO, "CBUF made fb={} {}x{} pitch={}", dumb.fb, width, height,
+                       memory.pitch);
   return true;
 }
 
@@ -839,11 +891,7 @@ void CPresentationCoordinator::FreeDumb(DumbBuffer& dumb)
   if (dumb.fb)
     drmModeRmFB(m_masterFd, dumb.fb);
   if (dumb.handle)
-  {
-    drm_mode_destroy_dumb destroy = {};
-    destroy.handle = dumb.handle;
-    drmIoctl(m_masterFd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy);
-  }
+    CloseClearMemory(dumb.handle);
   dumb = DumbBuffer();
 }
 

@@ -370,11 +370,29 @@ private:
 
   struct DumbBuffer
   {
-    uint32_t handle = 0;
+    uint32_t handle = 0; //!< 0: a clear's fb, whose memory is m_clearMem's
     uint32_t fb = 0;
     int width = 0;
     int height = 0;
   };
+
+  //! A cleared (all 0) dumb buffer that every clear of its size and format shares: CBUF and
+  //! the regime's UI clear are each an fb of their own (C tells them apart by fb), on one
+  //! memory. Each fb holds its own reference to the buffer (am_meson_fb_create), so the memory
+  //! goes when the handle is closed and the last fb is removed
+  struct ClearMemory
+  {
+    uint32_t handle = 0;
+    uint32_t pitch = 0;
+    int width = 0;
+    int height = 0;
+    uint32_t format = 0;
+  };
+  std::mutex m_clearMemMutex; //!< leaf: nothing else is taken under it
+  std::vector<ClearMemory> m_clearMem;
+  static constexpr size_t CLEAR_MEMORIES = 2;
+  bool ClearMemoryFor(int width, int height, uint32_t format, ClearMemory& memory);
+  void CloseClearMemory(uint32_t handle);
 
   //! the video frame on screen from a vblank on
   struct OnScreen
