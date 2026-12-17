@@ -76,6 +76,7 @@
 #include "utils/Variant.h"
 #include "utils/log.h"
 #include "video/Bookmark.h"
+#include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -1242,6 +1243,9 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   // engage counts
   const uint64_t txExits = DISPLAYSTATE::FullScreenExits();
   uint64_t txInputsSeq = 0;
+  // before DECIDE's inputs: the chosen row carries this playback's GUI size
+  if (CServiceBroker::GetAppMessenger()->IsProcessThread() && VIDEO::IsVideo(file))
+    aml_gui_fallback_playing(true, "open");
   // 5.E2-5 (shadow): DECIDE's GUI-side inputs as they stand at the open; main's pump re-publishes
   // changes until P reads them at the set's first configure (off main the last publish stands)
   if (DISPLAYSTATE::DecideShadowOn() && CServiceBroker::GetAppMessenger()->IsProcessThread())

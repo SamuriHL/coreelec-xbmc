@@ -2087,12 +2087,6 @@ bool CAMLDisplay::aml_mode_to_resolution(const char* mode,
     return false;
   }
 
-  res->iWidth  = std::min(nativeGui ? width  : (width  <= 1920 ? width  : width  / 2), 3840);
-  res->iHeight = std::min(nativeGui ? height : (height <= 1080 ? height : height / 2), 2160);
-  res->iScreenWidth = width;
-  res->iScreenHeight = height;
-  res->dwFlags = (*smode == 'p') ? D3DPRESENTFLAG_PROGRESSIVE : D3DPRESENTFLAG_INTERLACED;
-
   switch (rrate)
   {
     case 23:
@@ -2104,6 +2098,13 @@ bool CAMLDisplay::aml_mode_to_resolution(const char* mode,
       res->fRefreshRate = (float)rrate;
       break;
   }
+
+  const bool native = aml_gui_native_for(nativeGui, width, height, res->fRefreshRate);
+  res->iWidth  = std::min(native ? width  : (width  <= 1920 ? width  : width  / 2), 3840);
+  res->iHeight = std::min(native ? height : (height <= 1080 ? height : height / 2), 2160);
+  res->iScreenWidth = width;
+  res->iScreenHeight = height;
+  res->dwFlags = (*smode == 'p') ? D3DPRESENTFLAG_PROGRESSIVE : D3DPRESENTFLAG_INTERLACED;
 
   res->bFullScreen   = true;
   res->iSubtitles    = (int)(0.965 * res->iHeight);

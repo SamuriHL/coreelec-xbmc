@@ -387,6 +387,10 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff)
     }
 
     bool allowResolutionChangeOnStop = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_ON_START;
+#if defined(HAS_LIBAMCODEC)
+    const bool guiResized = !m_bFullScreenVideo && !appPlayer->IsPlayingVideo() &&
+                            aml_gui_fallback_playing(false, "stop");
+#endif
     RESOLUTION targetResolutionOnStop = RES_DESKTOP;
     if (bTriggerUpdateRes)
       appPlayer->TriggerUpdateResolution();
@@ -407,6 +411,14 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff)
 #endif
       SetVideoResolution(targetResolutionOnStop, false);
     }
+#if defined(HAS_LIBAMCODEC)
+    // no desktop set follows: the current mode again, at its native GUI size
+    else if (guiResized && !bTriggerUpdateRes)
+    {
+      OUTPUT::CRequestOrigin requestOrigin("gui-native");
+      SetVideoResolution(m_Resolution, false);
+    }
+#endif
   }
   else
   {

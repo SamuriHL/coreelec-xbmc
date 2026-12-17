@@ -26,6 +26,7 @@
 #include "ServiceBroker.h"
 #include "utils/RegExp.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "platform/linux/SysfsPath.h"
@@ -158,6 +159,102 @@ bool aml_graphics_plane_validated()
   // showed only the boot splash; graphicsplane 0 brought it back (2026-12-10)
   const int id = aml_get_cpufamily_id();
   return aml_presentation_validated() && (id == AML_S6 || id == AML_G12B);
+}
+
+namespace
+{
+std::atomic<bool> s_guiFallbackArmed{false};
+struct SGuiRowSaved
+{
+  int width;
+  int height;
+  int subtitles;
+  OVERSCAN overscan;
+};
+std::map<std::string, SGuiRowSaved> s_guiRowsSaved; // main only
+
+bool GuiFallbackRow(int screenWidth, int screenHeight, float refreshRate)
+{
+  return screenWidth >= 3840 && screenHeight >= 2160 && refreshRate > 30.01f;
+}
+
+void ScaleGuiRow(RESOLUTION_INFO& info, int width, int height)
+{
+  const double sx = static_cast<double>(width) / info.iWidth;
+  const double sy = static_cast<double>(height) / info.iHeight;
+  info.Overscan.left = static_cast<int>(std::lround(info.Overscan.left * sx));
+  info.Overscan.right = static_cast<int>(std::lround(info.Overscan.right * sx));
+  info.Overscan.top = static_cast<int>(std::lround(info.Overscan.top * sy));
+  info.Overscan.bottom = static_cast<int>(std::lround(info.Overscan.bottom * sy));
+  info.iSubtitles = static_cast<int>(std::lround(info.iSubtitles * sy));
+  info.iWidth = width;
+  info.iHeight = height;
+}
+} // namespace
+
+bool aml_gui_fallback_mode(int screenWidth, int screenHeight, float refreshRate)
+{
+  return s_guiFallbackArmed.load(std::memory_order_acquire) &&
+         GuiFallbackRow(screenWidth, screenHeight, refreshRate);
+}
+
+bool aml_gui_native_for(bool settingNative, int screenWidth, int screenHeight, float refreshRate)
+{
+  return settingNative && !aml_gui_fallback_mode(screenWidth, screenHeight, refreshRate);
+}
+
+bool aml_gui_fallback_playing(bool playing, const char* why)
+{
+  static const bool g12b = aml_get_cpufamily_id() == AML_G12B;
+  const auto settings = CServiceBroker::GetSettingsComponent();
+  if (!g12b || !settings)
+    return false;
+  const bool armed =
+      playing &&
+      settings->GetSettings()->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING) &&
+      settings->GetAdvancedSettings()->m_gui1080pForHighRefreshVideo;
+  if (armed == s_guiFallbackArmed.load(std::memory_order_acquire))
+    return false;
+
+  // set first: a row the probe makes meanwhile comes out of aml_mode_to_resolution sized for it
+  s_guiFallbackArmed.store(armed, std::memory_order_release);
+  CDisplaySettings& display = CDisplaySettings::GetInstance();
+  int changed = 0;
+  for (size_t i = RES_DESKTOP; i < display.ResolutionInfoSize(); i++)
+  {
+    RESOLUTION_INFO& info = display.GetResolutionInfo(i);
+    if (!GuiFallbackRow(info.iScreenWidth, info.iScreenHeight, info.fRefreshRate) ||
+        info.iWidth <= 0 || info.iHeight <= 0)
+      continue;
+    if (armed)
+    {
+      if (info.iWidth <= 1920)
+        continue;
+      s_guiRowsSaved[info.strId] = {info.iWidth, info.iHeight, info.iSubtitles, info.Overscan};
+      ScaleGuiRow(info, 1920, 1080);
+    }
+    else
+    {
+      if (info.iWidth != 1920 || info.iHeight != 1080)
+        continue;
+      const auto saved = s_guiRowsSaved.find(info.strId);
+      if (saved != s_guiRowsSaved.end())
+      {
+        info.iWidth = saved->second.width;
+        info.iHeight = saved->second.height;
+        info.iSubtitles = saved->second.subtitles;
+        info.Overscan = saved->second.overscan;
+      }
+      else
+        ScaleGuiRow(info, std::min(info.iScreenWidth, 3840), std::min(info.iScreenHeight, 2160));
+    }
+    changed++;
+  }
+  if (!armed)
+    s_guiRowsSaved.clear();
+  CLog::Log(LOGINFO, "GUIFALLBACK {} ({}): {} rows re-sized", armed ? "1920x1080 GUI" : "native GUI",
+            why, changed);
+  return changed > 0;
 }
 
 static std::atomic<bool> s_knobForceProcess{false};

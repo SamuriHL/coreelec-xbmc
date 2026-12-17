@@ -421,6 +421,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_guiVisualizeDirtyRegions;
     int  m_guiAlgorithmDirtyRegions;
     bool m_guiSmartRedraw;
+    bool m_gui1080pForHighRefreshVideo{true};
     int32_t m_guiAnisotropicFiltering{0};
     bool m_guiFrontToBackRendering{true};
     bool m_guiGeometryClear{false};

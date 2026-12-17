@@ -239,6 +239,14 @@ uint64_t s_shadowDiff{0};
 uint64_t s_shadowRaced{0};
 uint64_t s_shadowRacedDiff{0};
 
+// W's jobs: the backup is the last window's (sized) value, the setting is the published one
+bool GuiNativeOnW(bool backup, const RESOLUTION_INFO& res)
+{
+  const DISPLAYSTATE::GuiInputs inputs = DISPLAYSTATE::GetGuiInputs();
+  return aml_gui_native_for(inputs.published ? inputs.nativeGui : backup, res.iScreenWidth,
+                            res.iScreenHeight, res.fRefreshRate);
+}
+
 bool DriveShadowOn()
 {
   static const bool on = []
@@ -624,7 +632,10 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   int fractional_rate = (res.fRefreshRate == floor(res.fRefreshRate)) ? 0 : 1;
   int cur_fractional_rate = m_amlDisplay->aml_get_drmProperty("FRAC_RATE_POLICY", DRM_MODE_OBJECT_CONNECTOR);
 
-  bool nativeGUI = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING);
+  bool nativeGUI = aml_gui_native_for(
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING),
+      res.iScreenWidth, res.iScreenHeight, res.fRefreshRate);
 
   MAINCOUPLING("GC GetHDRType");
   StreamHdrType hdrType = CServiceBroker::GetWinSystem()->GetGfxContext().GetHDRType();
@@ -1162,8 +1173,10 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
   job->fullScreen = fullScreen;
   MAINCOUPLING("GC GetStereoMode");
   job->stereo = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
-  job->nativeGUI = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-      CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING);
+  job->nativeGUI = aml_gui_native_for(
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING),
+      res.iScreenWidth, res.iScreenHeight, res.fRefreshRate);
   MAINCOUPLING("GC GetHDRType");
   job->hdrType = CServiceBroker::GetWinSystem()->GetGfxContext().GetHDRType();
   job->hotplug = m_amlDisplay->GetHotPlug();
@@ -2523,7 +2536,7 @@ void CWinSystemAmlogicGLESContext::RunRestoreOnW(SHotplugReply& reply,
   job->fullScreen = backups.fullScreen;
   job->stereo = DISPLAYSTATE::GetGuiInputs().stereoMode;
   job->hdrType = backups.hdrType;
-  job->nativeGUI = backups.nativeGUI;
+  job->nativeGUI = GuiNativeOnW(backups.nativeGUI, res);
   job->hotplug = true;
   job->route = DarkRouteOf(reply);
   job->delay = OUTPUT::CSettingsMirror::Get().GetInt("videoscreen.delayrefreshchange");
@@ -3145,7 +3158,7 @@ void CWinSystemAmlogicGLESContext::RunStartJob(
   job->fullScreen = start->fullScreen;
   job->stereo = start->stereo;
   job->hdrType = start->hdrType;
-  job->nativeGUI = backups.nativeGUI;
+  job->nativeGUI = GuiNativeOnW(backups.nativeGUI, start->res);
   job->fracRequest = start->fracRequest;
   job->filmStart = start->filmStart;
   job->midLock = start->midplay;

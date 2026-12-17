@@ -78,6 +78,14 @@ bool aml_presentation_validated();
 // the SoCs the GUI graphics plane route is validated on (S6, G12B), by SoC id
 // only: the experimental opt-in does not turn it on (its planes differ per SoC)
 bool aml_graphics_plane_validated();
+// G12B with the native GUI: while a video plays, a mode of 3840x2160 or more above 30 Hz gets a
+// 1920x1080 GUI. A 4K GUI plane beside heavy video above 30 Hz runs short of display bandwidth
+// (pannal 81cad16053). Opt-out: advancedsettings <highrefreshvideoguifallback>.
+bool aml_gui_fallback_mode(int screenWidth, int screenHeight, float refreshRate);
+//! the setting, unless the fallback holds for this mode
+bool aml_gui_native_for(bool settingNative, int screenWidth, int screenHeight, float refreshRate);
+//! main only: re-sizes the GUI of the rows the fallback covers; true when rows changed
+bool aml_gui_fallback_playing(bool playing, const char* why);
 // 5.K (D-G2-7): kernel patch 0029's aml_media.knob_force_process. Written once at init
 // (before W starts): 1 on a validated SoC, 0 with special://profile/knobforce_off or elsewhere
 // (the kernel then behaves as unpatched). aml_knob_force_process(): the patch is present and 1
