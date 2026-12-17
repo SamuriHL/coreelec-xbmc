@@ -824,7 +824,7 @@ bool CWinSystemAmlogicGLESContext::CreateSurfaceTail(const RESOLUTION_INFO& res,
   const bool surfaceEpoch = afterBootSet && SurfaceEpochOn() && m_coordinator;
   if (surfaceEpoch)
     m_surfaceEpoch = m_coordinator->UiEpoch();
-  m_guiLockCap = 0;
+  ResetGuiLockCap(res.iWidth, res.iHeight, format);
   if (!m_amlGBMUtils->CreateSurface(
           res.iWidth, res.iHeight, format, afterBootSet,
           surfaceEpoch ? std::optional<uint64_t>(m_surfaceEpoch) : std::nullopt))
@@ -1968,7 +1968,7 @@ bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job,
   // 6. the new surface, with the job's epoch (never main's own)
   uint32_t format = m_pGLContext->GetConfigAttrib(EGL_NATIVE_VISUAL_ID);
   m_surfaceEpoch = newEpoch;
-  m_guiLockCap = 0;
+  ResetGuiLockCap(size.iWidth, size.iHeight, format);
   // SM6: a failure here is "done, handler failed": no surface, presentation not ready, C's
   // buffer up, GC restored by the caller (no WINDOW_RESIZE); no detach or hold (R4-L3)
   bool created = m_amlGBMUtils->CreateSurface(size.iWidth, size.iHeight, format, true, newEpoch);
@@ -3738,6 +3738,14 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   if (!swapped && (++s_swapFails <= 5 || s_swapFails % 100 == 0))
     CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI swap failed ({:#x}) holding {} buffers, n={}",
               swapError, m_guiLocked, s_swapFails);
+  // review: a swap that succeeds holding the cap proves the cap wrong (a transient failure, a
+  // leaked count): main stops waiting for a flip that may never come
+  if (swapped && m_guiLockCap && m_guiLocked >= m_guiLockCap)
+  {
+    CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI swap succeeded holding {} buffers: limit {} cleared",
+              m_guiLocked, m_guiLockCap);
+    m_guiLockCap = 0;
+  }
   if (swapError == EGL_BAD_ALLOC && m_guiLocked > 0 &&
       (!m_guiLockCap || m_guiLocked < m_guiLockCap))
   {
@@ -4196,6 +4204,17 @@ bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
   }
 
   return m_guiCompositing;
+}
+
+void CWinSystemAmlogicGLESContext::ResetGuiLockCap(int width, int height, uint32_t format)
+{
+  // a mode set rebuilds the surface at the same size: the limit holds (no frame lost to relearn
+  // it). A wrong one clears itself at the next swap that succeeds holding it
+  const uint64_t surface = (static_cast<uint64_t>(width & 0xffff) << 48) |
+                           (static_cast<uint64_t>(height & 0xffff) << 32) | format;
+  if (surface != m_guiLockCapSurface)
+    m_guiLockCap = 0;
+  m_guiLockCapSurface = surface;
 }
 
 bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()

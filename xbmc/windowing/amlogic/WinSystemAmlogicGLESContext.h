@@ -167,6 +167,9 @@ private:
   // the most GUI buffers main may hold when it draws: a swap failed with EGL_BAD_ALLOC holding
   // this many (native 4K: Mali cannot allocate a third buffer). 0 = no limit seen
   int m_guiLockCap{0};
+  // the surface the limit was learned on: kept across rebuilds of the same size and format
+  uint64_t m_guiLockCapSurface{0};
+  void ResetGuiLockCap(int width, int height, uint32_t format);
   bool WaitForGuiBuffer();
   //! 5.B2-1 log only: m_guiLocked at the last surface detach; the set whose count is logged
   //! after its repaint frames

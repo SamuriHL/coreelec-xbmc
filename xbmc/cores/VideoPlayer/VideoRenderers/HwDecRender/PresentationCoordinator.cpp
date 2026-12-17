@@ -1123,6 +1123,8 @@ void CPresentationCoordinator::AbandonLostCommit(int detached)
     state.committedTag = 0;
     state.inCommit = false;
   }
+  // a waiting main takes the returned GUI buffer now (WaitUiReturned)
+  m_uiCond.notify_all();
 }
 
 void CPresentationCoordinator::ReclaimPlane(int plane)
@@ -2594,6 +2596,8 @@ void CPresentationCoordinator::CommitWorker()
         state.committedCOwned = false;
         state.committedTag = 0;
       }
+      // a waiting main takes the returned GUI buffer now (WaitUiReturned)
+      m_uiCond.notify_all();
       // GT-6: the OSD hold's clears go again at C's next slot
       if (m_osdHold.active && m_osdHold.commitTag == tag)
       {
