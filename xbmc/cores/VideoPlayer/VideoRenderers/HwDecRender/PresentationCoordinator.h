@@ -188,6 +188,11 @@ public:
   bool GraphicsRefused() const { return m_graphicsRejected; }
   //! 5.B3-10a: moves when C wants a fresh graphics frame for a suspect plane's retry
   uint64_t GraphicsResubmit() const { return m_gfxResubmit.load(); }
+  //! G: the size its frames are scanned out at; C's graphics clear takes it too
+  void SetGraphicsSize(int width, int height)
+  {
+    m_gfxSize = static_cast<uint32_t>(width) << 16 | static_cast<uint32_t>(height);
+  }
   //! GUNTIMED: special://profile/guntimed_log, read once at Start
   static bool UntimedLog();
   //! GUNTIMED: the plane's next submit carries these posts to the flip that shows them
@@ -376,7 +381,8 @@ private:
     int height = 0;
   };
 
-  //! A cleared (all 0) dumb buffer that every clear of its size and format shares: CBUF and
+  //! A cleared (all 0) dumb buffer that every clear of its size shares (32 bits a pixel,
+  //! 0 in every format): CBUF and
   //! the regime's UI clear are each an fb of their own (C tells them apart by fb), on one
   //! memory. Each fb holds its own reference to the buffer (am_meson_fb_create), so the memory
   //! goes when the handle is closed and the last fb is removed
@@ -386,12 +392,11 @@ private:
     uint32_t pitch = 0;
     int width = 0;
     int height = 0;
-    uint32_t format = 0;
   };
   std::mutex m_clearMemMutex; //!< leaf: nothing else is taken under it
   std::vector<ClearMemory> m_clearMem;
   static constexpr size_t CLEAR_MEMORIES = 2;
-  bool ClearMemoryFor(int width, int height, uint32_t format, ClearMemory& memory);
+  bool ClearMemoryFor(int width, int height, ClearMemory& memory);
   void CloseClearMemory(uint32_t handle);
 
   //! the video frame on screen from a vblank on
@@ -717,6 +722,7 @@ private:
   int m_gfxRetriesRefused = 0;
   int m_gfxSuspectLogs = 0;
   std::atomic<uint64_t> m_gfxResubmit{0};
+  std::atomic<uint32_t> m_gfxSize{1920u << 16 | 1080u}; //!< width << 16 | height
 
   // 5.B2-4, under m_uiMutex: the UI surface epoch (0: off, or before the first set)
   // and C's cleared buffer

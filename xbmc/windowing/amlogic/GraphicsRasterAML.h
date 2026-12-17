@@ -104,6 +104,9 @@ public:
   //! frees every GL object (the context must be current)
   void Deinit();
   bool Ready() const { return m_ready; }
+  //! the plane size of the next draws (the pre-encode buffer follows); false: it could not be
+  //! made, and the size is as before
+  bool SetSize(int width, int height);
 
   //! the regime of the next draws: an epoch change empties the texture cache, a peak change
   //! rebuilds the composite's LUTs (M6). true when either happened (a cold composition)
@@ -209,8 +212,8 @@ private:
   void SelfTestPlane(int& total);
   bool EnsureCheckTarget();
 
-  const int m_width;
-  const int m_height;
+  int m_width;
+  int m_height;
   bool m_ready = false;
   bool m_flipY = false;
   //! a plane row in NDC: GL's y runs up, the plane's rows down (flipped FBO: the same way)

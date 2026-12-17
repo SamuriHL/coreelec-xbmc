@@ -422,7 +422,7 @@ void CGraphicsPlaneAML::ReleaseReturned()
   m_returned.clear();
 }
 
-gbm_bo* CGraphicsPlaneAML::RingBoFromHeap(int& fd, uint32_t& stride)
+gbm_bo* CGraphicsPlaneAML::RingBoFromHeap(const char* heapName, int& fd, uint32_t& stride)
 {
   // RC27 panic (both SoCs, ring teardown at Kodi stop: dma_direct_unmap_sg <-
   // meson_cma_heap_unmap_dma_buf <- meson_gem_object_free <- drm_gem_dmabuf_release): a meson
@@ -433,31 +433,32 @@ gbm_bo* CGraphicsPlaneAML::RingBoFromHeap(int& fd, uint32_t& stride)
   // buffer comes from the dma-buf heap itself, as Mali's own bos do from heap-gfx (its heap
   // gives each attachment its own table), and meson imports it for the fb like those
   fd = -1;
-  stride = (WIDTH * 4 + 63) & ~63u;
-  const int heap = open("/dev/dma_heap/heap-fb", O_RDWR | O_CLOEXEC);
+  stride = (m_ringWidth * 4 + 63) & ~63u;
+  const int heap = open((std::string("/dev/dma_heap/") + heapName).c_str(), O_RDWR | O_CLOEXEC);
   if (heap < 0)
   {
-    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING heap-fb: open: {}", strerror(errno));
+    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING {}: open: {}", heapName, strerror(errno));
     return nullptr;
   }
   struct dma_heap_allocation_data alloc = {};
-  alloc.len = (static_cast<uint64_t>(stride) * HEIGHT + 4095) & ~4095ull;
+  alloc.len = (static_cast<uint64_t>(stride) * m_ringHeight + 4095) & ~4095ull;
   alloc.fd_flags = O_RDWR | O_CLOEXEC;
   const int ret = ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &alloc);
   const int allocErrno = errno;
   close(heap);
   if (ret != 0)
   {
-    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING heap-fb: alloc: {}", strerror(allocErrno));
+    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING {}: alloc: {}", heapName, strerror(allocErrno));
     return nullptr;
   }
   fd = static_cast<int>(alloc.fd);
-  struct gbm_import_fd_data data = {fd, WIDTH, HEIGHT, stride, m_format};
+  struct gbm_import_fd_data data = {fd, static_cast<uint32_t>(m_ringWidth),
+                                    static_cast<uint32_t>(m_ringHeight), stride, m_format};
   gbm_bo* bo = gbm_bo_import(m_device, GBM_BO_IMPORT_FD, &data,
                              GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
   if (!bo)
   {
-    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING heap-fb: gbm_bo_import failed");
+    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING {}: gbm_bo_import failed", heapName);
     close(fd);
     fd = -1;
   }
@@ -506,6 +507,25 @@ void CGraphicsPlaneAML::LogHeapState(const char* why) const
 
 bool CGraphicsPlaneAML::InitRing()
 {
+  bool on = false;
+  if (!m_ring4kFailed && RingWants4K())
+  {
+    on = MakeRing(WIDTH_4K, HEIGHT_4K);
+    m_ring4kFailed = !on;
+    if (!on)
+      GRAPHICSTICK::GTLogF(LOGWARNING, "GRING no 4K ring: 1080p until Kodi restarts");
+  }
+  if (!on)
+    on = MakeRing(WIDTH, HEIGHT);
+  PickDrawSize();
+  return on;
+}
+
+bool CGraphicsPlaneAML::MakeRing(int width, int height)
+{
+  m_ringWidth = width;
+  m_ringHeight = height;
+  const bool is4k = width > WIDTH;
   auto createImage =
       reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
   auto targetTexture = reinterpret_cast<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>(
@@ -526,9 +546,20 @@ bool CGraphicsPlaneAML::InitRing()
     // only. heap-fb first, from its dma-buf heap (RingBoFromHeap: never a meson GEM export)
     int fd = -1;
     uint32_t stride = 0;
-    buffer.bo = RingBoFromHeap(fd, stride);
+    const char* heap = is4k && i >= RING_4K_FB ? "heap-codecmm" : "heap-fb";
+    buffer.bo = RingBoFromHeap(heap, fd, stride);
+    if (!buffer.bo && is4k && i < RING_4K_FB)
+    {
+      heap = "heap-codecmm";
+      buffer.bo = RingBoFromHeap(heap, fd, stride);
+    }
     if (buffer.bo)
       buffer.dmabuf = fd;
+    else if (is4k)
+    {
+      why = "no 4K buffer";
+      break;
+    }
     else
     {
       // GBM's own (heap-gfx): linear, as the EGL import passes no modifier
@@ -546,9 +577,9 @@ bool CGraphicsPlaneAML::InitRing()
       stride = gbm_bo_get_stride(buffer.bo);
     }
     const EGLint attribs[] = {EGL_WIDTH,
-                              WIDTH,
+                              width,
                               EGL_HEIGHT,
-                              HEIGHT,
+                              height,
                               EGL_LINUX_DRM_FOURCC_EXT,
                               static_cast<EGLint>(m_format),
                               EGL_DMA_BUF_PLANE0_FD_EXT,
@@ -622,23 +653,23 @@ bool CGraphicsPlaneAML::InitRing()
                 reinterpret_cast<const char*>(&m_format), boModifier, gbm_bo_get_stride(buffer.bo));
       why = "addfb";
     }
-    else if (i == 0)
-      GRAPHICSTICK::GTLogF(LOGINFO, "GRING buffer 0: {} target, format {:.4s} modifier {:#x} stride {}, {}",
+    else if (i == 0 || (is4k && i == RING_4K_FB))
+      GRAPHICSTICK::GTLogF(LOGINFO, "GRING buffer {}: {} target, format {:.4s} modifier {:#x} stride {}, {}", i,
                 buffer.renderbuffer ? "renderbuffer" : "texture",
                 reinterpret_cast<const char*>(&m_format), boModifier, stride,
-                buffer.dmabuf >= 0 ? "dma-buf heap-fb" : "GBM (heap-gfx)");
+                buffer.dmabuf >= 0 ? heap : "GBM (heap-gfx)");
   }
   if (why)
   {
     // never a partial ring
     LogHeapState(why);
     DeinitRing();
-    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING off ({}): the route draws on the surface ({} buffers)", why,
-              LOCK_CAP);
+    GRAPHICSTICK::GTLogF(LOGWARNING, "GRING off ({}, {}x{}): the route draws on the surface ({} buffers)",
+              why, width, height, LOCK_CAP);
     return false;
   }
-  GRAPHICSTICK::GTLogF(LOGINFO, "GRING on: {} scanout buffers {}x{} ({:.1f} MB), G's own", RING_SIZE, WIDTH,
-            HEIGHT, RING_SIZE * WIDTH * HEIGHT * 4 / 1048576.0);
+  GRAPHICSTICK::GTLogF(LOGINFO, "GRING on: {} scanout buffers {}x{} ({:.1f} MB), G's own", RING_SIZE, width,
+            height, RING_SIZE * 4.0 * width * height / 1048576.0);
   return true;
 }
 
@@ -651,8 +682,25 @@ void CGraphicsPlaneAML::RetryRing()
     GRAPHICSTICK::GTLogF(LOGINFO, "GRING retry deferred: a route start is pending");
     return;
   }
+  if (RingOn())
+  {
+    if (m_ring4kFailed || RingWants4K() == (m_ringWidth == WIDTH_4K))
+      return; // changed back meanwhile
+    // a ring of the other size: first none of it at C. A cleared surface frame takes the place
+    // of the ring's last one on the plane
+    if (RouteFree() < RING_SIZE)
+    {
+      if (m_lastFromRing && SubmitFrame(false, MonotonicNs()))
+        m_lastFromRing = false;
+      m_ringRetryAtNs = MonotonicNs() + 100000000;
+      return;
+    }
+    GRAPHICSTICK::GTLogF(LOGINFO, "GRING {}x{} goes: the GUI scaling changed", m_ringWidth,
+                         m_ringHeight);
+    DeinitRing();
+  }
   m_ringRetries++;
-  const std::string why = "retry " + std::to_string(m_ringRetries) + " after a route end";
+  const std::string why = "retry " + std::to_string(m_ringRetries) + " (idle)";
   LogHeapState(why.c_str());
   const int64_t start = MonotonicNs();
   const bool on = InitRing();
@@ -745,7 +793,7 @@ bool CGraphicsPlaneAML::RouteTakeFrame(
   fb = FbFromBo(bo);
   const int refuseAt = OUTPUT::TestGraphicsRefuseAt();
   const bool refused = refuseAt > 0 && fb && (m_submits >= refuseAt || ++m_submits >= refuseAt);
-  req = fb ? m_amlDisplay->BuildOverlayRequest(fb, WIDTH, HEIGHT, refused) : nullptr;
+  req = fb ? m_amlDisplay->BuildOverlayRequest(fb, m_drawWidth, m_drawHeight, refused) : nullptr;
   if (!req)
   {
     if (fence >= 0)
@@ -755,6 +803,7 @@ bool CGraphicsPlaneAML::RouteTakeFrame(
     return false;
   }
   m_ring[slot].free = false;
+  m_lastFromRing = true;
   return true;
 }
 
@@ -1010,7 +1059,9 @@ void CGraphicsPlaneAML::UpdateTextures()
 // then scaled from the GUI's space to the plane
 CRect CGraphicsPlaneAML::Place(const CDVDOverlayImage& o,
                                const STexture& texture,
-                               const SHdrGraphics& g) const
+                               const SHdrGraphics& g,
+                               int planeWidth,
+                               int planeHeight) const
 {
   const CRect& rs = g.source;
   const CRect& rd = g.dest;
@@ -1077,8 +1128,8 @@ CRect CGraphicsPlaneAML::Place(const CDVDOverlayImage& o,
               r.x1 + texture.crop.x2 * bx, r.y1 + texture.crop.y2 * by);
   }
 
-  const float toPlaneX = WIDTH / g.width;
-  const float toPlaneY = HEIGHT / g.height;
+  const float toPlaneX = planeWidth / g.width;
+  const float toPlaneY = planeHeight / g.height;
   return CRect(r.x1 * toPlaneX, r.y1 * toPlaneY, r.x2 * toPlaneX, r.y2 * toPlaneY);
 }
 
@@ -1099,7 +1150,8 @@ void CGraphicsPlaneAML::DrawGraphics()
     const auto it = m_textures.find(image.get());
     if (it == m_textures.end() || !it->second.texture)
       continue;
-    const CRect r = Place(static_cast<const CDVDOverlayImage&>(*image), it->second, m_shown);
+    const CRect r = Place(static_cast<const CDVDOverlayImage&>(*image), it->second, m_shown,
+                          WIDTH, HEIGHT);
     if (r.IsEmpty())
       continue;
 
@@ -1184,6 +1236,7 @@ void CGraphicsPlaneAML::ShadowDraw()
   regime.limited = published.limited;
   regime.peak = published.peak;
   regime.hlg = DISPLAYSTATE::TagKnobs(shadowTag).osdHlg;
+  m_raster->SetSize(WIDTH, HEIGHT);
   m_raster->ResetCounters();
   const bool cold = m_raster->SetRegime(regime) || m_shadowComps == 0;
   std::vector<std::shared_ptr<CDVDOverlay>> images;
@@ -1198,7 +1251,8 @@ void CGraphicsPlaneAML::ShadowDraw()
     box.width = texture->width;
     box.height = texture->height;
     box.crop = texture->crop;
-    const CRect rect = Place(static_cast<const CDVDOverlayImage&>(*image), box, m_shown);
+    const CRect rect = Place(static_cast<const CDVDOverlayImage&>(*image), box, m_shown, WIDTH,
+                             HEIGHT);
     if (rect.IsEmpty())
       continue;
     images.push_back(image);
@@ -1273,6 +1327,48 @@ bool IsLibass(const CDVDOverlay& o)
   return o.IsOverlayType(DVDOVERLAY_TYPE_TEXT) || o.IsOverlayType(DVDOVERLAY_TYPE_SSA);
 }
 } // namespace
+
+bool CGraphicsPlaneAML::RingWants4K() const
+{
+  if (!DISPLAYSTATE::GetGuiInputs().nativeGui)
+    return false;
+  // a film in a 1080p mode draws in part of the 4K buffers: the ring is not made again for it
+  if (RingOn() && m_ringWidth == WIDTH_4K)
+    return true;
+  float width = 0.0f;
+  float height = 0.0f;
+  GuiSize(width, height);
+  return width >= WIDTH_4K && height >= HEIGHT_4K;
+}
+
+void CGraphicsPlaneAML::PickDrawSize()
+{
+  int width = WIDTH;
+  int height = HEIGHT;
+  if (RingOn() && m_ringWidth == WIDTH_4K)
+  {
+    float guiWidth = 0.0f;
+    float guiHeight = 0.0f;
+    GuiSize(guiWidth, guiHeight);
+    if (guiWidth >= WIDTH_4K && guiHeight >= HEIGHT_4K)
+    {
+      width = WIDTH_4K;
+      height = HEIGHT_4K;
+    }
+  }
+  if (m_raster && !m_raster->SetSize(width, height))
+  {
+    width = WIDTH;
+    height = HEIGHT;
+    m_raster->SetSize(width, height);
+  }
+  if (width == m_drawWidth && height == m_drawHeight)
+    return;
+  m_drawWidth = width;
+  m_drawHeight = height;
+  m_coordinator->SetGraphicsSize(width, height);
+  GRAPHICSTICK::GTLogF(LOGINFO, "GRING the route draws {}x{}", width, height);
+}
 
 CGraphicsRasterAML::SRegime CGraphicsPlaneAML::RouteRegime()
 {
@@ -1447,6 +1543,7 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   if (RouteFree() <= 0)
     return false;
   const int64_t drawStart = MonotonicNs(); // GT-D15 measurement (GPLACE draw_us)
+  PickDrawSize();
   const CGraphicsRasterAML::SRegime regime = RouteRegime();
   m_raster->SetRegime(regime);
   GRAPHICSTICK::SRects rects = RouteRects(comp);
@@ -1489,7 +1586,8 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
     box.width = texture->width;
     box.height = texture->height;
     box.crop = texture->crop;
-    const CRect rect = Place(static_cast<const CDVDOverlayImage&>(*image), box, g);
+    const CRect rect = Place(static_cast<const CDVDOverlayImage&>(*image), box, g, m_drawWidth,
+                             m_drawHeight);
     if (rect.IsEmpty())
       return false;
     kept.push_back(image);
@@ -1505,8 +1603,8 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
     for (const std::shared_ptr<CDVDOverlay>& image : comp.untimed)
       if (image->IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
         visible |= place(image, area);
-    const float toPlaneX = WIDTH / area.width;
-    const float toPlaneY = HEIGHT / area.height;
+    const float toPlaneX = m_drawWidth / area.width;
+    const float toPlaneY = m_drawHeight / area.height;
     for (const std::shared_ptr<const OVERLAY::SQuads>& quads : comp.glyphs)
     {
       if (!quads)
@@ -1534,7 +1632,7 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   int slot = -1;
   if (!RouteBeginDraw(slot))
     return false;
-  glViewport(0, 0, WIDTH, HEIGHT);
+  glViewport(0, 0, m_drawWidth, m_drawHeight);
   glDisable(GL_SCISSOR_TEST);
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -1577,9 +1675,11 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
 bool CGraphicsPlaneAML::SubmitClear(uint64_t serial)
 {
   int slot = -1;
+  // before the target is bound: a new size makes the raster's buffer again
+  PickDrawSize();
   if (RouteFree() <= 0 || !RouteBeginDraw(slot))
     return false;
-  glViewport(0, 0, WIDTH, HEIGHT);
+  glViewport(0, 0, m_drawWidth, m_drawHeight);
   glDisable(GL_SCISSOR_TEST);
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -2649,6 +2749,7 @@ void CGraphicsPlaneAML::Process()
   // after the plane is up: the self-test holds G, not its start
   if (m_raster && m_selfTest)
   {
+    m_raster->SetSize(WIDTH, HEIGHT);
     m_raster->SelfTest();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, WIDTH, HEIGHT);
@@ -2746,6 +2847,10 @@ void CGraphicsPlaneAML::Process()
       // GT-4: the route's end clear goes before route C's next frame
       if (m_routeEndClearOwed && SubmitClear(0))
         m_routeEndClearOwed = false;
+      // the GUI scaling changed, or the GUI's size was not known at G's start
+      if (!m_ringRetryAtNs && RingOn() && !m_ring4kFailed &&
+          RingWants4K() != (m_ringWidth == WIDTH_4K))
+        m_ringRetryAtNs = MonotonicNs() + RING_RETRY_DELAY_NS;
       if (m_ringRetryAtNs && !m_routeEndClearOwed && MonotonicNs() >= m_ringRetryAtNs)
         RetryRing();
       if (TakeShown())

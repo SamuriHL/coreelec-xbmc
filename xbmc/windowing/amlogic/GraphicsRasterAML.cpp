@@ -426,6 +426,30 @@ bool CGraphicsRasterAML::BuildLUTs(float peak, bool hlg)
   return true;
 }
 
+bool CGraphicsRasterAML::SetSize(int width, int height)
+{
+  if (width == m_width && height == m_height)
+    return true;
+  const auto apply = [this](int w, int h)
+  {
+    if (m_preFbo)
+      glDeleteFramebuffers(1, &m_preFbo);
+    if (m_preTexture)
+      glDeleteTextures(1, &m_preTexture);
+    m_preFbo = m_preTexture = 0;
+    m_width = w;
+    m_height = h;
+    return EnsurePreEncode();
+  };
+  const int oldWidth = m_width;
+  const int oldHeight = m_height;
+  if (apply(width, height))
+    return true;
+  if (!apply(oldWidth, oldHeight))
+    m_ready = false;
+  return false;
+}
+
 bool CGraphicsRasterAML::EnsurePreEncode()
 {
   if (m_preFbo)

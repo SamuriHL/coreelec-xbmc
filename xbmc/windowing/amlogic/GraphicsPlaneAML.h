@@ -46,7 +46,8 @@ class CEGLFence;
  * \brief real_player graphics plane (docs/presentation_planes_design.md §17,
  * samurihl tree): the producer for osd1, under the GUI plane. It renders on
  * its own thread, in its own ES context (not shared with the GUI's) on the
- * GUI's EGLDisplay, into a fixed 1920x1080 GBM surface, and hands finished
+ * GUI's EGLDisplay, into a fixed 1920x1080 GBM surface (the route: its own
+ * ring, 3840x2160 under a GUI of that size), and hands finished
  * buffers to the presentation coordinator, which commits them with the GUI
  * plane. It releases its own buffers and never holds more than four (R5).
  * It shows the HDR disc graphics the GUI's video pass hands over (step 5b),
@@ -99,7 +100,12 @@ private:
   void UpdateTextures();
   void DrawGraphics();
   //! where the image goes on the plane, in plane pixels, over the video rects of g
-  CRect Place(const CDVDOverlayImage& image, const STexture& texture, const SHdrGraphics& g) const;
+  //! in pixels of a plane of planeWidth x planeHeight
+  CRect Place(const CDVDOverlayImage& image,
+              const STexture& texture,
+              const SHdrGraphics& g,
+              int planeWidth,
+              int planeHeight) const;
   //! draws and submits a frame; false when it could not be handed over. pts:
   //! the video frame a new composition goes with (placement count only)
   bool SubmitFrame(bool visible, int64_t nowNs, double pts = DVD_NOPTS_VALUE);
@@ -201,10 +207,11 @@ private:
     GLuint renderbuffer = 0; //!< when the driver cannot render to the image as a texture
     GLuint fbo = 0;
     bool free = true;
-    int dmabuf = -1; //!< its heap-fb dma-buf, kept while GBM's import of it lives; -1: GBM's own
+    int dmabuf = -1; //!< its heap's dma-buf, kept while GBM's import of it lives; -1: GBM's own
   };
   std::vector<SRingBuffer> m_ring;
   bool m_ringTried = false;
+  bool m_lastFromRing = false; //!< the plane's last frame is a ring buffer
   int m_ringRetries = 0; //!< GT-D22: one per route end while the ring is off
   //! GT-D22: when G, idle after a route end, tries the ring again (0: none owed). The delay lets
   //! the player release the decoder's buffers first, and keeps the CMA cost off any start
@@ -214,9 +221,28 @@ private:
   //! the ring, made at G's start (the route requested), retried after a route end while off;
   //! false: G's route draws on the surface (LOCK_CAP)
   bool InitRing();
-  //! one ring buffer from /dev/dma_heap/heap-fb, imported into GBM (and by it into DRM); nullptr
-  //! when that fails (GBM's own then: heap-gfx only)
-  gbm_bo* RingBoFromHeap(int& fd, uint32_t& stride);
+  bool MakeRing(int width, int height);
+  //! one ring buffer from a dma-buf heap, imported into GBM (and by it into DRM); nullptr
+  //! when that fails (1080p: GBM's own then, heap-gfx only)
+  gbm_bo* RingBoFromHeap(const char* heapName, int& fd, uint32_t& stride);
+
+  // A 3840x2160 GUI (DISABLEGUISCALING): the ring is 3840x2160 too, so text is not scaled up.
+  // Six are 190 MB: RING_4K_FB of them from heap-fb (whose rest is for the GUI's clears), the
+  // others from heap-codecmm, the DRM driver's own last choice for scanout. Never heap-gfx, the
+  // GUI surface's. Any failure: 1080p for the session
+  static constexpr int WIDTH_4K = 3840;
+  static constexpr int HEIGHT_4K = 2160;
+  static constexpr int RING_4K_FB = 3;
+  int m_ringWidth = 0; //!< the ring's buffers (0: never made)
+  int m_ringHeight = 0;
+  bool m_ring4kFailed = false;
+  //! what the route draws and C scans out of a ring buffer, from its first row: the buffer's
+  //! size, or 1080p in a 4K buffer while the GUI is smaller (a 1080p mode)
+  int m_drawWidth = 1920;
+  int m_drawHeight = 1080;
+  void PickDrawSize();
+  //! the ring should be 4K: the setting, and a 4K GUI seen since
+  bool RingWants4K() const;
   void LogHeapState(const char* why) const;
   void DeinitRing();
   //! GT-D22: one more attempt, logged with the heaps before and the outcome and time after

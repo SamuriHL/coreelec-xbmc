@@ -798,13 +798,12 @@ void CPresentationCoordinator::PrepareClearedUi(
 
 bool CPresentationCoordinator::ClearMemoryFor(int width,
                                               int height,
-                                              uint32_t format,
                                               ClearMemory& memory)
 {
   std::unique_lock lock(m_clearMemMutex);
   for (const ClearMemory& known : m_clearMem)
   {
-    if (known.width == width && known.height == height && known.format == format)
+    if (known.width == width && known.height == height)
     {
       memory = known;
       return true;
@@ -841,7 +840,7 @@ bool CPresentationCoordinator::ClearMemoryFor(int width,
     CloseClearMemory(create.handle);
     return false;
   }
-  memory = {create.handle, create.pitch, width, height, format};
+  memory = {create.handle, create.pitch, width, height};
   // the oldest goes (a GUI size since): its fbs keep its memory until they are removed
   if (m_clearMem.size() >= CLEAR_MEMORIES)
   {
@@ -866,7 +865,7 @@ void CPresentationCoordinator::CloseClearMemory(uint32_t handle)
 bool CPresentationCoordinator::CreateDumb(int width, int height, uint32_t format, DumbBuffer& dumb)
 {
   ClearMemory memory;
-  if (!ClearMemoryFor(width, height, format, memory))
+  if (!ClearMemoryFor(width, height, memory))
     return false;
   dumb.handle = 0; // the memory is m_clearMem's; the fb holds its own reference
   dumb.width = width;
@@ -2048,8 +2047,13 @@ bool CPresentationCoordinator::ArmKnobClears()
   DumbBuffer freshGfx;
   if (!ui.fb && CreateDumb(width, height, format, freshUi))
     ui = freshUi;
-  if (!gfx.fb &&
-      CreateDumb(GFX_WIDTH, GFX_HEIGHT, DRM_FORMAT_ARGB8888, freshGfx))
+  // G's size: the plane's scaler stays as G's frames have it. A buffer made at 1080p before G
+  // went to 4K is kept (its clear is scaled)
+  const uint32_t gfxSize = m_gfxSize;
+  const int gfxWidth = static_cast<int>(gfxSize >> 16);
+  const int gfxHeight = static_cast<int>(gfxSize & 0xffff);
+  if (!gfx.fb && CreateDumb(std::max(gfxWidth, GFX_WIDTH), std::max(gfxHeight, GFX_HEIGHT),
+                            DRM_FORMAT_ARGB8888, freshGfx))
     gfx = freshGfx;
   int srcWidth = 0;
   int srcHeight = 0;
@@ -2061,7 +2065,8 @@ bool CPresentationCoordinator::ArmKnobClears()
     uiReq = nullptr;
   }
   drmModeAtomicReqPtr gfxReq =
-      gfx.fb ? display->BuildOverlayRequest(gfx.fb, GFX_WIDTH, GFX_HEIGHT, false, false)
+      gfx.fb ? display->BuildOverlayRequest(gfx.fb, std::min(gfxWidth, gfx.width),
+                                            std::min(gfxHeight, gfx.height), false, false)
              : nullptr;
   bool stale;
   std::vector<DumbBuffer> extra;
