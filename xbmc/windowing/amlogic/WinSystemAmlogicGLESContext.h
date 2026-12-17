@@ -164,6 +164,10 @@ private:
   uint64_t m_hdrGraphicsSelfClears{0}; //!< main only: HdrGraphicsSelfClears
   //! GUI buffers locked for the coordinator, not yet released
   int m_guiLocked{0};
+  // the most GUI buffers main may hold when it draws: a swap failed with EGL_BAD_ALLOC holding
+  // this many (native 4K: Mali cannot allocate a third buffer). 0 = no limit seen
+  int m_guiLockCap{0};
+  bool WaitForGuiBuffer();
   //! 5.B2-1 log only: m_guiLocked at the last surface detach; the set whose count is logged
   //! after its repaint frames
   int m_guiDiscarded{0};

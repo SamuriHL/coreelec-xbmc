@@ -517,6 +517,13 @@ uint64_t CPresentationCoordinator::Submit(int plane,
   return seq;
 }
 
+bool CPresentationCoordinator::WaitUiReturned(std::chrono::milliseconds timeout)
+{
+  std::unique_lock lock = LOCKWAIT::Take(m_uiMutex, LOCKWAIT::UI);
+  return m_uiCond.wait_for(lock, timeout,
+                           [&] { return !m_planes[PLANE_UI].returned.empty() || m_bStop; });
+}
+
 bool CPresentationCoordinator::WaitTaken(uint64_t seq, std::chrono::milliseconds timeout)
 {
   std::unique_lock lock = LOCKWAIT::Take(m_uiMutex, LOCKWAIT::UI);
@@ -3346,6 +3353,8 @@ void CPresentationCoordinator::OnFlip(uint64_t tag, unsigned int sequence, int64
     m_uiCond.notify_all();
   }
   m_inFlight = false;
+  // a GUI buffer may have come back: main can draw into it (WaitUiReturned)
+  m_uiCond.notify_all();
   m_inCommitTag = 0;
   m_diagUnblockedNs = MonotonicNs();
   const double flip = static_cast<double>(MonotonicNs() - m_commitNs) / 1000.0;

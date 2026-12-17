@@ -112,6 +112,8 @@ public:
   }
   //! Waits until that submit leaves the queue: committed, replaced or dropped.
   bool WaitTaken(uint64_t seq, std::chrono::milliseconds timeout);
+  // main, before it draws a GUI frame: wait until C hands a GUI buffer back (a flip)
+  bool WaitUiReturned(std::chrono::milliseconds timeout);
   //! Buffers no longer on screen, for their producer to release.
   void TakeReturned(int plane, std::vector<gbm_bo*>& returned);
   //! the GUI plane's, each with the UI epoch it was submitted with

@@ -824,6 +824,7 @@ bool CWinSystemAmlogicGLESContext::CreateSurfaceTail(const RESOLUTION_INFO& res,
   const bool surfaceEpoch = afterBootSet && SurfaceEpochOn() && m_coordinator;
   if (surfaceEpoch)
     m_surfaceEpoch = m_coordinator->UiEpoch();
+  m_guiLockCap = 0;
   if (!m_amlGBMUtils->CreateSurface(
           res.iWidth, res.iHeight, format, afterBootSet,
           surfaceEpoch ? std::optional<uint64_t>(m_surfaceEpoch) : std::nullopt))
@@ -1967,6 +1968,7 @@ bool CWinSystemAmlogicGLESContext::RebuildGuiSurface(const SDriveJob& job,
   // 6. the new surface, with the job's epoch (never main's own)
   uint32_t format = m_pGLContext->GetConfigAttrib(EGL_NATIVE_VISUAL_ID);
   m_surfaceEpoch = newEpoch;
+  m_guiLockCap = 0;
   // SM6: a failure here is "done, handler failed": no surface, presentation not ready, C's
   // buffer up, GC restored by the caller (no WINDOW_RESIZE); no detach or hold (R4-L3)
   bool created = m_amlGBMUtils->CreateSurface(size.iWidth, size.iHeight, format, true, newEpoch);
@@ -3730,7 +3732,23 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   // there is probably nothing we can do about it
   const auto swapAt = m_renderGate.Tracking() ? SRenderGateProbe::Clock::now()
                                               : SRenderGateProbe::Clock::time_point{};
-  m_pGLContext->TrySwapBuffers();
+  static uint64_t s_swapFails = 0;
+  const bool swapped = m_pGLContext->TrySwapBuffers();
+  const EGLint swapError = swapped ? EGL_SUCCESS : eglGetError();
+  if (!swapped && (++s_swapFails <= 5 || s_swapFails % 100 == 0))
+    CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI swap failed ({:#x}) holding {} buffers, n={}",
+              swapError, m_guiLocked, s_swapFails);
+  if (swapError == EGL_BAD_ALLOC && m_guiLocked > 0 &&
+      (!m_guiLockCap || m_guiLocked < m_guiLockCap))
+  {
+    // the frame is lost: the GUI surface has no buffer left while main holds this many. From
+    // now on main waits for C to hand one back before it draws (WaitForGuiBuffer)
+    m_guiLockCap = m_guiLocked;
+    CLog::Log(LOGINFO,
+              "CWinSystemAmlogic: GUI swap failed (EGL_BAD_ALLOC) holding {} buffers: main draws "
+              "with fewer from now on",
+              m_guiLocked);
+  }
   if (m_renderGate.Tracking())
     m_renderGate.curSwapUs = std::chrono::duration_cast<std::chrono::microseconds>(
                                  SRenderGateProbe::Clock::now() - swapAt)
@@ -4180,8 +4198,43 @@ bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
   return m_guiCompositing;
 }
 
+bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()
+{
+  // native 4K: the GUI surface holds two buffers. Drawn while C holds both (one shown, one to
+  // show), the frame has nowhere to go: the swap fails (EGL_BAD_ALLOC) and the frame is lost.
+  // Stock never draws then: its flip blocks main. Here main waits for C's next flip instead, at
+  // most a few frames, then draws as before
+  if (!m_coordinator || !m_guiLockCap || m_guiLocked < m_guiLockCap || IsHotplugPending() ||
+      !IsPresentationReady())
+    return true;
+  static uint64_t s_waits = 0;
+  static uint64_t s_timeouts = 0;
+  constexpr auto GUI_BUFFER_WAIT = std::chrono::milliseconds(50);
+  const auto deadline = std::chrono::steady_clock::now() + GUI_BUFFER_WAIT;
+  s_waits++;
+  ReleaseReturnedGuiBuffers();
+  while (m_guiLocked >= m_guiLockCap)
+  {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline ||
+        !m_coordinator->WaitUiReturned(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)))
+    {
+      if (++s_timeouts <= 5 || s_timeouts % 100 == 0)
+        CLog::Log(LOGINFO,
+                  "CWinSystemAmlogic: no GUI buffer back after {} ms (holding {}), drawing anyway "
+                  "(waits={} timeouts={})",
+                  GUI_BUFFER_WAIT.count(), m_guiLocked, s_waits, s_timeouts);
+      return false;
+    }
+    ReleaseReturnedGuiBuffers();
+  }
+  return true;
+}
+
 bool CWinSystemAmlogicGLESContext::BeginRender()
 {
+  WaitForGuiBuffer();
   if (!CRenderSystemGLES::BeginRender())
     return false;
 
