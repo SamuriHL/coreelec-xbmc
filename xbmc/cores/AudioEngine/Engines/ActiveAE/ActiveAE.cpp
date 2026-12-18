@@ -2792,6 +2792,21 @@ bool CActiveAE::RunStages()
       if ((*it)->m_processingBuffers->m_outputSamples.empty())
         continue;
 
+      // before a scheduled start the front buffers may be ones it drops, and its
+      // commit flushes the error anyway; SyncStream takes a pending one after this
+      if ((*it)->m_syncState == CAESyncInfo::AESyncState::SYNC_SCHEDULED)
+        continue;
+      if ((*it)->m_syncState == CAESyncInfo::AESyncState::SYNC_START &&
+          (m_mode == MODE_RAW || m_mode == MODE_PCM || m_mode == MODE_TRANSCODE))
+      {
+        int64_t startNs = 0;
+        double startClockMs = 0.0;
+        unsigned int epoch = 0;
+        if ((*it)->m_pClock->GetScheduledStart(startNs, startClockMs, epoch) &&
+            epoch != m_sink.GetCommittedStart())
+          continue;
+      }
+
       CSampleBuffer *buf = (*it)->m_processingBuffers->m_outputSamples.front();
       if (buf->labelled)
       {
