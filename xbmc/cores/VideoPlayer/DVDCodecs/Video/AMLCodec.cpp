@@ -2469,6 +2469,10 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   dvIn.fileEngageOff = XFILE::CFile::Exists("special://profile/dvfile_engage_off");
   const AmlDvDecision dvShadow = aml_dv_resolve_output(dvIn);
   AmlDvDecision dvActual;
+  // a native DV open below turns HDR10+ off; nothing else turns it back on
+  const bool displaySupportsHdr10Plus =
+      DISPLAYSTATE::HdrCaps(CServiceBroker::GetWinSystem()->GetDisplayHDRCapabilities())
+          .SupportsHDR10Plus();
   bool dv_enable(device_support_dv && !user_dv_disable &&
     hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
     (display_support_dv || hints.dovi.dv_profile == 5 ||
@@ -2506,6 +2510,8 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
             },
             "dv apply", dvShadow.outputMode, 500);
         unsigned int dv_output_mode = DOLBY_VISION_OUTPUT_MODE_BYPASS;
+        if (displaySupportsHdr10Plus)
+          AmlDisplay->aml_set_drmProperty("enable_hdr10plus", DRM_MODE_OBJECT_CRTC, 1);
         if (dv_enable)
         {
           // enable Dolby Vision
