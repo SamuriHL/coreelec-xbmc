@@ -203,7 +203,7 @@ bool aml_gui_native_for(bool settingNative, int screenWidth, int screenHeight, f
   return settingNative && !aml_gui_fallback_mode(screenWidth, screenHeight, refreshRate);
 }
 
-bool aml_gui_fallback_playing(bool playing, const char* why)
+bool aml_gui_fallback_playing(bool playing, const char* why, int skipIndex)
 {
   static const bool g12b = aml_get_cpufamily_id() == AML_G12B;
   const auto settings = CServiceBroker::GetSettingsComponent();
@@ -228,7 +228,7 @@ bool aml_gui_fallback_playing(bool playing, const char* why)
       continue;
     if (armed)
     {
-      if (info.iWidth <= 1920)
+      if (info.iWidth <= 1920 || static_cast<int>(i) == skipIndex)
         continue;
       s_guiRowsSaved[info.strId] = {info.iWidth, info.iHeight, info.iSubtitles, info.Overscan};
       ScaleGuiRow(info, 1920, 1080);
@@ -255,6 +255,27 @@ bool aml_gui_fallback_playing(bool playing, const char* why)
   CLog::Log(LOGINFO, "GUIFALLBACK {} ({}): {} rows re-sized", armed ? "1920x1080 GUI" : "native GUI",
             why, changed);
   return changed > 0;
+}
+
+void aml_gui_fallback_row(int index)
+{
+  CDisplaySettings& display = CDisplaySettings::GetInstance();
+  if (index < RES_DESKTOP || index >= static_cast<int>(display.ResolutionInfoSize()))
+    return;
+  RESOLUTION_INFO& info = display.GetResolutionInfo(index);
+  if (!aml_gui_fallback_mode(info.iScreenWidth, info.iScreenHeight, info.fRefreshRate) ||
+      info.iWidth <= 1920 || info.iHeight <= 0)
+    return;
+  s_guiRowsSaved[info.strId] = {info.iWidth, info.iHeight, info.iSubtitles, info.Overscan};
+  ScaleGuiRow(info, 1920, 1080);
+  CLog::Log(LOGINFO, "GUIFALLBACK 1920x1080 GUI (set): {}", info.strId);
+}
+
+void aml_gui_fallback_scale(RESOLUTION_INFO& res)
+{
+  if (aml_gui_fallback_mode(res.iScreenWidth, res.iScreenHeight, res.fRefreshRate) &&
+      res.iWidth > 1920 && res.iHeight > 0)
+    ScaleGuiRow(res, 1920, 1080);
 }
 
 static std::atomic<bool> s_knobForceProcess{false};

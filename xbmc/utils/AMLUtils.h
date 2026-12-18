@@ -16,6 +16,7 @@
 #include <string>
 
 class CDVDStreamInfo;
+struct RESOLUTION_INFO;
 
 namespace DISPLAYSTATE
 {
@@ -84,8 +85,13 @@ bool aml_graphics_plane_validated();
 bool aml_gui_fallback_mode(int screenWidth, int screenHeight, float refreshRate);
 //! the setting, unless the fallback holds for this mode
 bool aml_gui_native_for(bool settingNative, int screenWidth, int screenHeight, float refreshRate);
-//! main only: re-sizes the GUI of the rows the fallback covers; true when rows changed
-bool aml_gui_fallback_playing(bool playing, const char* why);
+//! main only: re-sizes the GUI of the rows the fallback covers, but at the start not the row on
+//! screen (skipIndex), which takes its size with its set; true when rows changed
+bool aml_gui_fallback_playing(bool playing, const char* why, int skipIndex = -1);
+//! main only: the row a set goes to takes the fallback's GUI size
+void aml_gui_fallback_row(int index);
+//! a set's own copy of its row takes the fallback's GUI size
+void aml_gui_fallback_scale(RESOLUTION_INFO& res);
 // 5.K (D-G2-7): kernel patch 0029's aml_media.knob_force_process. Written once at init
 // (before W starts): 1 on a validated SoC, 0 with special://profile/knobforce_off or elsewhere
 // (the kernel then behaves as unpatched). aml_knob_force_process(): the patch is present and 1

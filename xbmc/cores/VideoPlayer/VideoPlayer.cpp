@@ -1245,7 +1245,8 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   uint64_t txInputsSeq = 0;
   // before DECIDE's inputs: the chosen row carries this playback's GUI size
   if (CServiceBroker::GetAppMessenger()->IsProcessThread() && VIDEO::IsVideo(file))
-    aml_gui_fallback_playing(true, "open");
+    aml_gui_fallback_playing(
+        true, "open", CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution());
   // 5.E2-5 (shadow): DECIDE's GUI-side inputs as they stand at the open; main's pump re-publishes
   // changes until P reads them at the set's first configure (off main the last publish stands)
   if (DISPLAYSTATE::DecideShadowOn() && CServiceBroker::GetAppMessenger()->IsProcessThread())

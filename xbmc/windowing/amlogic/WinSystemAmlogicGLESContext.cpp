@@ -2532,6 +2532,7 @@ void CWinSystemAmlogicGLESContext::RunRestoreOnW(SHotplugReply& reply,
   auto job = std::make_shared<SDriveJob>();
   job->id = OUTPUT::NextDriveId();
   job->res = res;
+  aml_gui_fallback_scale(job->res);
   job->fbName = m_wFbName;
   job->fullScreen = backups.fullScreen;
   job->stereo = DISPLAYSTATE::GetGuiInputs().stereoMode;
@@ -3153,6 +3154,7 @@ void CWinSystemAmlogicGLESContext::RunStartJob(
   }
   job->id = OUTPUT::NextDriveId();
   job->res = start->res;
+  aml_gui_fallback_scale(job->res);
   job->resIndex = start->resIndex;
   job->fbName = m_wFbName;
   job->fullScreen = start->fullScreen;

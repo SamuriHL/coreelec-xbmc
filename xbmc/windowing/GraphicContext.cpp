@@ -519,6 +519,7 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
 {
   RESOLUTION lastRes = m_Resolution;
 #if defined(HAS_LIBAMCODEC)
+  aml_gui_fallback_row(res);
   // 5.B3-7b (O1): a hotplug reply is not applied by a pump inside this set
   DISPLAYSTATE::CGcSetScope gcSetScope;
   // 5.E2-8b D4 step 7, D9: counted in before the drop CAS (P's Dekker step)
