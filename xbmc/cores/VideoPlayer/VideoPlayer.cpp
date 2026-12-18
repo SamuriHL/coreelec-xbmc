@@ -8619,6 +8619,8 @@ void CVideoPlayer::Prepare(bool nextFile)
   }
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
+  m_CurrentAudio.dispTime = 0;
+  m_CurrentVideo.dispTime = 0;
   m_discTimelineEvents.clear();
   ResetDiscClockHold();
   m_menuDomainClampSeconds = static_cast<double>(
