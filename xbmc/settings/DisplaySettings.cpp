@@ -9,6 +9,8 @@
 #include "DisplaySettings.h"
 
 #include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/VideoRenderers/ColorManager.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogFileBrowser.h"
@@ -610,6 +612,13 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
 
     if (settingId == CSettings::SETTING_COREELEC_AMLOGIC_DISABLEGUISCALING)
     {
+      // during a film the display stays in the film's mode: its row in the new table
+      const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+      const bool playing = appPlayer && appPlayer->IsPlayingVideo();
+      const RESOLUTION_INFO playingRes =
+          playing ? GetResolutionInfo(
+                        CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution())
+                  : RESOLUTION_INFO();
       Clear();
 #if defined(HAS_LIBAMCODEC)
       aml_timing_inputs_bump();
@@ -622,6 +631,21 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
       RESOLUTION newRes = GetResolutionForScreen();
 
       SetCurrentResolution(newRes, false);
+      if (playing && !playingRes.strId.empty())
+      {
+        for (size_t i = RES_CUSTOM; i < ResolutionInfoSize(); ++i)
+        {
+          const RESOLUTION_INFO& res = GetResolutionInfo(i);
+          if (StringUtils::EqualsNoCase(res.strId, playingRes.strId) &&
+              (res.dwFlags & D3DPRESENTFLAG_MODEMASK) ==
+                  (playingRes.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
+              std::fabs(res.fRefreshRate - playingRes.fRefreshRate) < 0.01f)
+          {
+            newRes = static_cast<RESOLUTION>(i);
+            break;
+          }
+        }
+      }
       // the mode change reads this setting on main; off main, waiting for it here, under the
       // setting's lock, deadlocks (a JSON-RPC change)
 #if defined(HAS_LIBAMCODEC)

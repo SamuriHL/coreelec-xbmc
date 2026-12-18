@@ -2804,6 +2804,30 @@ void CWinSystemAmlogic::RefreshResolutions()
     }
   }
 
+  // issue 24: while video plays the live mode is the film's; RES_DESKTOP keeps the desktop's
+  // mode (its row in this probe: a GUI-scaling change cleared the table)
+  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (m_wHotplug && appPlayer && appPlayer->IsPlayingVideo() &&
+      !StringUtils::EqualsNoCase(curDisplay.strId, "dummy_l"))
+  {
+    RESOLUTION_INFO slot;
+    {
+      std::unique_lock lock(m_slotMutex);
+      slot = m_mainSlot;
+    }
+    if (RealSlot(slot))
+    {
+      const auto match = std::find_if(
+          resolutions.begin(), resolutions.end(), [&slot](const RESOLUTION_INFO& res)
+          { return SameMode(res, slot.strId, slot.fRefreshRate, slot.dwFlags); });
+      if (match != resolutions.end())
+        resDesktop = *match;
+      CLog::Log(LOGINFO, "{}: RES_DESKTOP during playback: {} (live {})", __FUNCTION__,
+                match != resolutions.end() ? match->strId : std::string("live"),
+                curDisplay.strId);
+    }
+  }
+
   bool desktopMatched = false;
   for (auto& res : resolutions)
   {
