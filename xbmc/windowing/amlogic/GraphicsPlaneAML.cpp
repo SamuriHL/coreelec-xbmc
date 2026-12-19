@@ -1350,7 +1350,11 @@ void CGraphicsPlaneAML::PickDrawSize()
     float guiWidth = 0.0f;
     float guiHeight = 0.0f;
     GuiSize(guiWidth, guiHeight);
-    if (guiWidth >= WIDTH_4K && guiHeight >= HEIGHT_4K)
+    // G12B tears now and then with this plane at 4K under DV output (AM6B+, RC3): 1080p there,
+    // as before the 4K ring
+    static const bool g12b = aml_get_cpufamily_id() == AML_G12B;
+    const bool dvOutput = aml_dv_get_output_mode() != DOLBY_VISION_OUTPUT_MODE_BYPASS;
+    if (guiWidth >= WIDTH_4K && guiHeight >= HEIGHT_4K && !(g12b && dvOutput))
     {
       width = WIDTH_4K;
       height = HEIGHT_4K;
