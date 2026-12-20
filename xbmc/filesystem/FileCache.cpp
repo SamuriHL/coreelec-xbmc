@@ -585,7 +585,9 @@ retry:
           return -1;
         iRc = m_pCache->WaitForData(1, std::min<std::chrono::milliseconds>(
                                            deadline.GetTimeLeft(), 100ms));
-      } while (iRc == CACHE_RC_TIMEOUT && !deadline.IsTimePast());
+        // CCircularCache returns 0, not CACHE_RC_TIMEOUT, when a slice ends without data
+      } while ((iRc == CACHE_RC_TIMEOUT || (iRc == 0 && !m_pCache->IsEndOfInput())) &&
+               !deadline.IsTimePast());
     }
     else
       iRc = m_pCache->WaitForData(1, 10s);
