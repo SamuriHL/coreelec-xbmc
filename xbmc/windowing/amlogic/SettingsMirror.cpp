@@ -271,6 +271,17 @@ void CSettingsMirror::OnSettingsLoaded()
     return;
   Load();
   CLog::Log(LOGINFO, "OUTPUT: settings mirror reloaded");
+  // a profile load changes these without OnSettingChanged: the kernel keeps the last profile's
+  const auto applyDv = []
+  {
+    aml_dv_apply_graphics_from_sink();
+    aml_dv_apply_source_format();
+    aml_dv_apply_black_fix();
+  };
+  if (COutputWorker::SwitchedOff())
+    applyDv();
+  else
+    COutputWorker::Get().Post(Lane::SETTINGS, "dv switches (profile load)", applyDv);
 }
 
 bool CSettingsMirror::OnSettingChanging(const std::shared_ptr<const CSetting>& setting)
