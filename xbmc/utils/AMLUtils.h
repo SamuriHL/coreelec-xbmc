@@ -413,6 +413,9 @@ void aml_dv_set_subtitles_visible(bool visible);
 //! 5.G2 GT-4: the subtitle half of the graphics G draws, set by C at the commit that puts them
 //! on screen (main's half then carries only what main still draws: the untimed graphics)
 void aml_dv_set_plane_subtitles_visible(bool visible);
+//! a subtitle track on: the codec stamps frames ahead of the screen, so a per-line flag masks the
+//! first frames of every line
+void aml_dv_set_subtitles_enabled(bool enabled);
 bool aml_dv_l5_overlay_visible();
 bool aml_video_started();
 //! the sink's own TMDS lock (SCDC, hdmitx sink_lock): 1 locked, 0 not, -1 unknown

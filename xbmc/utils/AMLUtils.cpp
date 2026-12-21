@@ -3049,6 +3049,7 @@ void aml_dv_set_geometric_active_area(int codedW, int codedH)
 static std::atomic<bool> s_dvOsdVisible{false};
 static std::atomic<bool> s_dvSubsVisible{false};
 static std::atomic<bool> s_dvPlaneSubsVisible{false};
+static std::atomic<bool> s_dvSubsEnabled{false};
 
 void aml_dv_set_osd_visible(bool visible)
 {
@@ -3065,9 +3066,15 @@ void aml_dv_set_plane_subtitles_visible(bool visible)
   s_dvPlaneSubsVisible.store(visible);
 }
 
+void aml_dv_set_subtitles_enabled(bool enabled)
+{
+  s_dvSubsEnabled.store(enabled);
+}
+
 bool aml_dv_l5_overlay_visible()
 {
-  return s_dvOsdVisible.load() || s_dvSubsVisible.load() || s_dvPlaneSubsVisible.load();
+  return s_dvOsdVisible.load() || s_dvSubsVisible.load() || s_dvPlaneSubsVisible.load() ||
+         s_dvSubsEnabled.load();
 }
 
 namespace

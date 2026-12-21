@@ -9236,6 +9236,10 @@ void CVideoPlayer::Process()
 
     // handle eventual seeks due to playspeed
     HandlePlaySpeed();
+#if defined(HAS_LIBAMCODEC)
+    aml_dv_set_subtitles_enabled(m_CurrentSubtitle.id >= 0 &&
+                                 m_VideoPlayerVideo->IsSubtitleEnabled());
+#endif
     // 5.E2-8a (D1, r2 M4): RM's late verdict, read outside HEAD's freeze
     if (TxOpen())
       TxCheckVerdict("loop");
@@ -11997,6 +12001,9 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
 void CVideoPlayer::OnExit()
 {
   CLog::Log(LOGINFO, "CVideoPlayer::OnExit()");
+#if defined(HAS_LIBAMCODEC)
+  aml_dv_set_subtitles_enabled(false);
+#endif
   // rp-review 12-12 player_core #6 step 3: a stop in the tails; as today's stop inside the wait,
   // the transition's closes and its tail run before the exit's own
   SegDrainEnd(m_bAbortRequest ? "stop" : "exit");
@@ -14161,12 +14168,6 @@ void CVideoPlayer::SetSubtitleVisibleInternal(bool bVisible)
 
   if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
     std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream)->EnableSubtitleStream(bVisible);
-
-  // NOTE: DV L5 "osdst" subtitle visibility is NOT reported from here - track
-  // enablement is not the same as text being on screen (an enabled sub track
-  // stays enabled for the whole film, which would keep the bars un-masked/grey
-  // the entire time). It is driven per-frame from actual overlay visibility in
-  // CRenderManager::Render instead. See CBitstreamConverter::processDoviRpu.
 
   CServiceBroker::GetDataCacheCore().SignalSubtitleInfoChange();
 }

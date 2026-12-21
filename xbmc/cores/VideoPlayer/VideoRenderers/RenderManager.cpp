@@ -3172,10 +3172,8 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
     if (!withheld && !allOnPlane)
       m_overlays.Render(source);
 
-    // DV L5 "osdst": report whether a subtitle/overlay is actually painted this
-    // frame - per-frame accurate (forced subs + in-window regular subs only, NOT
-    // mere track enablement), so the DV L5 path un-masks the letterbox bars only
-    // while text is really on screen. See CBitstreamConverter::processDoviRpu.
+    // DV L5 "osdst": whether a subtitle/overlay is painted this frame (forced subs with the
+    // track off; an enabled track un-masks on its own, aml_dv_set_subtitles_enabled)
     const bool visible = !withheld && !allOnPlane && m_overlays.HasVisibleOverlay(source);
     aml_dv_set_subtitles_visible(visible);
     // each change, at the drawn picture's pts

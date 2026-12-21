@@ -2922,6 +2922,12 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
   // SOURCE mode (so the source L5 is suppressed while the overlay is up, and
   // restored the moment it hides).
   const bool l5OverlaySuppress = m_doviL5OsdUnmask && m_doviL5OverlayVisible;
+  if (l5OverlaySuppress != m_doviL5Suppressed)
+  {
+    m_doviL5Suppressed = l5OverlaySuppress;
+    CLog::Log(LOGDEBUG, "CBitstreamConverter: DV L5 bars {} (overlay)",
+              l5OverlaySuppress ? "un-masked" : "masked again");
+  }
 
   // Inject the detected/geometric active-area offsets when: DETECT mode (luma-
   // detected bars), or geometric (hard-cropped display bars, which apply in SOURCE

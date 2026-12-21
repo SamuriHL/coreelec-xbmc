@@ -333,6 +333,7 @@ protected:
   uint16_t m_doviL5DetRight{0};
   bool m_doviL5OsdUnmask{false};
   bool m_doviL5OverlayVisible{false};
+  bool m_doviL5Suppressed{false};
   bool m_doviL5Geometric{false};
   enum DOVICMv40Mode m_append_cmv40{CMV40_NONE};
   int m_smart_display_nits{0};
