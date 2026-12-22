@@ -38,6 +38,8 @@ public:
   GLint GetMatrixLoc() { return m_hMatrix; }
   GLint GetShaderClipLoc() { return m_hShaderClip; }
   GLint GetShaderCoordStepLoc() { return m_hCoordStep; }
+  //! 1 while this thread draws into an 8-bit FBO that the HDR composite reads
+  static inline thread_local float s_dither{0.0f};
   bool HardwareClipIsPossible() { return m_clipPossible; }
   GLfloat GetClipXFactor() { return m_clipXFactor; }
   GLfloat GetClipXOffset() { return m_clipXOffset; }
@@ -64,6 +66,7 @@ protected:
   GLint m_hBrightness = 0;
   GLint m_hDepth = 0;
   GLint m_hPma = 0;
+  GLint m_hDither{-1};
 
   const GLfloat *m_proj;
   const GLfloat *m_model;

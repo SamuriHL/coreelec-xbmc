@@ -23,6 +23,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "messaging/ApplicationMessenger.h"
+#include "rendering/gles/GLESShader.h"
 #include "rendering/gles/GuiCompositeShaderGLES.h"
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
@@ -4324,12 +4325,12 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
     }
 
     // half float: the composite divides the premultiplied colour by alpha, and 8 bits keep only
-    // a few levels of a dark colour at low alpha (a dark fade bands). Not for a native 4K GUI:
-    // twice the bytes there halves its frame rate over HDR (G12B and S6, 12-21)
+    // a few levels of a dark colour at low alpha (a dark fade bands). A native 4K GUI is dithered
+    // into 8 bits instead: twice the bytes halves its frame rate over HDR (G12B and S6, 12-21)
     const bool halfFloat = width * height <= 1920 * 1080;
-    if (!halfFloat ||
-        !m_guiFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA16F,
-                                         GL_HALF_FLOAT))
+    m_guiFboHalfFloat = halfFloat && m_guiFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height,
+                                                                     GL_RGBA16F, GL_HALF_FLOAT);
+    if (!m_guiFboHalfFloat)
     {
       if (halfFloat)
         CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext: no half-float GUI FBO {}x{}: 8-bit",
@@ -4357,7 +4358,7 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
     m_guiFboHeight = height;
     m_guiFboClean = false; // fresh FBO is undefined, force a clear
     CLog::Log(LOGDEBUG, "CWinSystemAmlogicGLESContext: created GUI FBO {}x{} ({})", width,
-              height, halfFloat ? "half float" : "8-bit");
+              height, m_guiFboHalfFloat ? "half float" : "8-bit, dithered");
   }
 
   // GUI render skipped this frame: leave the FBO bind/clear out. The prior
@@ -4395,6 +4396,7 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
 
   if (!m_guiFbo.BeginRender())
     return false;
+  CGLESShader::s_dither = m_guiFboHalfFloat ? 0.0f : 1.0f;
 
   // Clear only when the FBO holds stale content; idle frames are already clean.
   if (!m_guiFboClean)
@@ -4469,6 +4471,7 @@ void CWinSystemAmlogicGLESContext::EndHdrOverlayRender(bool drawn)
 
 void CWinSystemAmlogicGLESContext::EndGuiComposite()
 {
+  CGLESShader::s_dither = 0.0f;
   if (m_guiWillRender)
     m_guiFbo.EndRender();
 }

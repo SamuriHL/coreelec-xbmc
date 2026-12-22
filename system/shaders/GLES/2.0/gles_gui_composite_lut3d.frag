@@ -48,5 +48,14 @@ void main()
   result = result * ((235.0 - 16.0) / 255.0) + (16.0 / 255.0);
 #endif
 
+  // dither the 8-bit output of a fade; the blend multiplies by alpha, so divide the noise by it.
+  // Not the GUI draw's pattern: the two would add up
+  if (alpha < 1.0)
+  {
+    highp vec2 k = vec2(0.56984029, 0.75487767);
+    highp float n = fract(dot(gl_FragCoord.xy, k)) - 0.5;
+    result = clamp(result + n / (255.0 * alpha), 0.0, 1.0);
+  }
+
   fragColor = vec4(result, alpha);
 }

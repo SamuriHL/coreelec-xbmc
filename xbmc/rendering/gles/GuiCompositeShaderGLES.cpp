@@ -236,7 +236,8 @@ std::shared_ptr<const std::vector<uint32_t>> CGuiCompositeShaderGLES::Bake3DLUT(
   if (table && bakedPeak == sdrPeak)
     return table;
 
-  // the same tables and maths as gles_gui_composite.frag, so both give the same colours
+  // the maths of gles_gui_composite.frag, but with the PQ table spaced by the square root of the
+  // luminance: that shader's even spacing is too coarse near black and darkens the lowest greys
   const auto lookup = [](const std::vector<float>& lut, float x)
   {
     const float pos = std::clamp(x, 0.0f, 1.0f) * (LUT_SIZE - 1);
@@ -244,7 +245,12 @@ std::shared_ptr<const std::vector<uint32_t>> CGuiCompositeShaderGLES::Bake3DLUT(
     return lut[i] + (lut[i + 1] - lut[i]) * (pos - i);
   };
   const std::vector<float> degamma = GenerateDegammaLUT();
-  const std::vector<float> pq = GeneratePQLUT(sdrPeak);
+  std::vector<float> pq(LUT_SIZE);
+  for (int i = 0; i < LUT_SIZE; i++)
+  {
+    const float x = static_cast<float>(i) / (LUT_SIZE - 1);
+    pq[i] = ForwardPQ(x * x * sdrPeak);
+  }
   std::array<float, LUT3D_SIZE> linear;
   for (int i = 0; i < LUT3D_SIZE; i++)
   {
@@ -273,7 +279,7 @@ std::shared_ptr<const std::vector<uint32_t>> CGuiCompositeShaderGLES::Bake3DLUT(
     else
     {
       for (float& v : c)
-        v = lookup(pq, v);
+        v = lookup(pq, std::sqrt(v));
     }
     const auto pack = [](float v)
     { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 1023.0f)); };

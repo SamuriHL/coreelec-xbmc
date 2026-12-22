@@ -60,6 +60,7 @@ void CGLESShader::OnCompiledAndLinked()
   m_hCoordStep = glGetUniformLocation(ProgramHandle(), "m_cordStep");
   m_hDepth = glGetUniformLocation(ProgramHandle(), "m_depth");
   m_hPma = glGetUniformLocation(ProgramHandle(), "m_pma");
+  m_hDither = glGetUniformLocation(ProgramHandle(), "m_dither");
 
   // Vertex attributes
   m_hPos    = glGetAttribLocation(ProgramHandle(),  "m_attrpos");
@@ -181,6 +182,7 @@ bool CGLESShader::OnEnabled()
 
   const float sdrPeak = CServiceBroker::GetWinSystem()->GetGuiSdrPeakLuminance();
   glUniform1f(m_sdrPeak, sdrPeak);
+  glUniform1f(m_hDither, s_dither);
 
   return true;
 }

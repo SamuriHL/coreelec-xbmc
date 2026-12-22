@@ -23,6 +23,7 @@
 precision mediump float;
 uniform lowp vec4 m_unicol;
 uniform float m_sdrPeak;
+uniform float m_dither;
 
 void main ()
 {
@@ -38,6 +39,13 @@ void main ()
 #if defined(KODI_TRANSFER_PQ)
   rgb.rgb *= m_sdrPeak;
 #endif
+
+  if (m_dither > 0.0 && rgb.a > 0.0 && rgb.a < 1.0)
+  {
+    highp vec2 k = vec2(0.75487767, 0.56984029);
+    mediump float n = fract(dot(gl_FragCoord.xy, k)) - 0.5;
+    rgb.rgb = clamp(rgb.rgb + n / (255.0 * rgb.a), 0.0, 1.0);
+  }
 
   gl_FragColor = rgb;
 }

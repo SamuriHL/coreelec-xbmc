@@ -125,6 +125,7 @@ private:
   int m_guiFboHeight{0};
   // True when the GUI FBO is empty (no draws this frame); CompositeGui skips composite when true.
   bool m_guiFboClean{false};
+  bool m_guiFboHalfFloat{false};
   // Whether the GUI render pass will run this frame; set by BeginGuiComposite.
   bool m_guiWillRender{true};
   // HDR overlays (PQ PGS, disc menus) drawn off-screen by the video pass and
