@@ -17,7 +17,12 @@ extern "C"
 }
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <utility>
 
 namespace
 {
@@ -46,14 +51,25 @@ float SRGBToLinear(float v)
 
 } // namespace
 
-CGuiCompositeShaderGLES::CGuiCompositeShaderGLES(const std::string& prefix)
+CGuiCompositeShaderGLES::CGuiCompositeShaderGLES(const std::string& prefix, bool lut3d)
+  : m_lut3d(lut3d)
 {
+  if (m_lut3d)
+  {
+    VertexShader()->LoadSource("gles_gui_composite_lut3d.vert");
+    PixelShader()->LoadSource("gles_gui_composite_lut3d.frag",
+                              prefix + "#define LUT3D_SIZE " + std::to_string(LUT3D_SIZE) +
+                                  ".0\n");
+    return;
+  }
   VertexShader()->LoadSource("gles_gui_composite.vert", prefix);
   PixelShader()->LoadSource("gles_gui_composite.frag", prefix);
 }
 
 CGuiCompositeShaderGLES::~CGuiCompositeShaderGLES()
 {
+  if (m_lut3dTexId)
+    glDeleteTextures(1, &m_lut3dTexId);
   if (m_lutDegammaTexId)
     glDeleteTextures(1, &m_lutDegammaTexId);
   if (m_lutTFTexId)
@@ -72,11 +88,13 @@ void CGuiCompositeShaderGLES::OnCompiledAndLinked()
   m_hHlgWhite = glGetUniformLocation(ProgramHandle(), "u_hlgWhite");
   m_hHdr = glGetUniformLocation(ProgramHandle(), "u_hdr");
   m_hHasHdr = glGetUniformLocation(ProgramHandle(), "u_hasHdr");
+  m_hLut3d = glGetUniformLocation(ProgramHandle(), "u_lut3d");
   glUseProgram(ProgramHandle());
   glUniform1i(m_hSamp, 0);
   glUniform1i(m_hLutDegamma, 1);
   glUniform1i(m_hLutTF, 2);
   glUniform1i(m_hHdr, 3);
+  glUniform1i(m_hLut3d, 1);
   glUseProgram(0);
 }
 
@@ -89,9 +107,16 @@ bool CGuiCompositeShaderGLES::OnEnabled()
   glUniform1f(m_hHlgWhite, m_hlgWhite);
 
   glActiveTexture(GL_TEXTURE1);
-  glBindTexture(GL_TEXTURE_2D, m_lutDegammaTexId);
-  glActiveTexture(GL_TEXTURE2);
-  glBindTexture(GL_TEXTURE_2D, m_lutTFTexId);
+  if (m_lut3d)
+  {
+    glBindTexture(GL_TEXTURE_3D, m_lut3dTexId);
+  }
+  else
+  {
+    glBindTexture(GL_TEXTURE_2D, m_lutDegammaTexId);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, m_lutTFTexId);
+  }
   glUniform1f(m_hHasHdr, m_hdrTexId ? 1.0f : 0.0f);
   if (m_hdrTexId)
   {
@@ -199,8 +224,122 @@ std::vector<float> CGuiCompositeShaderGLES::GeneratePQLUT(float sdrPeak)
   return lut;
 }
 
+std::shared_ptr<const std::vector<uint32_t>> CGuiCompositeShaderGLES::Bake3DLUT(bool hlg,
+                                                                               float sdrPeak)
+{
+  // The GUI and the subtitle raster use the same table from different threads. A bake takes
+  // 12-60 ms, so the second user waits for or reuses the first one's.
+  static std::mutex mutex;
+  static std::array<std::pair<float, std::shared_ptr<const std::vector<uint32_t>>>, 2> baked;
+  std::lock_guard lock(mutex);
+  auto& [bakedPeak, table] = baked[hlg ? 1 : 0];
+  if (table && bakedPeak == sdrPeak)
+    return table;
+
+  // the same tables and maths as gles_gui_composite.frag, so both give the same colours
+  const auto lookup = [](const std::vector<float>& lut, float x)
+  {
+    const float pos = std::clamp(x, 0.0f, 1.0f) * (LUT_SIZE - 1);
+    const int i = std::min(static_cast<int>(pos), LUT_SIZE - 2);
+    return lut[i] + (lut[i + 1] - lut[i]) * (pos - i);
+  };
+  const std::vector<float> degamma = GenerateDegammaLUT();
+  const std::vector<float> pq = GeneratePQLUT(sdrPeak);
+  std::array<float, LUT3D_SIZE> linear;
+  for (int i = 0; i < LUT3D_SIZE; i++)
+  {
+    const float x = static_cast<float>(i) / (LUT3D_SIZE - 1);
+    linear[i] = lookup(degamma, x * x);
+  }
+
+  const float hlgWhite = sdrPeak * 10000.0f / 1000.0f;
+  const auto encode = [&](float r, float g, float b)
+  {
+    std::array<float, 3> c{0.6274f * r + 0.3293f * g + 0.0433f * b,
+                           0.0691f * r + 0.9195f * g + 0.0114f * b,
+                           0.0164f * r + 0.0880f * g + 0.8956f * b};
+    if (hlg)
+    {
+      // inverse OOTF (gamma 1.2) and OETF, BT.2100
+      const float y = hlgWhite * (0.2627f * c[0] + 0.6780f * c[1] + 0.0593f * c[2]);
+      const float scale = hlgWhite * 12.0f * std::pow(std::max(1e-6f, y), -0.2f / 1.2f);
+      for (float& v : c)
+      {
+        v *= scale;
+        v = v < 1.0f ? 0.5f * std::sqrt(v)
+                     : 0.17883277f * std::log(v - 0.28466892f) + 0.55991073f;
+      }
+    }
+    else
+    {
+      for (float& v : c)
+        v = lookup(pq, v);
+    }
+    const auto pack = [](float v)
+    { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 1023.0f)); };
+    return 3u << 30 | pack(c[2]) << 20 | pack(c[1]) << 10 | pack(c[0]);
+  };
+
+  std::vector<uint32_t> data;
+  data.reserve(LUT3D_SIZE * LUT3D_SIZE * LUT3D_SIZE);
+  for (float b : linear)
+    for (float g : linear)
+      for (float r : linear)
+        data.push_back(encode(r, g, b));
+
+  table = std::make_shared<const std::vector<uint32_t>>(std::move(data));
+  bakedPeak = sdrPeak;
+  return table;
+}
+
+bool CGuiCompositeShaderGLES::Create3DLUT(int colorTransfer)
+{
+  const bool hlg = colorTransfer == AVCOL_TRC_ARIB_STD_B67;
+  if (!hlg && colorTransfer != AVCOL_TRC_SMPTE2084)
+  {
+    CLog::Log(LOGERROR, "CGuiCompositeShaderGLES::{} - unsupported transfer function {}",
+              __FUNCTION__, colorTransfer);
+    return false;
+  }
+
+  const auto data = Bake3DLUT(hlg, m_sdrPeak);
+
+  while (glGetError() != GL_NO_ERROR)
+  {
+  }
+  GLuint texId;
+  glGenTextures(1, &texId);
+  glBindTexture(GL_TEXTURE_3D, texId);
+  glTexImage3D(GL_TEXTURE_3D, 0, GL_RGB10_A2, LUT3D_SIZE, LUT3D_SIZE, LUT3D_SIZE, 0, GL_RGBA,
+               GL_UNSIGNED_INT_2_10_10_10_REV, data->data());
+  const GLenum error = glGetError();
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_3D, 0);
+  if (error != GL_NO_ERROR)
+  {
+    CLog::Log(LOGERROR, "CGuiCompositeShaderGLES::{} - no {}^3 LUT texture: {:#x}", __FUNCTION__,
+              LUT3D_SIZE, error);
+    glDeleteTextures(1, &texId);
+    return false;
+  }
+
+  if (m_lut3dTexId)
+    glDeleteTextures(1, &m_lut3dTexId);
+  m_lut3dTexId = texId;
+  CLog::Log(LOGDEBUG, "CGuiCompositeShaderGLES::{} - {}^3 {} LUT, {:.0f} nits", __FUNCTION__,
+            LUT3D_SIZE, hlg ? "HLG" : "PQ", m_sdrPeak * 10000.0f);
+  return true;
+}
+
 bool CGuiCompositeShaderGLES::CreateLUTs(int colorTransfer)
 {
+  if (m_lut3d)
+    return Create3DLUT(colorTransfer);
+
   // Build into locals and only commit on success. Deleting the live textures up
   // front would leave the shader sampling destroyed/zero texture names on any
   // failure - the GUI composites to solid black, and a caller that retries (a

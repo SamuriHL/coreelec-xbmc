@@ -10,13 +10,17 @@
 
 #include "guilib/Shader.h"
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 class CGuiCompositeShaderGLES : public Shaders::CGLSLShaderProgram
 {
 public:
-  explicit CGuiCompositeShaderGLES(const std::string& prefix);
+  // lut3d: the whole colour conversion in one 3D LUT fetch (needs GLES 3) instead of six 1D
+  // fetches, for GPUs where those dominate the pass at 4K
+  explicit CGuiCompositeShaderGLES(const std::string& prefix, bool lut3d = false);
   ~CGuiCompositeShaderGLES() override;
 
   void SetProjection(const GLfloat* proj) { m_proj = proj; }
@@ -47,13 +51,20 @@ private:
   // One entry per RGBA8 input value; increase to match GUI bit depth.
   static constexpr int LUT_SIZE = 256;
 
+  // sampled at sqrt(sRGB), so the steep dark end of PQ and HLG gets enough entries
+  static constexpr int LUT3D_SIZE = 65;
+
   GLuint CreateLUTTexture(const std::vector<float>& data);
+  bool Create3DLUT(int colorTransfer);
+  static std::shared_ptr<const std::vector<uint32_t>> Bake3DLUT(bool hlg, float sdrPeak);
   static std::vector<float> GenerateDegammaLUT();
   static std::vector<float> GeneratePQLUT(float sdrPeak);
 
   const GLfloat* m_proj{nullptr};
   float m_sdrPeak{203.0f / 10000.0f};
 
+  const bool m_lut3d;
+  GLuint m_lut3dTexId{0};
   GLuint m_lutDegammaTexId{0};
   GLuint m_lutTFTexId{0};
   GLuint m_hdrTexId{0};
@@ -70,4 +81,5 @@ private:
   GLint m_hHlgWhite{-1};
   GLint m_hHdr{-1};
   GLint m_hHasHdr{-1};
+  GLint m_hLut3d{-1};
 };

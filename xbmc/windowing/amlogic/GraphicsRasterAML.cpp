@@ -395,7 +395,8 @@ bool CGraphicsRasterAML::InitComposite(float peak, std::string& why)
   for (int limited = 0; limited < 2; limited++)
   {
     m_composite[limited] =
-        std::make_unique<CGuiCompositeShaderGLES>(limited ? "#define KODI_LIMITED_RANGE 1\n" : "");
+        std::make_unique<CGuiCompositeShaderGLES>(limited ? "#define KODI_LIMITED_RANGE 1\n" : "",
+                                                  true);
     if (!m_composite[limited]->CompileAndLink())
     {
       why = limited ? "composite_limited" : "composite_full";
@@ -541,7 +542,8 @@ bool CGraphicsRasterAML::SetRegime(const SRegime& regime)
     m_cacheEpoch = regime.epoch;
     cold = true;
   }
-  if (regime.peak != m_lutPeak || regime.hlg != m_lutHlg)
+  if (regime.encoding == GuiEncoding::Composite &&
+      (regime.peak != m_lutPeak || regime.hlg != m_lutHlg))
   {
     // CreateLUTs keeps the previous LUTs on a failure, and InitComposite built a set for this
     // raster: Composite draws with those (the old peak's white) until a rebuild succeeds (Draw
@@ -982,11 +984,9 @@ void CGraphicsRasterAML::CompositePass()
   glDisableVertexAttribArray(texLoc);
   composite.Disable();
   composite.SetProjection(nullptr);
-  // its LUTs stay bound on units 1 and 2 otherwise
-  glActiveTexture(GL_TEXTURE2);
-  glBindTexture(GL_TEXTURE_2D, 0);
+  // its LUT stays bound on unit 1 otherwise
   glActiveTexture(GL_TEXTURE1);
-  glBindTexture(GL_TEXTURE_2D, 0);
+  glBindTexture(GL_TEXTURE_3D, 0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, 0);
   glDisable(GL_BLEND);

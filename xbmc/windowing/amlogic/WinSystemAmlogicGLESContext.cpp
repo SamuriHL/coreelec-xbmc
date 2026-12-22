@@ -977,7 +977,7 @@ bool CWinSystemAmlogicGLESContext::BuildCompositeShader()
   if (limited)
     defines += "#define KODI_LIMITED_RANGE 1\n";
   m_compositeShaderLimited = limited;
-  m_compositeShader = std::make_unique<CGuiCompositeShaderGLES>(defines);
+  m_compositeShader = std::make_unique<CGuiCompositeShaderGLES>(defines, true);
   // a new program has no LUTs
   m_guiCompositeTransfer = 0;
   if (!m_compositeShader->CompileAndLink())
