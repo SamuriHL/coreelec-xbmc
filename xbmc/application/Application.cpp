@@ -122,6 +122,8 @@
 #include "pvr/guilib/PVRGUIActionsPowerManagement.h"
 #include "rendering/RenderSystem.h"
 #if defined(HAS_LIBAMCODEC)
+#include "threads/GuiThreadCores.h"
+#include "utils/AMLUtils.h"
 #include "windowing/amlogic/GuiSnapshot.h"
 #endif
 #include "rendering/capture/CaptureMetadata.h"
@@ -1671,6 +1673,10 @@ void CApplication::ResetCurrentItem()
 int CApplication::Run()
 {
   CLog::Log(LOGINFO, "Running the application...");
+#if defined(HAS_LIBAMCODEC)
+  if (!aml_test_hook("guicores_off"))
+    GUITHREADCORES::Pin();
+#endif
 
   std::chrono::time_point<std::chrono::steady_clock> lastFrameTime;
   std::chrono::milliseconds frameTime;
@@ -1689,6 +1695,9 @@ int CApplication::Run()
   {
     // Animate and render a frame
 
+#if defined(HAS_LIBAMCODEC)
+    GUITHREADCORES::Maintain();
+#endif
     lastFrameTime = std::chrono::steady_clock::now();
     Process();
 

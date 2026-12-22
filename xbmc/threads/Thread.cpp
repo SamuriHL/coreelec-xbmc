@@ -15,6 +15,9 @@
 #include "threads/IThreadImpl.h"
 #include "threads/SingleLock.h"
 #include "utils/log.h"
+#if defined(HAS_LIBAMCODEC)
+#include "threads/GuiThreadCores.h"
+#endif
 
 #include <atomic>
 #include <inttypes.h>
@@ -117,8 +120,17 @@ void CThread::Create(bool bAutoDelete)
     std::unique_lock blockLambdaTillDone(m_CriticalSection);
     m_future = prom.get_future().share();
     ++m_threadGeneration;
+#if defined(HAS_LIBAMCODEC)
+    // a new thread inherits its creator's cores, and the GUI thread's are meant for it alone
+    const auto childMask = GUITHREADCORES::ChildMask();
+    m_thread = new std::thread([childMask](CThread* pThread, std::promise<bool> promise)
+    {
+      if (childMask)
+        sched_setaffinity(0, sizeof(*childMask), &*childMask);
+#else
     m_thread = new std::thread([](CThread* pThread, std::promise<bool> promise)
     {
+#endif
       // Kept outside the try: an autodeleting thread frees pThread inside it, so
       // the catch handlers below cannot go back to the object for its name.
       std::string threadName;

@@ -14,4 +14,9 @@ set(HEADERS Condition.h
             IThreadImpl.h
             IRunnable.h)
 
+if(TARGET ${APP_NAME_LC}::AML)
+  list(APPEND SOURCES GuiThreadCores.cpp)
+  list(APPEND HEADERS GuiThreadCores.h)
+endif()
+
 core_add_library(threads)
