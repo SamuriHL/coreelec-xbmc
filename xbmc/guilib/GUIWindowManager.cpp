@@ -1578,11 +1578,30 @@ void CGUIWindowManager::FrameMove()
   // during this call
   auto dialogs = m_activeDialogs;
   bool anyDialogRunning = false;
+  bool addonDialogRunning = false;
   for (const auto& window : dialogs)
   {
     window->FrameMove();
     if (window->IsDialogRunning())
-      anyDialogRunning = true;
+    {
+      const int id = window->GetID();
+      if (id >= WINDOW_PYTHON_START && id <= WINDOW_PYTHON_END)
+        addonDialogRunning = true;
+      else
+        anyDialogRunning = true;
+    }
+  }
+
+  // PM4K's player dialog stays open for the whole video and reports through this
+  // property whether it is showing anything. Versions that never set it count as shown.
+  if (addonDialogRunning && !anyDialogRunning)
+  {
+    const CGUIWindow* home = GetWindow(WINDOW_HOME);
+    const CVariant osdActive =
+        home && !home->GetProperty("script.plex.is_active").asString().empty()
+            ? home->GetProperty("script.plex.osd_active")
+            : CVariant();
+    anyDialogRunning = osdActive.isNull() || osdActive.asString() == "1";
   }
 
   // DV L5 "osdst": refresh OSD/menu visibility here (per-frame, unthrottled) and
