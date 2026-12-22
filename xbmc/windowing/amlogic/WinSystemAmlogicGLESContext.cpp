@@ -4323,12 +4323,25 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
       return false;
     }
 
-    if (!m_guiFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA))
+    // half float: the composite divides the premultiplied colour by alpha, and 8 bits keep only
+    // a few levels of a dark colour at low alpha (a dark fade bands). Not for a native 4K GUI:
+    // twice the bytes there halves its frame rate over HDR (G12B and S6, 12-21)
+    const bool halfFloat = width * height <= 1920 * 1080;
+    if (!halfFloat ||
+        !m_guiFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA16F,
+                                         GL_HALF_FLOAT))
     {
-      CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext: failed to create GUI FBO texture {}x{}",
-                width, height);
-      m_guiFbo.Cleanup();
-      return false;
+      if (halfFloat)
+        CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext: no half-float GUI FBO {}x{}: 8-bit",
+                  width, height);
+      if (!m_guiFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA))
+      {
+        CLog::Log(LOGERROR,
+                  "CWinSystemAmlogicGLESContext: failed to create GUI FBO texture {}x{}", width,
+                  height);
+        m_guiFbo.Cleanup();
+        return false;
+      }
     }
 
     if (GetEnabledFrontToBackRendering() && !m_guiFbo.AttachDepthBuffer(width, height))
@@ -4343,7 +4356,8 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
     m_guiFboWidth = width;
     m_guiFboHeight = height;
     m_guiFboClean = false; // fresh FBO is undefined, force a clear
-    CLog::Log(LOGDEBUG, "CWinSystemAmlogicGLESContext: created GUI FBO {}x{}", width, height);
+    CLog::Log(LOGDEBUG, "CWinSystemAmlogicGLESContext: created GUI FBO {}x{} ({})", width,
+              height, halfFloat ? "half float" : "8-bit");
   }
 
   // GUI render skipped this frame: leave the FBO bind/clear out. The prior
@@ -4407,8 +4421,11 @@ bool CWinSystemAmlogicGLESContext::BeginHdrOverlayRender()
   if (!m_hdrFbo.IsValid() || m_hdrFboWidth != width || m_hdrFboHeight != height)
   {
     m_hdrFbo.Cleanup();
+    // half float, as the GUI FBO: the composite divides by alpha
     if (!m_hdrFbo.Initialize() ||
-        !m_hdrFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA))
+        (!m_hdrFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA16F,
+                                          GL_HALF_FLOAT) &&
+         !m_hdrFbo.CreateAndBindToTexture(GL_TEXTURE_2D, width, height, GL_RGBA)))
     {
       CLog::Log(LOGERROR,
                 "CWinSystemAmlogicGLESContext: failed to create HDR overlay FBO {}x{}, "

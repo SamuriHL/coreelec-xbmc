@@ -454,15 +454,24 @@ bool CGraphicsRasterAML::EnsurePreEncode()
 {
   if (m_preFbo)
     return true;
-  // read GL_NEAREST by the composite pass: a 1:1 read (G-X4e)
+  // read GL_NEAREST by the composite pass: a 1:1 read (G-X4e). Half float: the composite
+  // divides the premultiplied colour by alpha, which 8 bits keep too coarsely for dark edges
   m_preTexture = NewTexture(GL_NEAREST);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, m_width, m_height, 0, GL_RGBA, GL_HALF_FLOAT,
                nullptr);
-  glBindTexture(GL_TEXTURE_2D, 0);
   glGenFramebuffers(1, &m_preFbo);
   glBindFramebuffer(GL_FRAMEBUFFER, m_preFbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_preTexture, 0);
-  const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  if (status != GL_FRAMEBUFFER_COMPLETE)
+  {
+    CLog::Log(LOGERROR, "GPROG no half-float pre-encode buffer {}x{} ({:#x}): 8-bit", m_width,
+              m_height, status);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 nullptr);
+    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   if (status == GL_FRAMEBUFFER_COMPLETE)
     return true;
