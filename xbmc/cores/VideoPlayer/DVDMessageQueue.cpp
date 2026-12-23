@@ -27,7 +27,6 @@ using namespace std::chrono_literals;
 CDVDMessageQueue::CDVDMessageQueue(const std::string &owner) : m_hEvent(true), m_owner(owner)
 {
   m_iDataSize     = 0;
-  m_bInitialized = false;
 
   m_TimeBack = DVD_NOPTS_VALUE;
   m_TimeFront = DVD_NOPTS_VALUE;
@@ -43,12 +42,14 @@ CDVDMessageQueue::~CDVDMessageQueue()
 
 void CDVDMessageQueue::Init()
 {
+  // a display callback may already be posting while the stream opens
+  std::unique_lock lock(m_section);
   m_iDataSize = 0;
   m_bAbortRequest = false;
-  m_bInitialized = true;
   m_TimeBack = DVD_NOPTS_VALUE;
   m_TimeFront = DVD_NOPTS_VALUE;
   m_drain = false;
+  m_bInitialized = true;
 }
 
 void CDVDMessageQueue::Flush(CDVDMsg::Message type)

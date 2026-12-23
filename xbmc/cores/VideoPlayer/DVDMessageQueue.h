@@ -172,7 +172,7 @@ private:
   mutable CCriticalSection m_section;
 
   std::atomic<bool> m_bAbortRequest = false;
-  bool m_bInitialized;
+  std::atomic<bool> m_bInitialized{false};
   bool m_drain = false;
   int m_wakeFd = -1;
   int m_wakePriority = 0;
