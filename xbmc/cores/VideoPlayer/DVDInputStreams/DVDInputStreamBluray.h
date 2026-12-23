@@ -411,6 +411,14 @@ public:
    * BD-J application queues (a playlist stop after a key press) would wait
    * behind up to the whole buffer. Consume them without reading data. */
   void PollEvents();
+  //! PollEvents() leaves a held stream alone, and a paused player never reaches
+  //! NextStream(): takes the events behind the hold, which stays held
+  void PollHeldEvents();
+  //! a BD-J application's graphics are up over a feature: its rate 0 is a pause
+  //! the user asked for, not a menu's idle state
+  bool CanBdjPause();
+  //! the player resumed a playback the application had paused
+  void ResumeBdjRate();
 
   /* Seamless-seam GLIDE.
    *

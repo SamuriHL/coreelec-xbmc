@@ -1106,6 +1106,11 @@ protected:
   void HandleOpenFile(const std::shared_ptr<CDVDMsg>& pMsg);
   //! 5.E2-7b (C1): HandleMessages' PLAYER_SETSPEED branch, moved out unchanged
   void HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg);
+  //! P only: a BD-J application set its playback rate to 0 (its menu's Pause), or back
+  void DiscPause();
+  void DiscResume();
+  //! P only: the application asked for the pause and has not been told of a resume
+  bool m_discPaused = false;
   //! 5.E2-9b (docs/phase5_e2_9b_impl.md D1.4): P, a pending speed applied by the caching state
   //! (INIT/FULL: m_playSpeed only; PLAY/DONE, and at the commit in any state: the clock, the
   //! players, the hold); never a callback, never ScheduleUserResume; clears the pending value

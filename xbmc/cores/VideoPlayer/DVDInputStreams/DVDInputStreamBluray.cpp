@@ -1177,7 +1177,8 @@ void CDVDInputStreamBluray::ProcessEvent() {
 
     pid = m_event.param;
 
-    if (pid == 0)
+    // on: a BD-J application set its rate to 0 (HDMV's Still On stays ignored)
+    if (pid == 0 || IsBdjTitle())
       m_player->OnDiscNavResult(static_cast<void*>(&pid), BD_EVENT_STILL);
     break;
 
@@ -1745,6 +1746,24 @@ void CDVDInputStreamBluray::PollEvents()
       return;
   }
 #endif
+}
+
+void CDVDInputStreamBluray::PollHeldEvents()
+{
+  if (m_bd && m_navmode && !m_aborted && IsBdjTitle() && IsHoldingBoundary())
+    ProcessQueuedEvents();
+}
+
+bool CDVDInputStreamBluray::CanBdjPause()
+{
+  return m_bd && m_navmode && IsBdjTitle() && m_hasOverlay && !m_isInMainMenu &&
+         !IsMenuDomainVideo();
+}
+
+void CDVDInputStreamBluray::ResumeBdjRate()
+{
+  if (m_bd && m_navmode && !m_aborted && IsBdjTitle())
+    bd_set_rate(m_bd, BLURAY_RATE_NORMAL);
 }
 
 // Returns true when the boundary event in m_event is glided rather than held.

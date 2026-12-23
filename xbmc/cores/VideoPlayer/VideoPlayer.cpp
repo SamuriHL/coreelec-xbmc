@@ -1416,6 +1416,8 @@ bool CVideoPlayer::OpenInputStream()
     throw std::runtime_error("m_pInputStream reference count is greater than 1");
   m_pInputStream.reset();
 
+  m_discPaused = false;
+
   CLog::Log(LOGINFO, "Creating InputStream");
 
   m_pInputStream = CDVDFactoryInputStream::CreateInputStream(this, m_item, true);
@@ -9299,6 +9301,24 @@ void CVideoPlayer::Process()
 
     // 5.E2-9c D1: a held start keeps reading for a starving video decoder
     TxReadOnPass();
+#if defined(HAVE_LIBBLURAY)
+    // the application answers its Resume key on its own thread: hear it while paused
+    if (m_pInputBluray && m_discPaused)
+      m_pInputBluray->PollHeldEvents();
+#if defined(RP_TEST_HOOKS)
+    // gate hook disc_rate0: the file's coming and going is the application's rate 0 and 1
+    if (m_pInputBluray)
+    {
+      static bool rate0 = false;
+      if (const bool now = aml_test_hook("disc_rate0"); now != rate0)
+      {
+        rate0 = now;
+        int still = now ? 1 : 0;
+        OnDiscNavResult(&still, BD_EVENT_STILL);
+      }
+    }
+#endif
+#endif
     const auto queuesFull = [this]
     {
       return (!m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0) ||
@@ -13089,6 +13109,16 @@ void CVideoPlayer::HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg)
 {
   const auto msg = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(pMsg);
   const int speed = msg->GetSpeed();
+#if defined(HAVE_LIBBLURAY)
+  // the user resumed what the disc had paused: its clock runs again
+  if (speed != DVD_PLAYSPEED_PAUSE && m_discPaused)
+  {
+    CLog::Log(LOGINFO, "VideoPlayer: the user resumed a pause of the disc");
+    m_discPaused = false;
+    if (m_pInputBluray)
+      m_pInputBluray->ResumeBdjRate();
+  }
+#endif
   // 5.E2-11 D1.7: a speed change taken in a row-9 span stands over its 15 s conversion
   if (m_txInSpan && speed != UserSpeed())
   {
@@ -13247,6 +13277,34 @@ void CVideoPlayer::HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg)
   m_VideoPlayerAudio->SetSpeed(speed);
   m_VideoPlayerVideo->SetSpeed(speed);
   m_streamPlayerSpeed = speed;
+}
+
+void CVideoPlayer::DiscPause()
+{
+#if defined(HAVE_LIBBLURAY)
+  const float speed = m_processInfo->GetNewSpeed();
+  if (!m_pInputBluray || !m_pInputBluray->CanBdjPause() || m_dvd.state != DVDSTATE_NORMAL ||
+      (speed != 0.0f && speed != 1.0f))
+  {
+    CLog::Log(LOGDEBUG, "VideoPlayer: disc pause ignored (speed {}, state {})", speed,
+              static_cast<int>(m_dvd.state));
+    return;
+  }
+  CLog::Log(LOGINFO, "VideoPlayer: paused by the disc");
+  m_discPaused = true;
+  if (speed != 0.0f)
+    SetSpeed(0);
+#endif
+}
+
+void CVideoPlayer::DiscResume()
+{
+  if (!m_discPaused)
+    return;
+  m_discPaused = false;
+  CLog::Log(LOGINFO, "VideoPlayer: resumed by the disc");
+  if (m_processInfo->GetNewSpeed() == 0.0f)
+    SetSpeed(1);
 }
 
 void CVideoPlayer::SetPlaySpeed(int speed)
@@ -15745,6 +15803,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       break;
     }
     case BD_EVENT_PLAYLIST_STOP:
+      DiscResume();
       m_dvd.state = DVDSTATE_NORMAL;
       m_dvd.iDVDStillTime = 0ms;
       // while the demuxer is being opened a queued flush would only discard the first packets
@@ -15797,14 +15856,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
     case BD_EVENT_STILL:
     {
       bool on = static_cast<bool>(*static_cast<int*>(pData));
-      if (on && m_dvd.state != DVDSTATE_STILL)
-      {
-        m_dvd.state = DVDSTATE_STILL;
-        m_dvd.iDVDStillStartTime = std::chrono::steady_clock::now();
-        m_dvd.iDVDStillTime = 0ms;
-        CLog::Log(LOGDEBUG, "CDVDPlayer::OnDVDNavResult - libbluray DVDSTATE_STILL start");
-      }
-      else if (!on && m_dvd.state == DVDSTATE_STILL)
+      if (on)
+        DiscPause();
+      else
+        DiscResume();
+      if (!on && m_dvd.state == DVDSTATE_STILL)
       {
         m_dvd.state = DVDSTATE_NORMAL;
         m_dvd.iDVDStillStartTime = {};
