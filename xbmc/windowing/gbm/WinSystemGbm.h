@@ -53,6 +53,8 @@ public:
 
   bool CanDoWindowed() override { return false; }
   void UpdateResolutions() override;
+  void OnSleep() override;
+  void OnWake() override;
 
   bool UseLimitedColor() override;
 

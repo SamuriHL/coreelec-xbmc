@@ -274,6 +274,16 @@ bool CWinSystemAmlogic::MessagePump()
   return false;
 }
 
+void CWinSystemAmlogic::OnSleep()
+{
+  m_libinput->Suspend();
+}
+
+void CWinSystemAmlogic::OnWake()
+{
+  m_libinput->Resume();
+}
+
 void CWinSystemAmlogic::HotplugEvent()
 {
   if (m_wHotplug)
