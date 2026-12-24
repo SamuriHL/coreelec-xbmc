@@ -699,6 +699,9 @@ void CPeripheralCecAdapter::SetMenuLanguage(const char* strLanguage)
 
 void CPeripheralCecAdapter::OnTvStandby(void)
 {
+  // Announced whatever the configured action: add-ons cannot see the TV go away otherwise
+  CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::Other, "OnTVStandby");
+
   int iActionOnTvStandby = GetSettingInt("standby_pc_on_tv_standby");
   switch (iActionOnTvStandby)
   {
@@ -1398,6 +1401,9 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
   CPeripheralCecAdapter* adapter = static_cast<CPeripheralCecAdapter*>(cbParam);
   if (!adapter)
     return;
+
+  CServiceBroker::GetAnnouncementManager()->Announce(
+      ANNOUNCEMENT::Other, activated == 1 ? "OnCECSourceActivated" : "OnCECSourceDeactivated");
 
   // wake up the screensaver, so the user doesn't switch to a black screen
   if (activated == 1)
