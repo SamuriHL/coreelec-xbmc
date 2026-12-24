@@ -28,6 +28,9 @@
 #include "guilib/guiinfo/GUIInfoLabels.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#if defined(HAS_LIBAMCODEC)
+#include "utils/AMLUtils.h"
+#endif
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -392,6 +395,16 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
     case PLAYER_PROCESS_VIDEO_QUEUE_DATA_LEVEL:
       value = std::to_string(CServiceBroker::GetDataCacheCore().GetVideoQueueDataLevel());
       return true;
+#if defined(HAS_LIBAMCODEC)
+    case PLAYER_PROCESS_AML_VS10_MODE_RAW:
+    {
+      // 0/1 Dolby Vision, 2 HDR10, 3 SDR, 5 original. The kernel has a second SDR mode, 4
+      const unsigned int mode = aml_dv_dolby_vision_mode();
+      value = std::to_string(mode == DOLBY_VISION_OUTPUT_MODE_SDR8 ? DOLBY_VISION_OUTPUT_MODE_SDR10
+                                                                   : mode);
+      return true;
+    }
+#endif
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // PLAYLIST_*
