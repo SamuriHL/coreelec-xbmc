@@ -1109,8 +1109,14 @@ protected:
   //! P only: a BD-J application set its playback rate to 0 (its menu's Pause), or back
   void DiscPause();
   void DiscResume();
-  //! P only: the application asked for the pause and has not been told of a resume
+  //! P only: a user's pause stops the application's media time, a resume runs it once the
+  //! picture moves. The disc's timers run on through a pause (design §18.6)
+  void SyncDiscRate();
+  //! P only: the application's rate is 0, asked for by it or told by SyncDiscRate
   bool m_discPaused = false;
+  double m_discPauseClock = 0.0; //!< the clock its media time stands at
+  double m_discBehind = 0.0; //!< how far the last resume left it behind the film
+  int64_t m_userResumeNs = 0; //!< CLOCK_MONOTONIC of the scheduled resume, 0: none
   //! 5.E2-9b (docs/phase5_e2_9b_impl.md D1.4): P, a pending speed applied by the caching state
   //! (INIT/FULL: m_playSpeed only; PLAY/DONE, and at the commit in any state: the clock, the
   //! players, the hold); never a callback, never ScheduleUserResume; clears the pending value

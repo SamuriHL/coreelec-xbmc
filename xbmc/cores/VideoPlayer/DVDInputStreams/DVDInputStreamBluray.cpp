@@ -1760,10 +1760,12 @@ bool CDVDInputStreamBluray::CanBdjPause()
          !IsMenuDomainVideo();
 }
 
-void CDVDInputStreamBluray::ResumeBdjRate()
+bool CDVDInputStreamBluray::SetBdjRate(bool running)
 {
-  if (m_bd && m_navmode && !m_aborted && IsBdjTitle())
-    bd_set_rate(m_bd, BLURAY_RATE_NORMAL);
+  if (!m_bd || !m_navmode || m_aborted || !IsBdjTitle())
+    return false;
+  bd_set_rate(m_bd, running ? BLURAY_RATE_NORMAL : BLURAY_RATE_PAUSED);
+  return true;
 }
 
 // Returns true when the boundary event in m_event is glided rather than held.

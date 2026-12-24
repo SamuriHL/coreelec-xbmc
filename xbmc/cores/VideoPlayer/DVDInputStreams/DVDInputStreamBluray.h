@@ -417,8 +417,9 @@ public:
   //! a BD-J application's graphics are up over a feature: its rate 0 is a pause
   //! the user asked for, not a menu's idle state
   bool CanBdjPause();
-  //! the player resumed a playback the application had paused
-  void ResumeBdjRate();
+  //! the user paused or resumed: the application's media time stops and runs with the film.
+  //! False: no BD-J title
+  bool SetBdjRate(bool running);
 
   /* Seamless-seam GLIDE.
    *

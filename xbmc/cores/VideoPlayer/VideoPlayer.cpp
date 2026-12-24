@@ -1417,6 +1417,7 @@ bool CVideoPlayer::OpenInputStream()
   m_pInputStream.reset();
 
   m_discPaused = false;
+  m_discBehind = 0.0;
 
   CLog::Log(LOGINFO, "Creating InputStream");
 
@@ -8034,6 +8035,7 @@ bool CVideoPlayer::ScheduleUserResume()
   CLog::Log(LOGINFO,
             "VideoPlayer: scheduled resume: clock {:.3f} -> {:.3f} at {} ns ({:.0f} ms from now)",
             held / DVD_TIME_BASE, startClock / DVD_TIME_BASE, startNs, RESUME_LEAD * 1000.0);
+  m_userResumeNs = startNs;
   // the stall check would take the lead for a stall (design 15.38)
   m_syncTimer.Set(std::chrono::milliseconds(std::lround((RESUME_LEAD + 1.0) * 1000.0)));
   return true;
@@ -9302,6 +9304,7 @@ void CVideoPlayer::Process()
     // 5.E2-9c D1: a held start keeps reading for a starving video decoder
     TxReadOnPass();
 #if defined(HAVE_LIBBLURAY)
+    SyncDiscRate();
     // the application answers its Resume key on its own thread: hear it while paused
     if (m_pInputBluray && m_discPaused)
       m_pInputBluray->PollHeldEvents();
@@ -13109,16 +13112,6 @@ void CVideoPlayer::HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg)
 {
   const auto msg = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(pMsg);
   const int speed = msg->GetSpeed();
-#if defined(HAVE_LIBBLURAY)
-  // the user resumed what the disc had paused: its clock runs again
-  if (speed != DVD_PLAYSPEED_PAUSE && m_discPaused)
-  {
-    CLog::Log(LOGINFO, "VideoPlayer: the user resumed a pause of the disc");
-    m_discPaused = false;
-    if (m_pInputBluray)
-      m_pInputBluray->ResumeBdjRate();
-  }
-#endif
   // 5.E2-11 D1.7: a speed change taken in a row-9 span stands over its 15 s conversion
   if (m_txInSpan && speed != UserSpeed())
   {
@@ -13291,9 +13284,59 @@ void CVideoPlayer::DiscPause()
     return;
   }
   CLog::Log(LOGINFO, "VideoPlayer: paused by the disc");
+  if (!m_discPaused)
+  {
+    m_discPauseClock = m_clock.GetClock() - m_discBehind;
+    m_userResumeNs = 0;
+  }
   m_discPaused = true;
   if (speed != 0.0f)
     SetSpeed(0);
+#endif
+}
+
+void CVideoPlayer::SyncDiscRate()
+{
+#if defined(HAVE_LIBBLURAY)
+  if (!m_pInputBluray)
+    return;
+  // the new speed too: a disc's own pause or resume is asked for but not applied yet
+  const bool newPause = m_processInfo->GetNewSpeed() == 0.0f;
+  const bool paused = UserSpeed() == DVD_PLAYSPEED_PAUSE;
+  const double clock = m_clock.GetClock();
+  if (!m_discPaused && paused && newPause)
+  {
+    if (!m_pInputBluray->SetBdjRate(false))
+      return;
+    m_discPaused = true;
+    m_discPauseClock = clock - m_discBehind;
+    m_userResumeNs = 0;
+    CLog::Log(LOGINFO, "VideoPlayer: disc rate 0 at clock {:.3f}", clock / DVD_TIME_BASE);
+    return;
+  }
+  if (!m_discPaused || paused || newPause)
+    return;
+  // a scheduled resume steps the clock over the frames already out: the media time starts that
+  // much before it, to meet the clock at the landing. A seek since the pause set it anew
+  double step = clock - m_discPauseClock;
+  const bool stepped = step >= 0.0 && step < DVD_MSEC_TO_TIME(350);
+  if (m_clock.IsPaused())
+  {
+    if (!m_userResumeNs || !stepped)
+      return;
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+    step -= static_cast<double>(m_userResumeNs - now) / 1000.0;
+    if (step < 0.0)
+      return;
+  }
+  if (!m_pInputBluray->SetBdjRate(true))
+    return;
+  m_discPaused = false;
+  m_discBehind = stepped ? step : 0.0;
+  CLog::Log(LOGINFO, "VideoPlayer: disc rate 1 for clock {:.3f}, behind {:.1f} ms",
+            clock / DVD_TIME_BASE, m_discBehind / 1000.0);
 #endif
 }
 
