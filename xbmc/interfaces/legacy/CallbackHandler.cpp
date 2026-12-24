@@ -57,7 +57,9 @@ namespace XBMCAddon
     XBMC_TRACE;
     std::unique_lock lock(critSection);
     CallbackQueues::iterator queue = g_callQueues.find(queueKey);
-    while (queue != g_callQueues.end() && !queue->second.empty())
+    // Looked up again after each message is let go: the callback, or releasing
+    //  it, can run a pump of its own on this thread, which erases the queue
+    for (; queue != g_callQueues.end() && !queue->second.empty(); queue = g_callQueues.find(queueKey))
     {
       // remove it from the queue. No matter what we're done with
       //  this. Even if it doesn't execute for some reason.
@@ -102,12 +104,6 @@ namespace XBMCAddon
             }
           }
         }
-
-        // since the state of the iterator may have been corrupted by
-        //  the changing state of the list from another thread during
-        //  the releasing of the lock in the immediately preceding
-        //  codeblock, we need to reset it before continuing the loop
-        queue = g_callQueues.find(queueKey);
       }
     }
     if (queue != g_callQueues.end())
