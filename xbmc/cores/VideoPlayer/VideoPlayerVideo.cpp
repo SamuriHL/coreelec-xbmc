@@ -231,6 +231,7 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint,
   m_ptsTracker.ResetVFRDetection();
   ResetFrameRateCalc();
   m_cadence.count = 0;
+  m_sharedDts = {};
   m_cadenceSnap = aml_presentation_validated();
 
   m_iDroppedRequest = 0;
@@ -795,6 +796,7 @@ void CVideoPlayerVideo::Process()
 
       m_ptsTracker.Flush();
       m_cadence.count = 0;
+      m_sharedDts = {};
       //we need to recalculate the framerate
       //! @todo this needs to be set on a streamchange instead
       ResetFrameRateCalc();
@@ -977,6 +979,7 @@ void CVideoPlayerVideo::Process()
 
       if (m_pVideoCodec->AddData(*pPacket))
       {
+        NoteSharedDts(*pPacket);
         // buffer packets so we can recover should decoder flush for some reason
         if (m_pVideoCodec->GetConvergeCount() > 0)
         {
@@ -1302,6 +1305,36 @@ void CVideoPlayerVideo::UpdatePlayerInfo()
   m_processInfo.SetVideoQueueDataLevel(std::min(99, m_messageQueue.GetLevel(true)));
 }
 
+void CVideoPlayerVideo::NoteSharedDts(const DemuxPacket& packet)
+{
+  if (packet.pts != DVD_NOPTS_VALUE || packet.dts == DVD_NOPTS_VALUE)
+  {
+    m_sharedDts.lastPacket = DVD_NOPTS_VALUE;
+    return;
+  }
+  if (packet.dts == m_sharedDts.lastPacket)
+    m_sharedDts.shared.push_back(packet.dts);
+  m_sharedDts.lastPacket = packet.dts;
+}
+
+double CVideoPlayerVideo::SplitSharedDts(double pts)
+{
+  const double last = std::exchange(m_sharedDts.lastPicture, pts);
+  auto& shared = m_sharedDts.shared;
+  while (!shared.empty() && shared.front() < pts - DVD_MSEC_TO_TIME(1))
+    shared.pop_front();
+  if (shared.empty() || shared.front() > pts + DVD_MSEC_TO_TIME(1))
+    return pts;
+  shared.pop_front();
+  // with no gap to fill, both pictures keep the time they came with
+  const double duration = DVD_TIME_BASE / m_fFrameRate;
+  if (m_bFpsInvalid || last == DVD_NOPTS_VALUE || pts - last < 1.5 * duration)
+    return pts;
+  CLog::Log(LOGDEBUG, "CVideoPlayerVideo - segment join at {:.3f}: first picture {:.3f} ms earlier",
+            pts / DVD_TIME_BASE, duration / 1000.0);
+  return pts - duration;
+}
+
 double CVideoPlayerVideo::SnapToCadence(double pts)
 {
   // whole milliseconds at a known, normal-speed frame rate; a pts the decoder
@@ -1570,7 +1603,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     // if frame has a pts (usually originating from demux packet), use that
     if (m_picture.pts != DVD_NOPTS_VALUE)
     {
-      pts = SnapToCadence(m_picture.pts);
+      pts = SnapToCadence(SplitSharedDts(m_picture.pts));
     }
 
     double extraDelay = 0.0;

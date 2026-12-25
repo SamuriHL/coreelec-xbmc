@@ -21,6 +21,7 @@
 #include "utils/BitstreamStats.h"
 
 #include <atomic>
+#include <deque>
 #include <mutex>
 
 #define DROP_DROPPED 1
@@ -281,6 +282,17 @@ protected:
   SCadence m_cadence;
   bool m_cadenceSnap = false;
   double SnapToCadence(double pts);
+  // Matroska VC-1 without a pts (VfW): the first two pictures after a segment
+  // join share the second one's time. The first belongs one frame earlier.
+  struct SSharedDts
+  {
+    double lastPacket = DVD_NOPTS_VALUE;
+    double lastPicture = DVD_NOPTS_VALUE;
+    std::deque<double> shared;
+  };
+  SSharedDts m_sharedDts;
+  void NoteSharedDts(const DemuxPacket& packet);
+  double SplitSharedDts(double pts);
   std::list<DVDMessageListItem> m_packets;
   CDroppingStats m_droppingStats;
   CRenderManager& m_renderManager;
