@@ -779,6 +779,7 @@ void CVideoPlayerVideo::Process()
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       WorkerCancelStart();
       m_draining = false;
+      m_dropping = false;
       m_feedBlockedUntil = {};
       m_collectHoldoffUntil = {};
       m_outputRetryAt = {};
@@ -940,6 +941,7 @@ void CVideoPlayerVideo::Process()
         m_stalled = false;
       }
       SetStillHeld(false);
+      m_dropping |= bPacketDrop;
 
       bRequestDrop = false;
       iDropDirective = CalcDropRequirement(pts);
@@ -1027,8 +1029,13 @@ void CVideoPlayerVideo::Process()
         SendMessageBack(pMsg, m_worker ? iPriority : 0);
         onlyPrioMsgs = true;
         if (m_worker)
-          m_feedBlockedUntil = std::chrono::steady_clock::now() +
-                               m_pVideoCodec->GetNextPoll(m_speed == DVD_PLAYSPEED_PAUSE);
+        {
+          std::chrono::microseconds retry =
+              m_pVideoCodec->GetNextPoll(m_speed == DVD_PLAYSPEED_PAUSE);
+          if (m_dropping)
+            retry = std::min<std::chrono::microseconds>(retry, 1ms);
+          m_feedBlockedUntil = std::chrono::steady_clock::now() + retry;
+        }
       }
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_DISPLAY_RESET))
@@ -1092,6 +1099,10 @@ MsgQueueReturnCode CVideoPlayerVideo::WorkerGetMessage(std::shared_ptr<CDVDMsg>&
       }
       due = std::min(due, stall);
     }
+    // pictures dropped up to a seek's target have no frame rate to keep: the
+    // decoder is fed as fast as it takes input
+    else if (m_dropping && timeout <= 1ms)
+      due = std::min(due, now + duration_cast<steady_clock::duration>(timeout));
     // while the output is held the decoder is not polled (as the blocking
     // loop slept or waited there): the hold's own end is the deadline
     const auto holdEnd = std::max(m_collectHoldoffUntil, m_outputRetryAt);
@@ -1503,6 +1514,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   if (decoderState == CDVDVideoCodec::VC_PICTURE)
   {
     bool hasTimestamp = true;
+    m_dropping = (m_picture.iFlags & DVP_FLAG_DROPPED) != 0;
 
     // Detect progressive content misidentified as interlaced: if picture
     // duration consistently equals double what the fps implies, halve fps.

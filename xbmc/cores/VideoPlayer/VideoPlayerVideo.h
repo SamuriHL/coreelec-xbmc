@@ -213,6 +213,7 @@ protected:
   bool m_armPicture = false; //!< a picture was just taken: wake when the next is ready
   CDVDVideoCodec::VCReturn m_lastDecoderState = CDVDVideoCodec::VC_NONE;
   std::chrono::steady_clock::time_point m_idleSince;
+  bool m_dropping = false; //!< from a packet to drop to the first picture kept (a seek's target)
   std::chrono::steady_clock::time_point m_feedBlockedUntil; //!< after a refused packet
   std::chrono::steady_clock::time_point m_collectHoldoffUntil; //!< rewind throttle, paused drain
   std::chrono::steady_clock::time_point m_outputRetryAt; //!< no-GUI discard at the clock
