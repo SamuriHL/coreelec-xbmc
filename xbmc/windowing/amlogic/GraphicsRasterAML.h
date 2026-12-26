@@ -119,6 +119,9 @@ public:
   //! the glyphs' steps in a regime: limited and scalar as the fonts shader, composited in Composite
   static SEncode GlyphEncodeFor(const SRegime& regime);
 
+  //! the user's brightness of subtitle pictures; a change drops their textures
+  void SetSubtitleLight(float light);
+
   //! the image's pass-1 texture in the current regime, built on a miss; nullptr when it has
   //! nothing to draw or pass 1 failed. misses counts the builds
   const STexture* Expand(const std::shared_ptr<CDVDOverlay>& image);
@@ -256,6 +259,7 @@ private:
 
   std::map<const CDVDOverlay*, SCached> m_textures;
   uint64_t m_cacheEpoch = 0;
+  float m_subtitleLight = 1.0f;
   std::map<const OVERLAY::SQuads*, SAtlas> m_atlases;
   int m_misses = 0;
   int64_t m_expandedTexels = 0;

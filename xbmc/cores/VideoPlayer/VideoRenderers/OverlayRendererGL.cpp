@@ -78,12 +78,12 @@ static void LoadTexture(GLenum target
   *v = (GLfloat)height / height2;
 }
 
-std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource)
+std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource, float light)
 {
-  return std::make_shared<COverlayTextureGL>(o, rSource);
+  return std::make_shared<COverlayTextureGL>(o, rSource, light);
 }
 
-COverlayTextureGL::COverlayTextureGL(const CDVDOverlayImage& o, CRect& rSource)
+COverlayTextureGL::COverlayTextureGL(const CDVDOverlayImage& o, CRect& rSource, float light)
 {
   glGenTextures(1, &m_texture);
   glBindTexture(GL_TEXTURE_2D, m_texture);
@@ -103,7 +103,8 @@ COverlayTextureGL::COverlayTextureGL(const CDVDOverlayImage& o, CRect& rSource)
   {
     std::vector<uint32_t> rgba(o.width * o.height);
     m_pma = !!USE_PREMULTIPLIED_ALPHA;
-    convert_rgba(o, m_pma, rgba);
+    const std::vector<uint32_t> palette = PicturePalette(o, light, false, false);
+    convert_rgba(o, m_pma, rgba, &palette);
     LoadTexture(GL_TEXTURE_2D, o.width, o.height, o.width * 4, &m_u, &m_v, false, rgba.data());
   }
 
@@ -150,17 +151,17 @@ COverlayTextureGL::COverlayTextureGL(const CDVDOverlayImage& o, CRect& rSource)
   }
 }
 
-std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o)
+std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o, float light)
 {
-  return std::make_shared<COverlayTextureGL>(o);
+  return std::make_shared<COverlayTextureGL>(o, light);
 }
 
-COverlayTextureGL::COverlayTextureGL(const CDVDOverlaySpu& o)
+COverlayTextureGL::COverlayTextureGL(const CDVDOverlaySpu& o, float light)
 {
   int min_x, max_x, min_y, max_y;
   std::vector<uint32_t> rgba(o.width * o.height);
 
-  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba);
+  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba, light);
 
   glGenTextures(1, &m_texture);
   glBindTexture(GL_TEXTURE_2D, m_texture);

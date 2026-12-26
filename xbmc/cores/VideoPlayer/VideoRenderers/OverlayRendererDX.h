@@ -41,8 +41,8 @@ namespace OVERLAY {
      *  \param o The overlay image
      *  \param rSource The video source rect size
      */
-    explicit COverlayImageDX(const CDVDOverlayImage& o, CRect& rSource);
-    explicit COverlayImageDX(const CDVDOverlaySpu& o);
+    explicit COverlayImageDX(const CDVDOverlayImage& o, CRect& rSource, float light);
+    explicit COverlayImageDX(const CDVDOverlaySpu& o, float light);
     virtual ~COverlayImageDX();
 
     void Load(const uint32_t* rgba, int width, int height, int stride);

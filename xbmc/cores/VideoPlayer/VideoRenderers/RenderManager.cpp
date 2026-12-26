@@ -2974,6 +2974,7 @@ void CRenderManager::PresentHdrGraphics(int idx,
   graphics.dest = dest;
   graphics.view = view;
   graphics.subtitleScale = m_overlays.SubtitlePictureScale();
+  graphics.subtitleLight = m_overlays.SubtitlePictureLight();
   graphics.width = static_cast<float>(winSystem->GetGfxContext().GetWidth());
   graphics.height = static_cast<float>(winSystem->GetGfxContext().GetHeight());
   graphics.pts = idx >= 0 && timed ? (m_pin.onPath ? m_pin.pts : m_Queue[idx].pts) : DVD_NOPTS_VALUE;

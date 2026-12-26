@@ -155,13 +155,28 @@ void convert_rgba(const CDVDOverlaySpu& o,
                   int& max_x,
                   int& min_y,
                   int& max_y,
-                  std::vector<uint32_t>& rgba)
+                  std::vector<uint32_t>& rgba,
+                  float light)
 {
-  uint32_t palette[8];
-  for (int i = 0; i < 4; i++)
+  uint32_t palette[256] = {};
+  if (light < 1.0f)
   {
-    palette[i] = build_rgba(o.color[i], o.alpha[i], mergealpha);
-    palette[i + 4] = build_rgba(o.highlight_color[i], o.highlight_alpha[i], mergealpha);
+    std::vector<uint32_t> dimmed(8);
+    for (int i = 0; i < 4; i++)
+    {
+      dimmed[i] = build_rgba(o.color[i], o.alpha[i], false);
+      dimmed[i + 4] = build_rgba(o.highlight_color[i], o.highlight_alpha[i], false);
+    }
+    DimPalette(dimmed, light, false);
+    BuildRGBALut(dimmed, mergealpha, palette);
+  }
+  else
+  {
+    for (int i = 0; i < 4; i++)
+    {
+      palette[i] = build_rgba(o.color[i], o.alpha[i], mergealpha);
+      palette[i + 4] = build_rgba(o.highlight_color[i], o.highlight_alpha[i], mergealpha);
+    }
   }
 
   uint32_t  color;
@@ -531,6 +546,59 @@ void ConvertPQPaletteToHLG(std::vector<uint32_t>& palette)
 
     entry = (a << PIXEL_ASHIFT) | (r << PIXEL_RSHIFT) | (g << PIXEL_GSHIFT) | (b << PIXEL_BSHIFT);
   }
+}
+
+namespace
+{
+float EncodePQ(float y)
+{
+  const float p = std::pow(std::clamp(y, 0.0f, 1.0f), ST2084_m1);
+  return std::pow((ST2084_c1 + ST2084_c2 * p) / (1.0f + ST2084_c3 * p), ST2084_m2);
+}
+
+float SrgbToLinearComponent(float c)
+{
+  return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+} // namespace
+
+void DimPalette(std::vector<uint32_t>& palette, float light, bool pq)
+{
+  for (uint32_t& entry : palette)
+  {
+    uint32_t out = entry & (0xffu << PIXEL_ASHIFT);
+    for (const int shift : {PIXEL_RSHIFT, PIXEL_GSHIFT, PIXEL_BSHIFT})
+    {
+      const uint32_t code = (entry >> shift) & 0xff;
+      if (code == 0)
+        continue; // PQ 0 encodes to just above 0
+      const float c = code / 255.0f;
+      const float dimmed = pq ? EncodePQ(DecodePQ(c) * light)
+                              : LinearToSrgbComponent(SrgbToLinearComponent(c) * light);
+      out |= static_cast<uint32_t>(dimmed * 255.0f + 0.5f) << shift;
+    }
+    entry = out;
+  }
+}
+
+std::vector<uint32_t> PicturePalette(const CDVDOverlayImage& o,
+                                     float light,
+                                     bool toSrgb,
+                                     bool toHlg)
+{
+  std::vector<uint32_t> palette = o.palette;
+  // sRGB is dimmed after the conversion: that one takes everything above reference white down to
+  // it, and with it the first part of the dimming
+  const bool dimPq = o.m_isHDROverlay && !toSrgb;
+  if (light < 1.0f && dimPq)
+    DimPalette(palette, light, true);
+  if (toSrgb)
+    ConvertPQPaletteToSRGB(palette);
+  else if (toHlg)
+    ConvertPQPaletteToHLG(palette);
+  if (light < 1.0f && !dimPq)
+    DimPalette(palette, light, false);
+  return palette;
 }
 
 int GetStereoscopicDepth(int subtitleDepth)

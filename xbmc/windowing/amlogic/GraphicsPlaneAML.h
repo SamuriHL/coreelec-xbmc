@@ -357,6 +357,7 @@ private:
   std::vector<SUntimedPost> m_untimed; //!< GUNTIMED: posts taken, not yet submitted
   std::map<const CDVDOverlay*, STexture> m_textures;
   bool m_texturesLimited = false;
+  float m_texturesLight = 1.0f;
   GLuint m_program = 0;
   GLint m_posLoc = -1;
   GLint m_texLoc = -1;

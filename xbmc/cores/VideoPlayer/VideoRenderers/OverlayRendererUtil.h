@@ -60,6 +60,17 @@ void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette);
 //! channel fits, hue kept. Alpha is untouched.
 void ConvertPQPaletteToHLG(std::vector<uint32_t>& palette);
 
+//! Scales the light of a straight-alpha palette (0 < light <= 1), as PQ or sRGB codes. Hue and
+//! alpha are kept.
+void DimPalette(std::vector<uint32_t>& palette, float light, bool pq);
+
+//! The palette of a picture as it goes to the output: the user's brightness, and the one
+//! conversion of a PQ-authored palette (none, to sRGB or to HLG).
+std::vector<uint32_t> PicturePalette(const CDVDOverlayImage& o,
+                                     float light,
+                                     bool toSrgb,
+                                     bool toHlg);
+
 //! PQ code value (0-1) to linear light (1.0 == 10000 nits): the decode
 //! ConvertPQPaletteToSRGB runs per channel. Exported so that a GPU version of
 //! that conversion (the Amlogic graphics plane's pass 1) builds its table from
@@ -79,7 +90,8 @@ void convert_rgba(const CDVDOverlaySpu& o,
                   int& max_x,
                   int& min_y,
                   int& max_y,
-                  std::vector<uint32_t>& rgba);
+                  std::vector<uint32_t>& rgba,
+                  float light = 1.0f);
 
 //! Premultiplies (mergealpha) and packs up to 256 palette entries into lut;
 //! entries past the palette are transparent.

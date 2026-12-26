@@ -26892,3 +26892,15 @@ msgstr ""
 msgctxt "#60425"
 msgid "Size of subtitles that are stored as pictures: PGS (Blu-ray), DVB and VobSub (DVD). Text subtitles have their own font size. Disc menus do not change."
 msgstr ""
+
+#: system/settings/settings.xml
+#: xbmc/video/dialogs/GUIDialogSubtitleSettings.cpp
+msgctxt "#60426"
+msgid "Picture subtitle brightness"
+msgstr ""
+
+#. Description of setting with label #60426 "Picture subtitle brightness"
+#: system/settings/settings.xml
+msgctxt "#60427"
+msgid "Dims subtitles that are stored as pictures: PGS (Blu-ray), DVB and VobSub (DVD). 100 % is as authored. Useful when white subtitles are too bright in HDR. Text subtitles have their own colour and opacity. Disc menus do not change."
+msgstr ""

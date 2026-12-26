@@ -129,7 +129,7 @@ bool SameGraphics(const SHdrGraphics& a, const SHdrGraphics& b)
     return true;
   return a.images == b.images && a.source == b.source && a.dest == b.dest && a.view == b.view &&
          a.width == b.width && a.height == b.height && a.limited == b.limited &&
-         a.subtitleScale == b.subtitleScale;
+         a.subtitleScale == b.subtitleScale && a.subtitleLight == b.subtitleLight;
 }
 
 GLuint CompileShader(GLenum type, const char* source)
@@ -955,12 +955,13 @@ bool CGraphicsPlaneAML::TakeShown()
 
 void CGraphicsPlaneAML::UpdateTextures()
 {
-  if (m_shown.limited != m_texturesLimited)
+  if (m_shown.limited != m_texturesLimited || m_shown.subtitleLight != m_texturesLight)
   {
     for (auto& [key, texture] : m_textures)
       glDeleteTextures(1, &texture.texture);
     m_textures.clear();
     m_texturesLimited = m_shown.limited;
+    m_texturesLight = m_shown.subtitleLight;
   }
 
   for (auto it = m_textures.begin(); it != m_textures.end();)
@@ -1011,7 +1012,9 @@ void CGraphicsPlaneAML::UpdateTextures()
     else
     {
       uint32_t lut[256];
-      OVERLAY::BuildRGBALut(o.palette, true, lut);
+      OVERLAY::BuildRGBALut(
+          OVERLAY::PicturePalette(o, o.m_isSubtitle ? m_shown.subtitleLight : 1.0f, false, false),
+          true, lut);
       int x0 = 0;
       int y0 = 0;
       int x1 = o.width;
@@ -1223,6 +1226,7 @@ void CGraphicsPlaneAML::ShadowDraw()
   m_raster->SetSize(WIDTH, HEIGHT);
   m_raster->ResetCounters();
   const bool cold = m_raster->SetRegime(regime) || m_shadowComps == 0;
+  m_raster->SetSubtitleLight(m_shown.subtitleLight);
   std::vector<std::shared_ptr<CDVDOverlay>> images;
   std::vector<CGraphicsRasterAML::SImage> placed;
   for (const std::shared_ptr<CDVDOverlay>& image : m_shown.images)
@@ -1562,6 +1566,7 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   const OVERLAY::SSubtitleLayout layout = OVERLAY::PublishedSubtitleLayout();
   const std::string& stereomode = layout.stereomode;
   area.subtitleScale = layout.pictureScale;
+  m_raster->SetSubtitleLight(layout.pictureLight);
   const auto place = [&](const std::shared_ptr<CDVDOverlay>& image, const SHdrGraphics& g)
   {
     // review rB m-4: a 3D source's eye halves, as main's Render picks them (mono output: the

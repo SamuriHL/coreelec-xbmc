@@ -164,16 +164,18 @@ void CRenderer::ReleaseCache()
 // The regime changes when a renderer configures (e.g. a disc screen shown with
 // no playlist, then its first video engaging the HDR composite); a static menu
 // is never re-posted, so its stale texture would stay until the next change.
+// The brightness of subtitle pictures is baked in too.
 void CRenderer::ReleaseCacheOnRegimeChange()
 {
   const int pqDestination = ShouldConvertPQPaletteToSRGB(true)  ? 0
                             : ShouldConvertPQPaletteToHLG(true) ? 2
                                                                 : 1;
-  if (pqDestination != m_cachePqDestination)
+  if (pqDestination != m_cachePqDestination || m_pictureLight != m_cacheLight)
   {
     if (m_cachePqDestination != -1)
       ReleaseCache();
     m_cachePqDestination = pqDestination;
+    m_cacheLight = m_pictureLight;
   }
 }
 
@@ -652,13 +654,15 @@ SSubtitleLayout s_layout;
 
 void OVERLAY::ResetPublishedSubtitleLayout()
 {
-  // known without main: the file's first picture subtitle is not drawn at another size
-  const float pictureScale =
-      OUTPUT::CSettingsMirror::Get().GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE) / 100.0f;
+  // known without main: the file's first picture subtitle is not drawn in another size or light
+  const auto& mirror = OUTPUT::CSettingsMirror::Get();
+  const float pictureScale = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE) / 100.0f;
+  const float pictureLight = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS) / 100.0f;
   std::unique_lock lock(s_layoutMutex);
   const uint64_t gen = s_layout.gen;
   s_layout = SSubtitleLayout();
   s_layout.pictureScale = pictureScale;
+  s_layout.pictureLight = pictureLight;
   s_layout.gen = gen + 1;
 }
 
@@ -767,6 +771,7 @@ SSubtitleLayout CRenderer::Layout(const SubtitleResolution& resolution) const
   layout.overscanTop = resolution.overscanTop;
   layout.stereomode = m_stereomode;
   layout.pictureScale = m_pictureScale;
+  layout.pictureLight = m_pictureLight;
   return layout;
 }
 
@@ -779,7 +784,7 @@ void CRenderer::PublishLayout(const SubtitleResolution& resolution)
       layout.horizontalAlign == last.horizontalAlign && layout.position == last.position &&
       layout.verticalMargin == last.verticalMargin && layout.pixelRatio == last.pixelRatio &&
       layout.overscanTop == last.overscanTop && layout.stereomode == last.stereomode &&
-      layout.pictureScale == last.pictureScale)
+      layout.pictureScale == last.pictureScale && layout.pictureLight == last.pictureLight)
     return;
   layout.gen = last.gen + 1;
   s_layout = std::move(layout);
@@ -1105,10 +1110,11 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
     return r;
   }
 
+  const float light = o.m_isSubtitle ? m_pictureLight : 1.0f;
   if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
-    r = COverlay::Create(static_cast<CDVDOverlayImage&>(o), m_rs);
+    r = COverlay::Create(static_cast<CDVDOverlayImage&>(o), m_rs, light);
   else if (o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
-    r = COverlay::Create(static_cast<CDVDOverlaySpu&>(o));
+    r = COverlay::Create(static_cast<CDVDOverlaySpu&>(o), light);
 
   m_textureCache[m_textureid] = r;
   o.m_textureid = m_textureid;
@@ -1144,9 +1150,11 @@ void CRenderer::LoadSettings()
   m_subtitleHorizontalAlign = settings->GetHorizontalAlignment();
   m_subtitleAlign = settings->GetAlignment();
   const float pictureScale = settings->GetPictureSize() / 100.0f;
-  if (pictureScale != m_pictureScale)
+  const float pictureLight = settings->GetPictureBrightness() / 100.0f;
+  if (pictureScale != m_pictureScale || pictureLight != m_pictureLight)
   {
     m_pictureScale = pictureScale;
+    m_pictureLight = pictureLight;
     MarkDirty();
   }
   ResetSubtitlePosition();

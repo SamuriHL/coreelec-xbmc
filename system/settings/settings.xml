@@ -953,6 +953,19 @@
             <formatlabel>14047</formatlabel>
           </control>
         </setting>
+        <setting id="subtitles.picturebrightness" type="integer" label="60426" help="60427">
+          <level>1</level>
+          <default>100</default>
+          <constraints>
+            <minimum>10</minimum>
+            <step>5</step>
+            <maximum>100</maximum>
+          </constraints>
+          <control type="slider" format="percentage">
+            <popup>true</popup>
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
       </group>
       <group id="3" label="39187">
         <setting id="subtitles.parsecaptions" type="boolean" label="24130" help="24131">

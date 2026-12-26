@@ -215,16 +215,16 @@ void COverlayQuadsDX::Render(SRenderState &state)
   pGUIShader->RestoreBuffers();
 }
 
-std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource)
+std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource, float light)
 {
-  return std::make_shared<COverlayImageDX>(o, rSource);
+  return std::make_shared<COverlayImageDX>(o, rSource, light);
 }
 
 COverlayImageDX::~COverlayImageDX()
 {
 }
 
-COverlayImageDX::COverlayImageDX(const CDVDOverlayImage& o, CRect& rSource)
+COverlayImageDX::COverlayImageDX(const CDVDOverlayImage& o, CRect& rSource, float light)
 {
   if (o.palette.empty())
   {
@@ -237,18 +237,10 @@ COverlayImageDX::COverlayImageDX(const CDVDOverlayImage& o, CRect& rSource)
     std::vector<uint32_t> rgba(o.width * o.height);
     m_pma = !!USE_PREMULTIPLIED_ALPHA;
 
-    std::vector<uint32_t> convertedPalette;
-    const std::vector<uint32_t>* paletteOverride = nullptr;
-
     // convert HDR PGS subtitles to SDR when video output is not PQ
-    if (o.m_isHDROverlay && !DX::Windowing()->IsTransferPQ())
-    {
-      convertedPalette = o.palette;
-      OVERLAY::ConvertPQPaletteToSRGB(convertedPalette);
-      paletteOverride = &convertedPalette;
-    }
-
-    convert_rgba(o, m_pma, rgba, paletteOverride);
+    const bool toSrgb = o.m_isHDROverlay && !DX::Windowing()->IsTransferPQ();
+    const std::vector<uint32_t> palette = PicturePalette(o, light, toSrgb, false);
+    convert_rgba(o, m_pma, rgba, &palette);
     Load(rgba.data(), o.width, o.height, o.width * 4);
   }
 
@@ -293,17 +285,17 @@ COverlayImageDX::COverlayImageDX(const CDVDOverlayImage& o, CRect& rSource)
   }
 }
 
-std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o)
+std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o, float light)
 {
-  return std::make_shared<COverlayImageDX>(o);
+  return std::make_shared<COverlayImageDX>(o, light);
 }
 
-COverlayImageDX::COverlayImageDX(const CDVDOverlaySpu& o)
+COverlayImageDX::COverlayImageDX(const CDVDOverlaySpu& o, float light)
 {
   int min_x, max_x, min_y, max_y;
   std::vector<uint32_t> rgba(o.width * o.height);
 
-  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba);
+  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba, light);
   Load(rgba.data() + min_x + min_y * o.width, max_x - min_x, max_y - min_y, o.width * 4);
 
   m_align = ALIGN_VIDEO;

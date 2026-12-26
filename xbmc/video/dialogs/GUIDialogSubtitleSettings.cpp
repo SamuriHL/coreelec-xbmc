@@ -121,7 +121,8 @@ void CGUIDialogSubtitleSettings::OnSettingChanged(const std::shared_ptr<const CS
     m_subtitleStream = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
     appPlayer->SetSubtitle(m_subtitleStream);
   }
-  else if (settingId == CSettings::SETTING_SUBTITLES_PICTURESIZE)
+  else if (settingId == CSettings::SETTING_SUBTITLES_PICTURESIZE ||
+           settingId == CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS)
   {
     CServiceBroker::GetSettingsComponent()->GetSettings()->SetInt(
         settingId, std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
@@ -368,6 +369,11 @@ void CGUIDialogSubtitleSettings::InitializeSettings()
             CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
                 CSettings::SETTING_SUBTITLES_PICTURESIZE),
             14047, 50, 5, 150, 60424, usePopup);
+  AddSlider(groupSubtitles, CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS, 60426,
+            SettingLevel::Basic,
+            CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS),
+            14047, 10, 5, 100, 60426, usePopup);
 
   // subtitle stream setting
   if (SupportsSubtitleFeature(IPlayerSubtitleCaps::SELECT_STREAM))

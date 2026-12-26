@@ -27,8 +27,8 @@ namespace OVERLAY {
      *  \param o The overlay image
      *  \param rSource The video source rect size
      */
-    explicit COverlayTextureGL(const CDVDOverlayImage& o, CRect& rSource);
-    explicit COverlayTextureGL(const CDVDOverlaySpu& o);
+    explicit COverlayTextureGL(const CDVDOverlayImage& o, CRect& rSource, float light);
+    explicit COverlayTextureGL(const CDVDOverlaySpu& o, float light);
     ~COverlayTextureGL() override;
 
     void Render(SRenderState& state) override;

@@ -25,24 +25,38 @@ using namespace SUBTITLES;
 CSubtitlesSettings::CSubtitlesSettings(const std::shared_ptr<CSettings>& settings)
   : m_settings(settings)
 {
-  m_settings->RegisterCallback(
-      this,
-      {CSettings::SETTING_LOCALE_SUBTITLELANGUAGE,  CSettings::SETTING_SUBTITLES_PARSECAPTIONS,
-       CSettings::SETTING_SUBTITLES_ALIGN,          CSettings::SETTING_SUBTITLES_STEREOSCOPICDEPTH,
-       CSettings::SETTING_SUBTITLES_FONTNAME,       CSettings::SETTING_SUBTITLES_FONTSIZE,
-       CSettings::SETTING_SUBTITLES_STYLE,          CSettings::SETTING_SUBTITLES_COLOR,
-       CSettings::SETTING_SUBTITLES_BORDERSIZE,     CSettings::SETTING_SUBTITLES_BORDERCOLOR,
-       CSettings::SETTING_SUBTITLES_OPACITY,        CSettings::SETTING_SUBTITLES_BGCOLOR,
-       CSettings::SETTING_SUBTITLES_BGOPACITY,      CSettings::SETTING_SUBTITLES_BLUR,
-       CSettings::SETTING_SUBTITLES_BACKGROUNDTYPE, CSettings::SETTING_SUBTITLES_SHADOWCOLOR,
-       CSettings::SETTING_SUBTITLES_SHADOWOPACITY,  CSettings::SETTING_SUBTITLES_SHADOWSIZE,
-       CSettings::SETTING_SUBTITLES_MARGINVERTICAL, CSettings::SETTING_SUBTITLES_CHARSET,
-       CSettings::SETTING_SUBTITLES_OVERRIDEFONTS,  CSettings::SETTING_SUBTITLES_OVERRIDESTYLES,
-       CSettings::SETTING_SUBTITLES_LANGUAGES,      CSettings::SETTING_SUBTITLES_STORAGEMODE,
-       CSettings::SETTING_SUBTITLES_CUSTOMPATH,     CSettings::SETTING_SUBTITLES_PAUSEONSEARCH,
-       CSettings::SETTING_SUBTITLES_DOWNLOADFIRST,  CSettings::SETTING_SUBTITLES_TV,
-       CSettings::SETTING_SUBTITLES_MOVIE,          CSettings::SETTING_SUBTITLES_LINE_SPACING,
-       CSettings::SETTING_SUBTITLES_PICTURESIZE});
+  m_settings->RegisterCallback(this, {CSettings::SETTING_LOCALE_SUBTITLELANGUAGE,
+                                      CSettings::SETTING_SUBTITLES_PARSECAPTIONS,
+                                      CSettings::SETTING_SUBTITLES_ALIGN,
+                                      CSettings::SETTING_SUBTITLES_STEREOSCOPICDEPTH,
+                                      CSettings::SETTING_SUBTITLES_FONTNAME,
+                                      CSettings::SETTING_SUBTITLES_FONTSIZE,
+                                      CSettings::SETTING_SUBTITLES_STYLE,
+                                      CSettings::SETTING_SUBTITLES_COLOR,
+                                      CSettings::SETTING_SUBTITLES_BORDERSIZE,
+                                      CSettings::SETTING_SUBTITLES_BORDERCOLOR,
+                                      CSettings::SETTING_SUBTITLES_OPACITY,
+                                      CSettings::SETTING_SUBTITLES_BGCOLOR,
+                                      CSettings::SETTING_SUBTITLES_BGOPACITY,
+                                      CSettings::SETTING_SUBTITLES_BLUR,
+                                      CSettings::SETTING_SUBTITLES_BACKGROUNDTYPE,
+                                      CSettings::SETTING_SUBTITLES_SHADOWCOLOR,
+                                      CSettings::SETTING_SUBTITLES_SHADOWOPACITY,
+                                      CSettings::SETTING_SUBTITLES_SHADOWSIZE,
+                                      CSettings::SETTING_SUBTITLES_MARGINVERTICAL,
+                                      CSettings::SETTING_SUBTITLES_CHARSET,
+                                      CSettings::SETTING_SUBTITLES_OVERRIDEFONTS,
+                                      CSettings::SETTING_SUBTITLES_OVERRIDESTYLES,
+                                      CSettings::SETTING_SUBTITLES_LANGUAGES,
+                                      CSettings::SETTING_SUBTITLES_STORAGEMODE,
+                                      CSettings::SETTING_SUBTITLES_CUSTOMPATH,
+                                      CSettings::SETTING_SUBTITLES_PAUSEONSEARCH,
+                                      CSettings::SETTING_SUBTITLES_DOWNLOADFIRST,
+                                      CSettings::SETTING_SUBTITLES_TV,
+                                      CSettings::SETTING_SUBTITLES_MOVIE,
+                                      CSettings::SETTING_SUBTITLES_LINE_SPACING,
+                                      CSettings::SETTING_SUBTITLES_PICTURESIZE,
+                                      CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS});
 }
 
 CSubtitlesSettings::~CSubtitlesSettings()
@@ -180,6 +194,11 @@ float CSubtitlesSettings::GetVerticalMarginPerc() const
 int CSubtitlesSettings::GetPictureSize() const
 {
   return m_settings->GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE);
+}
+
+int CSubtitlesSettings::GetPictureBrightness() const
+{
+  return m_settings->GetInt(CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS);
 }
 
 void CSubtitlesSettings::SettingOptionsSubtitleFontsFiller(const SettingConstPtr& setting,

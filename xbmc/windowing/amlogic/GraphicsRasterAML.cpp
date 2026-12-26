@@ -606,6 +606,24 @@ CGraphicsRasterAML::SEncode CGraphicsRasterAML::GlyphEncodeFor(const SRegime& re
   return e;
 }
 
+void CGraphicsRasterAML::SetSubtitleLight(float light)
+{
+  if (light == m_subtitleLight)
+    return;
+  m_subtitleLight = light;
+  for (auto it = m_textures.begin(); it != m_textures.end();)
+  {
+    if (!it->second.image->m_isSubtitle)
+    {
+      ++it;
+      continue;
+    }
+    if (it->second.texture.texture)
+      glDeleteTextures(1, &it->second.texture.texture);
+    it = m_textures.erase(it);
+  }
+}
+
 void CGraphicsRasterAML::ResetCounters()
 {
   m_misses = 0;
@@ -694,17 +712,9 @@ bool CGraphicsRasterAML::Pass1(const CDVDOverlayImage& o, const SEncode& e, STex
   {
     // today's functions, once per palette: no per-pixel CPU work
     uint32_t lut[256];
-    if (e.toSrgb || e.toHlg)
-    {
-      std::vector<uint32_t> palette = o.palette;
-      if (e.toSrgb)
-        OVERLAY::ConvertPQPaletteToSRGB(palette);
-      else
-        OVERLAY::ConvertPQPaletteToHLG(palette);
-      OVERLAY::BuildRGBALut(palette, true, lut);
-    }
-    else
-      OVERLAY::BuildRGBALut(o.palette, true, lut);
+    OVERLAY::BuildRGBALut(
+        OVERLAY::PicturePalette(o, o.m_isSubtitle ? m_subtitleLight : 1.0f, e.toSrgb, e.toHlg),
+        true, lut);
     int x0 = 0;
     int y0 = 0;
     int x1 = o.width;

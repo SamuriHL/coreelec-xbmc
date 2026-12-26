@@ -27,9 +27,10 @@ public:
   /*! \brief Create the overlay for rendering
      *  \param o The overlay image
      *  \param rSource The video source rect size
+     *  \param light The brightness of a subtitle picture, 1 as authored
      */
-  explicit COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource);
-  explicit COverlayTextureGLES(const CDVDOverlaySpu& o);
+  explicit COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource, float light);
+  explicit COverlayTextureGLES(const CDVDOverlaySpu& o, float light);
   ~COverlayTextureGLES() override;
 
   void Render(SRenderState& state) override;

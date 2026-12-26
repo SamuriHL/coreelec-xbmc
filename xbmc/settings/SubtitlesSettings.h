@@ -208,6 +208,12 @@ public:
    */
   int GetPictureSize() const;
 
+  /*!
+   * \brief Get the brightness of picture subtitles (PGS, DVB, VobSub)
+   * \return The light in % of the authored one
+   */
+  int GetPictureBrightness() const;
+
   static void SettingOptionsSubtitleFontsFiller(const std::shared_ptr<const CSetting>& setting,
                                                 std::vector<StringSettingOption>& list,
                                                 std::string& current);

@@ -154,9 +154,9 @@ static bool IsPixelAligned(CRenderSystemGLES& renderSystem, const CRect& rect)
   return true;
 }
 
-std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource)
+std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSource, float light)
 {
-  return std::make_shared<COverlayTextureGLES>(o, rSource);
+  return std::make_shared<COverlayTextureGLES>(o, rSource, light);
 }
 
 inline bool IsImageColored(const uint32_t* rgba, size_t count)
@@ -180,7 +180,7 @@ inline bool IsImageColored(const uint32_t* rgba, size_t count)
   return false; // grayscale
 }
 
-COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource)
+COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource, float light)
 {
   m_isHDROverlay = o.m_isHDROverlay;
   m_isPGS = o.m_isPGS;
@@ -257,22 +257,12 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
   }
   else
   {
-    std::vector<uint32_t> convertedPalette;
-    const std::vector<uint32_t>* paletteOverride = nullptr;
-    if (OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay))
-    {
-      convertedPalette = o.palette;
-      OVERLAY::ConvertPQPaletteToSRGB(convertedPalette);
-      paletteOverride = &convertedPalette;
-      m_pgsPaletteConvertedToSrgb = true;
-    }
-    else if (OVERLAY::ShouldConvertPQPaletteToHLG(o.m_isHDROverlay))
-    {
-      // an HLG composite: the composite takes HDR overlays in the output encoding
-      convertedPalette = o.palette;
-      OVERLAY::ConvertPQPaletteToHLG(convertedPalette);
-      paletteOverride = &convertedPalette;
-    }
+    m_pgsPaletteConvertedToSrgb = OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay);
+    // an HLG composite: the composite takes HDR overlays in the output encoding
+    const bool hlg =
+        !m_pgsPaletteConvertedToSrgb && OVERLAY::ShouldConvertPQPaletteToHLG(o.m_isHDROverlay);
+    const std::vector<uint32_t> palette =
+        OVERLAY::PicturePalette(o, light, m_pgsPaletteConvertedToSrgb, hlg);
 
     // Which route a PGS palette takes decides whether it is PQ-encoded once or
     // twice; log it whenever the route changes.
@@ -280,9 +270,9 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
     {
       static int lastRoute = -1;
       const bool composite = CServiceBroker::GetWinSystem()->IsHdrComposite();
-      const bool hlg = paletteOverride && !m_pgsPaletteConvertedToSrgb;
-      const int route = (o.m_isHDROverlay ? 1 : 0) | (paletteOverride ? 2 : 0) |
-                        (composite ? 4 : 0) | (hlg ? 8 : 0);
+      const bool converted = m_pgsPaletteConvertedToSrgb || hlg;
+      const int route =
+          (o.m_isHDROverlay ? 1 : 0) | (converted ? 2 : 0) | (composite ? 4 : 0) | (hlg ? 8 : 0);
       if (route != lastRoute)
       {
         lastRoute = route;
@@ -292,7 +282,7 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
           if ((o.palette[i] >> PIXEL_ASHIFT) & 0xff)
           {
             raw = o.palette[i];
-            out = paletteOverride ? convertedPalette[i] : raw;
+            out = palette[i];
             break;
           }
         }
@@ -305,7 +295,7 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
 
     m_pma = !!USE_PREMULTIPLIED_ALPHA;
     uint32_t lut[256];
-    BuildRGBALut(paletteOverride ? *paletteOverride : o.palette, m_pma, lut);
+    BuildRGBALut(palette, m_pma, lut);
 
     // a direct back-buffer draw in Render bypasses the composite's
     // limited-range encode, so apply it to the palette here (not when the
@@ -368,17 +358,17 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
   m_source_height = g.sourceHeight;
 }
 
-std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o)
+std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o, float light)
 {
-  return std::make_shared<COverlayTextureGLES>(o);
+  return std::make_shared<COverlayTextureGLES>(o, light);
 }
 
-COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlaySpu& o)
+COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlaySpu& o, float light)
 {
   int min_x, max_x, min_y, max_y;
   std::vector<uint32_t> rgba(o.width * o.height);
 
-  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba);
+  convert_rgba(o, USE_PREMULTIPLIED_ALPHA, min_x, max_x, min_y, max_y, rgba, light);
 
   glGenTextures(1, &m_texture);
   glBindTexture(GL_TEXTURE_2D, m_texture);
