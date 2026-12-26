@@ -15,6 +15,7 @@
 #include "cores/VideoPlayer/DVDOverlayContainer.h"
 #include "cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.h"
 #include "cores/VideoPlayer/VideoRenderers/HwDecRender/PresentationCoordinator.h"
+#include "cores/VideoPlayer/VideoRenderers/OverlayPlacement.h"
 #include "cores/VideoPlayer/VideoRenderers/OverlayRendererUtil.h"
 #include "filesystem/File.h"
 #include "utils/AMLUtils.h"
@@ -1055,71 +1056,18 @@ void CGraphicsPlaneAML::UpdateTextures()
   }
 }
 
-// COverlayTextureGLES's placement followed by COverlay::CRenderer::Render's,
-// then scaled from the GUI's space to the plane
+// the overlay renderer's placement, then scaled from the GUI's space to the plane
 CRect CGraphicsPlaneAML::Place(const CDVDOverlayImage& o,
                                const STexture& texture,
                                const SHdrGraphics& g,
                                int planeWidth,
                                int planeHeight) const
 {
-  const CRect& rs = g.source;
-  const CRect& rd = g.dest;
-  const CRect& rv = g.view;
-  if (g.width <= 0 || g.height <= 0 || rs.IsEmpty())
+  if (g.width <= 0 || g.height <= 0 || g.source.IsEmpty())
     return CRect();
 
-  bool relative = false;
-  bool alignVideo = true;
-  float x = static_cast<float>(o.x);
-  float y = static_cast<float>(o.y);
-  float w = static_cast<float>(o.width);
-  float h = static_cast<float>(o.height);
-  if (o.source_width > 0 && o.source_height > 0)
-  {
-    relative = true;
-    x = (0.5f * o.width + o.x) / o.source_width;
-    y = (0.5f * o.height + o.y) / o.source_height;
-    const float subRatio = static_cast<float>(o.source_width) / o.source_height;
-    const float vidRatio = rs.Width() / rs.Height();
-    const bool square = subRatio > 1.22f && subRatio < 1.34f;
-    alignVideo = std::fabs(subRatio - vidRatio) < 0.001f || square;
-    if (alignVideo)
-    {
-      w /= o.source_width;
-      h /= o.source_height;
-      x *= rs.Width();
-      y *= rs.Height();
-      w *= rs.Width();
-      h *= rs.Height();
-    }
-    else
-    {
-      const float ratio = std::min(rv.Width() / o.source_width, rv.Height() / o.source_height);
-      x *= rv.Width();
-      y *= rv.Height();
-      w *= ratio;
-      h *= ratio;
-    }
-  }
-
-  if (alignVideo)
-  {
-    const float scaleX = rd.Width() / rs.Width();
-    const float scaleY = rd.Height() / rs.Height();
-    x = x * scaleX + rd.x1;
-    y = y * scaleY + rd.y1;
-    w *= scaleX;
-    h *= scaleY;
-  }
-  else
-  {
-    x += rv.x1;
-    y += rv.y1;
-  }
-
-  CRect r = relative ? CRect(x - w * 0.5f, y - h * 0.5f, x + w * 0.5f, y + h * 0.5f)
-                     : CRect(x, y, x + w, y + h);
+  CRect r = OVERLAY::PlacePicture(OVERLAY::GetPictureGeometry(o, g.source), g.source, g.dest, g.view)
+                .Rect();
   if (!texture.crop.IsEmpty())
   {
     const float bx = r.Width() / o.width;

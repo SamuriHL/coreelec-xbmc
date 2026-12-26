@@ -49,6 +49,7 @@ public:
     m_presentLatest = false;
     m_pageWait = PAGE_AT_ONCE;
     m_segmentGen = 0;
+    m_isSubtitle = false;
   }
 
   CDVDOverlay(const CDVDOverlay& src) : std::enable_shared_from_this<CDVDOverlay>(src)
@@ -67,6 +68,7 @@ public:
     m_presentLatest = src.m_presentLatest;
     m_pageWait = src.m_pageWait;
     m_segmentGen = src.m_segmentGen;
+    m_isSubtitle = src.m_isSubtitle;
   }
 
   virtual ~CDVDOverlay() = default;
@@ -157,6 +159,9 @@ public:
   PageWait m_pageWait;
   //! shown once a picture of this segment generation is presented (0: at once)
   unsigned int m_segmentGen;
+  //! A picture of a subtitle stream, set by its decoder. Disc menus leave it false: bForced does
+  //! not tell them apart, a forced subtitle has it too
+  bool m_isSubtitle;
   unsigned long m_textureid;
   DVDOverlayStereoView m_stereoView;
 

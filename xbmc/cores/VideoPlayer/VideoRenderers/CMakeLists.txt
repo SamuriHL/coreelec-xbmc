@@ -1,6 +1,7 @@
 set(SOURCES BaseRenderer.cpp
             VideoGeometry.cpp
             ColorManager.cpp
+            OverlayPlacement.cpp
             OverlayRenderer.cpp
             OverlayRendererUtil.cpp
             RenderFactory.cpp
@@ -13,6 +14,7 @@ set(HEADERS BaseRenderer.h
             ColorManager.h
             DebugInfo.h
             HdrGraphics.h
+            OverlayPlacement.h
             OverlayRenderer.h
             OverlayRendererUtil.h
             RenderFactory.h

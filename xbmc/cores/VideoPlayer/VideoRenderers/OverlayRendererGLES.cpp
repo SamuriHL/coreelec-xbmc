@@ -10,6 +10,7 @@
 #include "OverlayRendererGLES.h"
 
 #include "LinuxRendererGLES.h"
+#include "OverlayPlacement.h"
 #include "OverlayRenderer.h"
 #include "OverlayRendererUtil.h"
 #include "RenderManager.h"
@@ -356,45 +357,15 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
 
   glBindTexture(GL_TEXTURE_2D, 0);
 
-  if (o.source_width > 0 && o.source_height > 0)
-  {
-    m_pos = POSITION_RELATIVE;
-    m_x = (0.5f * o.width + o.x) / o.source_width;
-    m_y = (0.5f * o.height + o.y) / o.source_height;
-
-    const float subRatio{static_cast<float>(o.source_width) / o.source_height};
-    const float vidRatio{rSource.Width() / rSource.Height()};
-
-    // We always consider aligning 4/3 subtitles to the video,
-    // for example SD DVB subtitles (4/3) must be stretched on fullhd video
-
-    if (std::fabs(subRatio - vidRatio) < 0.001f || IsSquareResolution(subRatio))
-    {
-      m_align = ALIGN_VIDEO;
-      m_width = static_cast<float>(o.width) / o.source_width;
-      m_height = static_cast<float>(o.height) / o.source_height;
-    }
-    else
-    {
-      // We should have a re-encoded/cropped (removed black bars) video source.
-      // Then we cannot align to video otherwise the subtitles will be deformed
-      // better align to screen by keeping the aspect-ratio.
-      m_align = ALIGN_SCREEN_AR;
-      m_width = static_cast<float>(o.width);
-      m_height = static_cast<float>(o.height);
-      m_source_width = static_cast<float>(o.source_width);
-      m_source_height = static_cast<float>(o.source_height);
-    }
-  }
-  else
-  {
-    m_align = ALIGN_VIDEO;
-    m_pos = POSITION_ABSOLUTE;
-    m_x = static_cast<float>(o.x);
-    m_y = static_cast<float>(o.y);
-    m_width = static_cast<float>(o.width);
-    m_height = static_cast<float>(o.height);
-  }
+  const OVERLAY::SPictureGeometry g = OVERLAY::GetPictureGeometry(o, rSource);
+  m_pos = g.relative ? POSITION_RELATIVE : POSITION_ABSOLUTE;
+  m_align = g.align == OVERLAY::PictureAlign::VIDEO ? ALIGN_VIDEO : ALIGN_SCREEN_AR;
+  m_x = g.x;
+  m_y = g.y;
+  m_width = g.width;
+  m_height = g.height;
+  m_source_width = g.sourceWidth;
+  m_source_height = g.sourceHeight;
 }
 
 std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlaySpu& o)

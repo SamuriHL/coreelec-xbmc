@@ -9,6 +9,7 @@
 
 #include "OverlayRenderer.h"
 
+#include "OverlayPlacement.h"
 #include "OverlayRendererUtil.h"
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
@@ -372,82 +373,47 @@ void CRenderer::Render(COverlay* o, int subtitleDepth)
   state.width = o->m_width;
   state.height = o->m_height;
 
-  COverlay::EPosition pos = o->m_pos;
-  COverlay::EAlign align = o->m_align;
   float depthScale = 1.0f;
 
-  if (pos == COverlay::POSITION_RELATIVE)
+  if (o->m_align == COverlay::ALIGN_VIDEO || o->m_align == COverlay::ALIGN_SCREEN_AR)
   {
-    float scale_x = 1.0;
-    float scale_y = 1.0;
-    float scale_w = 1.0;
-    float scale_h = 1.0;
-
-    if (align == COverlay::ALIGN_SCREEN || align == COverlay::ALIGN_SUBTITLE)
-    {
-      scale_x = m_rv.Width();
-      scale_y = m_rv.Height();
-      scale_w = scale_x;
-      scale_h = scale_y;
-    }
-    else if (align == COverlay::ALIGN_SCREEN_AR)
-    {
-      // Align to screen by keeping aspect ratio to fit into the screen area
-      float source_width = o->m_source_width > 0 ? o->m_source_width : m_rs.Width();
-      float source_height = o->m_source_height > 0 ? o->m_source_height : m_rs.Height();
-      float ratio = std::min<float>(m_rv.Width() / source_width, m_rv.Height() / source_height);
-      scale_x = m_rv.Width();
-      scale_y = m_rv.Height();
-      scale_w = ratio;
-      scale_h = ratio;
-      depthScale = ratio;
-    }
-    else if (align == COverlay::ALIGN_VIDEO)
-    {
-      scale_x = m_rs.Width();
-      scale_y = m_rs.Height();
-      scale_w = scale_x;
-      scale_h = scale_y;
-    }
-
-    state.x *= scale_x;
-    state.y *= scale_y;
-    state.width *= scale_w;
-    state.height *= scale_h;
-
-    pos = COverlay::POSITION_ABSOLUTE;
+    SPictureGeometry picture;
+    picture.align = o->m_align == COverlay::ALIGN_VIDEO ? PictureAlign::VIDEO
+                                                        : PictureAlign::SCREEN_AR;
+    picture.relative = o->m_pos == COverlay::POSITION_RELATIVE;
+    picture.x = o->m_x;
+    picture.y = o->m_y;
+    picture.width = o->m_width;
+    picture.height = o->m_height;
+    picture.sourceWidth = o->m_source_width;
+    picture.sourceHeight = o->m_source_height;
+    const SPicturePlacement placed = PlacePicture(picture, m_rs, m_rd, m_rv);
+    state.x = placed.x;
+    state.y = placed.y;
+    state.width = placed.width;
+    state.height = placed.height;
+    depthScale = placed.depthScale;
   }
-
-  if (pos == COverlay::POSITION_ABSOLUTE)
+  else
   {
-    if (align == COverlay::ALIGN_SCREEN || align == COverlay::ALIGN_SCREEN_AR ||
-        align == COverlay::ALIGN_SUBTITLE)
+    if (o->m_pos == COverlay::POSITION_RELATIVE)
     {
-      if (align == COverlay::ALIGN_SUBTITLE)
-      {
-        RESOLUTION_INFO resInfo = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
-        state.x += m_rv.x1 + m_rv.Width() * 0.5f;
-        state.y += m_rv.y1 + (resInfo.iSubtitles - resInfo.Overscan.top);
-      }
-      else
-      {
-        state.x += m_rv.x1;
-        state.y += m_rv.y1;
-      }
+      state.x *= m_rv.Width();
+      state.y *= m_rv.Height();
+      state.width *= m_rv.Width();
+      state.height *= m_rv.Height();
     }
-    else if (align == COverlay::ALIGN_VIDEO)
+
+    if (o->m_align == COverlay::ALIGN_SUBTITLE)
     {
-      float scale_x = m_rd.Width() / m_rs.Width();
-      float scale_y = m_rd.Height() / m_rs.Height();
-
-      state.x *= scale_x;
-      state.y *= scale_y;
-      state.width *= scale_x;
-      state.height *= scale_y;
-      depthScale = scale_x;
-
-      state.x += m_rd.x1;
-      state.y += m_rd.y1;
+      RESOLUTION_INFO resInfo = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
+      state.x += m_rv.x1 + m_rv.Width() * 0.5f;
+      state.y += m_rv.y1 + (resInfo.iSubtitles - resInfo.Overscan.top);
+    }
+    else
+    {
+      state.x += m_rv.x1;
+      state.y += m_rv.y1;
     }
   }
 
