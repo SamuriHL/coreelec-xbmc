@@ -10,6 +10,8 @@
 
 #include "utils/Geometry.h"
 
+#include <vector>
+
 class CDVDOverlayImage;
 
 namespace OVERLAY
@@ -56,4 +58,23 @@ SPicturePlacement PlacePicture(const SPictureGeometry& picture,
                                const CRect& source,
                                const CRect& dest,
                                const CRect& view);
+
+//! The user's size for a subtitle picture: scale, then move
+struct SPictureScale
+{
+  float scale{1.0f};
+  float dx{0.0f};
+  float dy{0.0f};
+
+  CRect Apply(const CRect& r) const;
+  SPicturePlacement Apply(SPicturePlacement p) const;
+};
+
+//! One per rect of visible: the parts of one composition's subtitle pictures that show something,
+//! where they are drawn at 100 %. Lines of a caption scale as one. In the lower half of view the
+//! bottom edge stays where it was authored, in the upper half the top edge, and nothing that was
+//! inside view leaves it.
+std::vector<SPictureScale> ScaleSubtitlePictures(const std::vector<CRect>& visible,
+                                                 const CRect& view,
+                                                 float scale);
 } // namespace OVERLAY

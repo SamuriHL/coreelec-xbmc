@@ -33,6 +33,7 @@ public:
   ~COverlayTextureGLES() override;
 
   void Render(SRenderState& state) override;
+  CRect VisiblePart(const CRect& rect) const override;
 
   GLuint m_texture = 0;
   float m_u;

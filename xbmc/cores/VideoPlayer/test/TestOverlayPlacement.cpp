@@ -84,3 +84,86 @@ TEST(TestOverlayPlacement, SubtitleMarkerSurvivesCopies)
   spu.m_isSubtitle = true;
   EXPECT_TRUE(CDVDOverlaySpu(spu).m_isSubtitle);
 }
+
+namespace
+{
+void ExpectScaled(const std::vector<CRect>& visible,
+                  const CRect& view,
+                  float scale,
+                  const std::vector<CRect>& expected)
+{
+  const std::vector<SPictureScale> scales = ScaleSubtitlePictures(visible, view, scale);
+  ASSERT_EQ(scales.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); i++)
+  {
+    const CRect r = scales[i].Apply(visible[i]);
+    EXPECT_NEAR(r.x1, expected[i].x1, 0.01f) << i;
+    EXPECT_NEAR(r.y1, expected[i].y1, 0.01f) << i;
+    EXPECT_NEAR(r.x2, expected[i].x2, 0.01f) << i;
+    EXPECT_NEAR(r.y2, expected[i].y2, 0.01f) << i;
+  }
+}
+} // namespace
+
+TEST(TestOverlayPlacement, DialogueKeepsItsBottomEdge)
+{
+  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, 0.5f, {CRect(720, 955, 1200, 1010)});
+  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, 1.5f, {CRect(240, 845, 1680, 1010)});
+}
+
+TEST(TestOverlayPlacement, SignKeepsItsTopEdge)
+{
+  ExpectScaled({CRect(800, 60, 1000, 100)}, SCREEN, 1.5f, {CRect(750, 60, 1050, 120)});
+}
+
+TEST(TestOverlayPlacement, CaptionLinesScaleAsOne)
+{
+  ExpectScaled({CRect(600, 880, 1320, 930), CRect(700, 950, 1220, 1000)}, SCREEN, 0.5f,
+               {CRect(780, 940, 1140, 965), CRect(830, 975, 1090, 1000)});
+}
+
+TEST(TestOverlayPlacement, SignAndDialogueScaleApart)
+{
+  ExpectScaled({CRect(800, 60, 1000, 100), CRect(), CRect(480, 900, 1440, 1010)}, SCREEN, 0.5f,
+               {CRect(850, 60, 950, 80), CRect(), CRect(720, 955, 1200, 1010)});
+}
+
+TEST(TestOverlayPlacement, PicturesThatWouldMeetScaleAsOne)
+{
+  // side by side, 20 apart: at 150 % each would cover the other's edge
+  const std::vector<CRect> speakers{CRect(400, 900, 900, 960), CRect(920, 900, 1420, 960)};
+  const auto scales = ScaleSubtitlePictures(speakers, SCREEN, 1.5f);
+  EXPECT_NEAR(scales[1].Apply(speakers[1]).x1 - scales[0].Apply(speakers[0]).x2, 30.0f, 0.01f);
+}
+
+TEST(TestOverlayPlacement, EnlargedPictureStaysOnTheScreen)
+{
+  // too wide for 150 %: as large as fits
+  ExpectScaled({CRect(160, 900, 1760, 1000)}, SCREEN, 1.5f, {CRect(0, 880, 1920, 1000)});
+  // at the left edge: moved in
+  ExpectScaled({CRect(20, 900, 420, 1000)}, SCREEN, 1.5f, {CRect(0, 850, 600, 1000)});
+}
+
+TEST(TestOverlayPlacement, FullSizeChangesNothing)
+{
+  // also where the picture was authored partly outside the view
+  for (const CRect& r : {CRect(480, 900, 1440, 1010), CRect(-40, 1000, 400, 1100)})
+    ExpectScaled({r}, SCREEN, 1.0f, {r});
+}
+
+TEST(TestOverlayPlacement, PlacementFollowsTheScaledRect)
+{
+  // the plane scales the visible box, the renderer the whole bitmap's placement
+  const CDVDOverlayImage o = Image(480, 900, 960, 110, 1920, 1080);
+  const CRect source(0, 0, 3840, 2160);
+  const SPicturePlacement placed =
+      PlacePicture(GetPictureGeometry(o, source), source, SCREEN, SCREEN);
+  const CRect box(500, 910, 1400, 1000);
+  const SPictureScale s = ScaleSubtitlePictures({box}, SCREEN, 0.7f)[0];
+  const CRect all = s.Apply(placed).Rect();
+  const CRect expected = s.Apply(placed.Rect());
+  EXPECT_NEAR(all.x1, expected.x1, 0.01f);
+  EXPECT_NEAR(all.y1, expected.y1, 0.01f);
+  EXPECT_NEAR(all.x2, expected.x2, 0.01f);
+  EXPECT_NEAR(all.y2, expected.y2, 0.01f);
+}

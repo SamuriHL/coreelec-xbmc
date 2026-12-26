@@ -26874,3 +26874,21 @@ msgstr ""
 msgctxt "#60422"
 msgid "Verbose logging for the [B]real_player[/B] component (per-frame and periodic presentation diagnostics)"
 msgstr ""
+
+#. Settings group: subtitles stored as pictures (PGS, DVB, VobSub)
+#: system/settings/settings.xml
+msgctxt "#60423"
+msgid "Picture subtitles"
+msgstr ""
+
+#: system/settings/settings.xml
+#: xbmc/video/dialogs/GUIDialogSubtitleSettings.cpp
+msgctxt "#60424"
+msgid "Picture subtitle size"
+msgstr ""
+
+#. Description of setting with label #60424 "Picture subtitle size"
+#: system/settings/settings.xml
+msgctxt "#60425"
+msgid "Size of subtitles that are stored as pictures: PGS (Blu-ray), DVB and VobSub (DVD). Text subtitles have their own font size. Disc menus do not change."
+msgstr ""

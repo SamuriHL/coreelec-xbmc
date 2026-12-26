@@ -128,7 +128,8 @@ bool SameGraphics(const SHdrGraphics& a, const SHdrGraphics& b)
   if (a.images.empty() && b.images.empty())
     return true;
   return a.images == b.images && a.source == b.source && a.dest == b.dest && a.view == b.view &&
-         a.width == b.width && a.height == b.height && a.limited == b.limited;
+         a.width == b.width && a.height == b.height && a.limited == b.limited &&
+         a.subtitleScale == b.subtitleScale;
 }
 
 GLuint CompileShader(GLenum type, const char* source)
@@ -1081,6 +1082,28 @@ CRect CGraphicsPlaneAML::Place(const CDVDOverlayImage& o,
   return CRect(r.x1 * toPlaneX, r.y1 * toPlaneY, r.x2 * toPlaneX, r.y2 * toPlaneY);
 }
 
+void CGraphicsPlaneAML::ScaleSubtitles(const std::vector<const CDVDOverlay*>& images,
+                                       std::vector<CRect*> rects,
+                                       const SHdrGraphics& g,
+                                       int planeWidth,
+                                       int planeHeight)
+{
+  if (g.subtitleScale == 1.0f || g.width <= 0 || g.height <= 0)
+    return;
+  std::vector<CRect> visible;
+  for (size_t i = 0; i < images.size(); i++)
+    visible.push_back(images[i]->m_isSubtitle ? *rects[i] : CRect());
+  const float toPlaneX = planeWidth / g.width;
+  const float toPlaneY = planeHeight / g.height;
+  const CRect view(g.view.x1 * toPlaneX, g.view.y1 * toPlaneY, g.view.x2 * toPlaneX,
+                   g.view.y2 * toPlaneY);
+  const std::vector<OVERLAY::SPictureScale> scales =
+      OVERLAY::ScaleSubtitlePictures(visible, view, g.subtitleScale);
+  for (size_t i = 0; i < images.size(); i++)
+    if (images[i]->m_isSubtitle)
+      *rects[i] = scales[i].Apply(*rects[i]);
+}
+
 void CGraphicsPlaneAML::DrawGraphics()
 {
   if (!m_program || m_shown.images.empty())
@@ -1093,6 +1116,8 @@ void CGraphicsPlaneAML::DrawGraphics()
   glEnableVertexAttribArray(m_posLoc);
   glEnableVertexAttribArray(m_texLoc);
 
+  std::vector<const CDVDOverlay*> images;
+  std::vector<CRect> places;
   for (const std::shared_ptr<CDVDOverlay>& image : m_shown.images)
   {
     const auto it = m_textures.find(image.get());
@@ -1102,6 +1127,17 @@ void CGraphicsPlaneAML::DrawGraphics()
                           WIDTH, HEIGHT);
     if (r.IsEmpty())
       continue;
+    images.push_back(image.get());
+    places.push_back(r);
+  }
+  std::vector<CRect*> rects;
+  for (CRect& place : places)
+    rects.push_back(&place);
+  ScaleSubtitles(images, rects, m_shown, WIDTH, HEIGHT);
+
+  for (size_t i = 0; i < images.size(); i++)
+  {
+    const CRect& r = places[i];
 
     // GL's y runs up, the plane's rows down
     const GLfloat left = r.x1 / WIDTH * 2.0f - 1.0f;
@@ -1110,7 +1146,7 @@ void CGraphicsPlaneAML::DrawGraphics()
     const GLfloat bottom = 1.0f - r.y2 / HEIGHT * 2.0f;
     const GLfloat pos[] = {left, top, right, top, left, bottom, right, bottom};
     const GLfloat tex[] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f};
-    glBindTexture(GL_TEXTURE_2D, it->second.texture);
+    glBindTexture(GL_TEXTURE_2D, m_textures[images[i]].texture);
     glVertexAttribPointer(m_posLoc, 2, GL_FLOAT, GL_FALSE, 0, pos);
     glVertexAttribPointer(m_texLoc, 2, GL_FLOAT, GL_FALSE, 0, tex);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1523,7 +1559,9 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   std::vector<CGraphicsRasterAML::SImage> placed;
   std::vector<CGraphicsRasterAML::SGlyphs> glyphs;
   bool visible = false;
-  const std::string stereomode = OVERLAY::PublishedSubtitleLayout().stereomode;
+  const OVERLAY::SSubtitleLayout layout = OVERLAY::PublishedSubtitleLayout();
+  const std::string& stereomode = layout.stereomode;
+  area.subtitleScale = layout.pictureScale;
   const auto place = [&](const std::shared_ptr<CDVDOverlay>& image, const SHdrGraphics& g)
   {
     // review rB m-4: a 3D source's eye halves, as main's Render picks them (mono output: the
@@ -1551,6 +1589,17 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
     for (const OVERLAY::SFrameOverlay& o : comp.overlays)
       if (o.overlay && o.overlay->IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
         visible |= place(o.overlay, area);
+    if (area.subtitleScale != 1.0f)
+    {
+      std::vector<const CDVDOverlay*> images;
+      std::vector<CRect*> placedRects;
+      for (size_t i = 0; i < placed.size(); i++)
+      {
+        images.push_back(kept[i].get());
+        placedRects.push_back(&placed[i].rect);
+      }
+      ScaleSubtitles(images, placedRects, area, m_drawWidth, m_drawHeight);
+    }
     // GT-5: the state comp carries, over the frame's timed overlays, in every regime (item 6)
     for (const std::shared_ptr<CDVDOverlay>& image : comp.untimed)
       if (image->IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
@@ -1917,7 +1966,9 @@ bool CGraphicsPlaneAML::RouteStep()
   {
     m_routeLayoutGen = layoutGen;
     for (SComposition& comp : m_routeDrawn)
-      if (!comp.glyphs.empty())
+      if (!comp.glyphs.empty() ||
+          std::any_of(comp.images.begin(), comp.images.end(),
+                      [](const CDVDOverlay* image) { return image->m_isSubtitle; }))
         comp.redraw = true;
     m_routePending.assStale = true;
   }

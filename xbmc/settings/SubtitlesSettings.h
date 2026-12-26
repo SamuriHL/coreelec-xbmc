@@ -202,6 +202,12 @@ public:
    */
   float GetVerticalMarginPerc() const;
 
+  /*!
+   * \brief Get the size of picture subtitles (PGS, DVB, VobSub)
+   * \return The size in % of the authored one
+   */
+  int GetPictureSize() const;
+
   static void SettingOptionsSubtitleFontsFiller(const std::shared_ptr<const CSetting>& setting,
                                                 std::vector<StringSettingOption>& list,
                                                 std::string& current);

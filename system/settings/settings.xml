@@ -939,6 +939,21 @@
           <control type="list" format="string" />
         </setting>
       </group>
+      <group id="2" label="60423">
+        <setting id="subtitles.picturesize" type="integer" label="60424" help="60425">
+          <level>1</level>
+          <default>100</default>
+          <constraints>
+            <minimum>50</minimum>
+            <step>5</step>
+            <maximum>150</maximum>
+          </constraints>
+          <control type="slider" format="percentage">
+            <popup>true</popup>
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
+      </group>
       <group id="3" label="39187">
         <setting id="subtitles.parsecaptions" type="boolean" label="24130" help="24131">
           <level>1</level>

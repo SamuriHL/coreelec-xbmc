@@ -9,7 +9,6 @@
 
 #include "OverlayRenderer.h"
 
-#include "OverlayPlacement.h"
 #include "OverlayRendererUtil.h"
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
@@ -30,6 +29,7 @@
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+#include "windowing/amlogic/SettingsMirror.h"
 #if defined(HAS_LIBAMCODEC)
 #include "windowing/amlogic/GraphicsTick.h"
 #include "windowing/amlogic/ThreadRole.h"
@@ -236,6 +236,7 @@ void CRenderer::Render(int idx, float depth)
   // gap before a new video's first frame) - only the presentation-time
   // composition applies
   std::vector<SElement>* const buffer = BufferFor(idx);
+  std::vector<SDraw> draws;
   for (std::vector<SElement>* list : {buffer, &m_presentLatest})
   {
     if (!list)
@@ -256,9 +257,10 @@ void CRenderer::Render(int idx, float depth)
                                                              stereoView, m_stereomode))
         continue;
 
-      Render(o.get(), e.overlay_dvd->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ? e.depth : 0);
+      draws.push_back(MakeDraw(e, std::move(o)));
     }
   }
+  Render(draws);
 
   ReleaseUnused();
 }
@@ -288,6 +290,7 @@ void CRenderer::RenderHDROverlays(int idx)
   // gap before a new video's first frame) - only the presentation-time
   // composition applies
   std::vector<SElement>* const buffer = BufferFor(idx);
+  std::vector<SDraw> draws;
   for (std::vector<SElement>* list : {buffer, &m_presentLatest})
   {
     if (!list)
@@ -305,9 +308,10 @@ void CRenderer::RenderHDROverlays(int idx)
                                                              stereoView, m_stereomode))
         continue;
 
-      Render(o.get(), e.overlay_dvd->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ? e.depth : 0);
+      draws.push_back(MakeDraw(e, std::move(o)));
     }
   }
+  Render(draws);
 
   gfxContext.SetRenderOrder(renderOrder);
 
@@ -365,7 +369,49 @@ bool CRenderer::CollectHDROverlays(int idx, std::vector<std::shared_ptr<CDVDOver
   return !untimed;
 }
 
-void CRenderer::Render(COverlay* o, int subtitleDepth)
+CRenderer::SDraw CRenderer::MakeDraw(const SElement& e, std::shared_ptr<COverlay> o)
+{
+  SDraw draw;
+  draw.overlay = std::move(o);
+  draw.depth = e.overlay_dvd->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ? e.depth : 0;
+  draw.subtitlePicture = e.overlay_dvd->m_isSubtitle;
+  return draw;
+}
+
+void CRenderer::Render(const std::vector<SDraw>& draws)
+{
+  std::vector<SPictureScale> scales;
+  if (m_pictureScale != 1.0f)
+  {
+    std::vector<CRect> visible;
+    for (const SDraw& draw : draws)
+      if (draw.subtitlePicture)
+        visible.push_back(draw.overlay->VisiblePart(PlacePicture(*draw.overlay).Rect()));
+    scales = ScaleSubtitlePictures(visible, m_rv, m_pictureScale);
+  }
+
+  auto scale = scales.cbegin();
+  for (const SDraw& draw : draws)
+    Render(draw.overlay.get(), draw.depth,
+           draw.subtitlePicture && scale != scales.cend() ? &*scale++ : nullptr);
+}
+
+SPicturePlacement CRenderer::PlacePicture(const COverlay& o) const
+{
+  SPictureGeometry picture;
+  picture.align =
+      o.m_align == COverlay::ALIGN_VIDEO ? PictureAlign::VIDEO : PictureAlign::SCREEN_AR;
+  picture.relative = o.m_pos == COverlay::POSITION_RELATIVE;
+  picture.x = o.m_x;
+  picture.y = o.m_y;
+  picture.width = o.m_width;
+  picture.height = o.m_height;
+  picture.sourceWidth = o.m_source_width;
+  picture.sourceHeight = o.m_source_height;
+  return OVERLAY::PlacePicture(picture, m_rs, m_rd, m_rv);
+}
+
+void CRenderer::Render(COverlay* o, int subtitleDepth, const SPictureScale* scale)
 {
   SRenderState state;
   state.x = o->m_x;
@@ -377,17 +423,9 @@ void CRenderer::Render(COverlay* o, int subtitleDepth)
 
   if (o->m_align == COverlay::ALIGN_VIDEO || o->m_align == COverlay::ALIGN_SCREEN_AR)
   {
-    SPictureGeometry picture;
-    picture.align = o->m_align == COverlay::ALIGN_VIDEO ? PictureAlign::VIDEO
-                                                        : PictureAlign::SCREEN_AR;
-    picture.relative = o->m_pos == COverlay::POSITION_RELATIVE;
-    picture.x = o->m_x;
-    picture.y = o->m_y;
-    picture.width = o->m_width;
-    picture.height = o->m_height;
-    picture.sourceWidth = o->m_source_width;
-    picture.sourceHeight = o->m_source_height;
-    const SPicturePlacement placed = PlacePicture(picture, m_rs, m_rd, m_rv);
+    SPicturePlacement placed = PlacePicture(*o);
+    if (scale)
+      placed = scale->Apply(placed);
     state.x = placed.x;
     state.y = placed.y;
     state.width = placed.width;
@@ -614,9 +652,13 @@ SSubtitleLayout s_layout;
 
 void OVERLAY::ResetPublishedSubtitleLayout()
 {
+  // known without main: the file's first picture subtitle is not drawn at another size
+  const float pictureScale =
+      OUTPUT::CSettingsMirror::Get().GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE) / 100.0f;
   std::unique_lock lock(s_layoutMutex);
   const uint64_t gen = s_layout.gen;
   s_layout = SSubtitleLayout();
+  s_layout.pictureScale = pictureScale;
   s_layout.gen = gen + 1;
 }
 
@@ -724,6 +766,7 @@ SSubtitleLayout CRenderer::Layout(const SubtitleResolution& resolution) const
   layout.pixelRatio = resolution.pixelRatio;
   layout.overscanTop = resolution.overscanTop;
   layout.stereomode = m_stereomode;
+  layout.pictureScale = m_pictureScale;
   return layout;
 }
 
@@ -735,7 +778,8 @@ void CRenderer::PublishLayout(const SubtitleResolution& resolution)
   if (last.gen != 0 && layout.style == last.style && layout.align == last.align &&
       layout.horizontalAlign == last.horizontalAlign && layout.position == last.position &&
       layout.verticalMargin == last.verticalMargin && layout.pixelRatio == last.pixelRatio &&
-      layout.overscanTop == last.overscanTop && layout.stereomode == last.stereomode)
+      layout.overscanTop == last.overscanTop && layout.stereomode == last.stereomode &&
+      layout.pictureScale == last.pictureScale)
     return;
   layout.gen = last.gen + 1;
   s_layout = std::move(layout);
@@ -1099,6 +1143,12 @@ void CRenderer::LoadSettings()
   const auto settings{CServiceBroker::GetSettingsComponent()->GetSubtitlesSettings()};
   m_subtitleHorizontalAlign = settings->GetHorizontalAlignment();
   m_subtitleAlign = settings->GetAlignment();
+  const float pictureScale = settings->GetPictureSize() / 100.0f;
+  if (pictureScale != m_pictureScale)
+  {
+    m_pictureScale = pictureScale;
+    MarkDirty();
+  }
   ResetSubtitlePosition();
 }
 

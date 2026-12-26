@@ -46,6 +46,7 @@
 #include "video/VideoStreamSelect.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #define SETTING_SUBTITLE_ENABLE                "subtitles.enable"
@@ -119,6 +120,12 @@ void CGUIDialogSubtitleSettings::OnSettingChanged(const std::shared_ptr<const CS
   {
     m_subtitleStream = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
     appPlayer->SetSubtitle(m_subtitleStream);
+  }
+  else if (settingId == CSettings::SETTING_SUBTITLES_PICTURESIZE)
+  {
+    CServiceBroker::GetSettingsComponent()->GetSettings()->SetInt(
+        settingId, std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
+    m_saveSettings = true;
   }
 }
 
@@ -276,6 +283,14 @@ bool CGUIDialogSubtitleSettings::Save()
   return true;
 }
 
+void CGUIDialogSubtitleSettings::OnDeinitWindow(int nextWindowID)
+{
+  CGUIDialogSettingsManualBase::OnDeinitWindow(nextWindowID);
+
+  if (std::exchange(m_saveSettings, false))
+    CServiceBroker::GetSettingsComponent()->GetSettings()->Save();
+}
+
 void CGUIDialogSubtitleSettings::SetupView()
 {
   CGUIDialogSettingsManualBase::SetupView();
@@ -348,6 +363,11 @@ void CGUIDialogSubtitleSettings::InitializeSettings()
         usePopup);
     std::static_pointer_cast<CSettingControlSlider>(settingSubtitleDelay->GetControl())->SetFormatter(SettingFormatterDelay);
   }
+
+  AddSlider(groupSubtitles, CSettings::SETTING_SUBTITLES_PICTURESIZE, 60424, SettingLevel::Basic,
+            CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                CSettings::SETTING_SUBTITLES_PICTURESIZE),
+            14047, 50, 5, 150, 60424, usePopup);
 
   // subtitle stream setting
   if (SupportsSubtitleFeature(IPlayerSubtitleCaps::SELECT_STREAM))

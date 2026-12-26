@@ -106,4 +106,97 @@ SPicturePlacement PlacePicture(const SPictureGeometry& picture,
   p.depthScale = scaleX;
   return p;
 }
+
+CRect SPictureScale::Apply(const CRect& r) const
+{
+  return CRect(r.x1 * scale + dx, r.y1 * scale + dy, r.x2 * scale + dx, r.y2 * scale + dy);
+}
+
+SPicturePlacement SPictureScale::Apply(SPicturePlacement p) const
+{
+  p.x = p.x * scale + dx;
+  p.y = p.y * scale + dy;
+  p.width *= scale;
+  p.height *= scale;
+  return p;
+}
+
+namespace
+{
+struct SGroup
+{
+  std::vector<size_t> members;
+  CRect box;
+  SPictureScale scale;
+};
+
+bool Overlap(const CRect& a, const CRect& b)
+{
+  return a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+}
+
+//! two lines of one caption: above each other, no further apart than a line is high
+bool SameCaption(const CRect& a, const CRect& b)
+{
+  const float gap = std::max(a.y1, b.y1) - std::min(a.y2, b.y2);
+  return a.x1 < b.x2 && b.x1 < a.x2 && gap <= std::min(a.Height(), b.Height());
+}
+
+CRect Around(const CRect& a, const CRect& b)
+{
+  return CRect(std::min(a.x1, b.x1), std::min(a.y1, b.y1), std::max(a.x2, b.x2),
+               std::max(a.y2, b.y2));
+}
+
+SPictureScale ScaleGroup(const CRect& box, const CRect& view, float scale)
+{
+  // authored partly outside: it may stay as far out as it was
+  const CRect bounds = Around(view, box);
+  SPictureScale s;
+  s.scale = std::min({scale, bounds.Width() / box.Width(), bounds.Height() / box.Height()});
+  const bool lower = box.y1 + box.y2 >= view.y1 + view.y2;
+  s.dx = (box.x1 + box.x2) * 0.5f * (1.0f - s.scale);
+  s.dy = (lower ? box.y2 : box.y1) * (1.0f - s.scale);
+  const CRect r = s.Apply(box);
+  s.dx += std::max(bounds.x1 - r.x1, 0.0f) - std::max(r.x2 - bounds.x2, 0.0f);
+  s.dy += std::max(bounds.y1 - r.y1, 0.0f) - std::max(r.y2 - bounds.y2, 0.0f);
+  return s;
+}
+} // namespace
+
+std::vector<SPictureScale> ScaleSubtitlePictures(const std::vector<CRect>& visible,
+                                                 const CRect& view,
+                                                 float scale)
+{
+  std::vector<SPictureScale> scales(visible.size());
+  std::vector<SGroup> groups;
+  for (size_t i = 0; i < visible.size(); i++)
+    if (!visible[i].IsEmpty())
+      groups.push_back({{i}, visible[i], ScaleGroup(visible[i], view, scale)});
+
+  // also joined: groups that only meet once scaled
+  for (bool joined = true; joined;)
+  {
+    joined = false;
+    for (size_t a = 0; a < groups.size() && !joined; a++)
+      for (size_t b = a + 1; b < groups.size() && !joined; b++)
+      {
+        SGroup& to = groups[a];
+        const SGroup& from = groups[b];
+        if (!SameCaption(to.box, from.box) &&
+            !Overlap(to.scale.Apply(to.box), from.scale.Apply(from.box)))
+          continue;
+        to.members.insert(to.members.end(), from.members.begin(), from.members.end());
+        to.box = Around(to.box, from.box);
+        to.scale = ScaleGroup(to.box, view, scale);
+        groups.erase(groups.begin() + static_cast<long>(b));
+        joined = true;
+      }
+  }
+
+  for (const SGroup& group : groups)
+    for (const size_t i : group.members)
+      scales[i] = group.scale;
+  return scales;
+}
 } // namespace OVERLAY

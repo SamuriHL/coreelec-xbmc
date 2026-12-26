@@ -590,6 +590,16 @@ COverlayTextureGLES::~COverlayTextureGLES()
   glDeleteTextures(1, &m_texture);
 }
 
+CRect COverlayTextureGLES::VisiblePart(const CRect& rect) const
+{
+  if (m_crop.IsEmpty())
+    return rect;
+  const float scaleX = rect.Width() / m_bitmapWidth;
+  const float scaleY = rect.Height() / m_bitmapHeight;
+  return CRect(rect.x1 + m_crop.x1 * scaleX, rect.y1 + m_crop.y1 * scaleY,
+               rect.x1 + m_crop.x2 * scaleX, rect.y1 + m_crop.y2 * scaleY);
+}
+
 void COverlayTextureGLES::Render(SRenderState& state)
 {
   glEnable(GL_BLEND);
@@ -634,10 +644,7 @@ void COverlayTextureGLES::Render(SRenderState& state)
   float v2 = m_v;
   if (!m_crop.IsEmpty())
   {
-    const float scaleX = rd.Width() / m_bitmapWidth;
-    const float scaleY = rd.Height() / m_bitmapHeight;
-    const CRect box(rd.x1 + m_crop.x1 * scaleX, rd.y1 + m_crop.y1 * scaleY,
-                    rd.x1 + m_crop.x2 * scaleX, rd.y1 + m_crop.y2 * scaleY);
+    const CRect box = VisiblePart(rd);
     // the box samples the texels at the same positions as the bitmap's quad
     // only when the edges of both are whole pixels; otherwise draw the
     // bitmap's quad and let the texture clamp onto its transparent margin

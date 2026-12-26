@@ -39,6 +39,7 @@ protected:
   // specialization of CGUIDialogSettingsBase
   bool AllowResettingSettings() const override { return false; }
   bool Save() override;
+  void OnDeinitWindow(int nextWindowID) override;
   void SetupView() override;
 
   // specialization of CGUIDialogSettingsManualBase
@@ -52,6 +53,7 @@ private:
 
   int m_subtitleStream;
   bool m_subtitleVisible;
+  bool m_saveSettings{false}; //!< a setting kept in guisettings.xml changed
   std::shared_ptr<CSettingInt> m_subtitleStreamSetting;
 
   std::vector<IPlayerSubtitleCaps> m_subtitleCapabilities;

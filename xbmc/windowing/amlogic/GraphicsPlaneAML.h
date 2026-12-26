@@ -106,6 +106,12 @@ private:
               const SHdrGraphics& g,
               int planeWidth,
               int planeHeight) const;
+  //! the user's subtitle size, on what Place returned for one composition's images
+  static void ScaleSubtitles(const std::vector<const CDVDOverlay*>& images,
+                             std::vector<CRect*> rects,
+                             const SHdrGraphics& g,
+                             int planeWidth,
+                             int planeHeight);
   //! draws and submits a frame; false when it could not be handed over. pts:
   //! the video frame a new composition goes with (placement count only)
   bool SubmitFrame(bool visible, int64_t nowNs, double pts = DVD_NOPTS_VALUE);

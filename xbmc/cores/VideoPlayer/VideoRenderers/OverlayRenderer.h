@@ -10,6 +10,7 @@
 #pragma once
 
 #include "BaseRenderer.h"
+#include "OverlayPlacement.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h"
 #include "cores/VideoPlayer/DVDSubtitles/SubtitlesStyle.h"
 #include "settings/SubtitlesSettings.h"
@@ -76,6 +77,7 @@ namespace OVERLAY {
     float pixelRatio{1.0f};
     int overscanTop{0};
     std::string stereomode;
+    float pictureScale{1.0f}; //!< size of subtitle pictures (PGS, DVB, VobSub)
     uint64_t gen{0}; //!< moves with every change; 0: never published
   };
   //! any thread
@@ -102,6 +104,9 @@ namespace OVERLAY {
     virtual ~COverlay();
 
     virtual void Render(SRenderState& state) = 0;
+
+    //! the part of the overlay, drawn over rect, that shows something
+    virtual CRect VisiblePart(const CRect& rect) const { return rect; }
 
     enum EType
     {
@@ -227,6 +232,7 @@ namespace OVERLAY {
     bool HasVisibleOverlay(int idx) const;
     void SetVideoRect(CRect &source, CRect &dest, CRect &view);
     void SetStereoMode(const std::string &stereomode);
+    float SubtitlePictureScale() const { return m_pictureScale; }
 
     /*!
      * \brief Set the subtitle vertical position,
@@ -272,7 +278,17 @@ namespace OVERLAY {
       float renderedFrameHeight{0.0f};
     };
 
-    void Render(COverlay* o, int subtitleDepth = 0);
+    struct SDraw
+    {
+      std::shared_ptr<COverlay> overlay;
+      int depth{0};
+      bool subtitlePicture{false};
+    };
+    static SDraw MakeDraw(const SElement& e, std::shared_ptr<COverlay> o);
+    //! one frame's overlays, bottom first
+    void Render(const std::vector<SDraw>& draws);
+    void Render(COverlay* o, int subtitleDepth = 0, const SPictureScale* scale = nullptr);
+    SPicturePlacement PlacePicture(const COverlay& o) const;
     std::shared_ptr<COverlay> Convert(SElement& e);
     // Build a COverlay (cached or freshly created) from the libass output
     // already produced by PrepareOverlays. Does not call ass_render_frame.
@@ -343,6 +359,7 @@ namespace OVERLAY {
     // or a PositonResInfoState value for deferred processing
     int m_subtitlePosResInfo{POSRESINFO_UNSET};
     int m_subtitleVerticalMargin{0};
+    float m_pictureScale{1.0f};
     bool m_saveSubtitlePosition{false}; // To save subtitle position permanently
     KODI::SUBTITLES::HorizontalAlign m_subtitleHorizontalAlign{
         KODI::SUBTITLES::HorizontalAlign::CENTER};
