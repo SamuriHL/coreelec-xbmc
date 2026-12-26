@@ -170,12 +170,12 @@ void CRenderer::ReleaseCacheOnRegimeChange()
   const int pqDestination = ShouldConvertPQPaletteToSRGB(true)  ? 0
                             : ShouldConvertPQPaletteToHLG(true) ? 2
                                                                 : 1;
-  if (pqDestination != m_cachePqDestination || m_pictureLight != m_cacheLight)
+  if (pqDestination != m_cachePqDestination || m_pictureLook.light != m_cacheLight)
   {
     if (m_cachePqDestination != -1)
       ReleaseCache();
     m_cachePqDestination = pqDestination;
-    m_cacheLight = m_pictureLight;
+    m_cacheLight = m_pictureLook.light;
   }
 }
 
@@ -383,13 +383,13 @@ CRenderer::SDraw CRenderer::MakeDraw(const SElement& e, std::shared_ptr<COverlay
 void CRenderer::Render(const std::vector<SDraw>& draws)
 {
   std::vector<SPictureScale> scales;
-  if (m_pictureScale != 1.0f)
+  if (m_pictureLook.Moves())
   {
     std::vector<CRect> visible;
     for (const SDraw& draw : draws)
       if (draw.subtitlePicture)
         visible.push_back(draw.overlay->VisiblePart(PlacePicture(*draw.overlay).Rect()));
-    scales = ScaleSubtitlePictures(visible, m_rv, m_pictureScale);
+    scales = AdjustSubtitlePictures(visible, m_rv, m_pictureLook);
   }
 
   auto scale = scales.cbegin();
@@ -654,15 +654,16 @@ SSubtitleLayout s_layout;
 
 void OVERLAY::ResetPublishedSubtitleLayout()
 {
-  // known without main: the file's first picture subtitle is not drawn in another size or light
+  // known without main: the file's first picture subtitle is not drawn otherwise first
   const auto& mirror = OUTPUT::CSettingsMirror::Get();
-  const float pictureScale = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE) / 100.0f;
-  const float pictureLight = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS) / 100.0f;
+  SPictureLook look;
+  look.scale = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE) / 100.0f;
+  look.up = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTUREPOSITION) / 100.0f;
+  look.light = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS) / 100.0f;
   std::unique_lock lock(s_layoutMutex);
   const uint64_t gen = s_layout.gen;
   s_layout = SSubtitleLayout();
-  s_layout.pictureScale = pictureScale;
-  s_layout.pictureLight = pictureLight;
+  s_layout.pictureLook = look;
   s_layout.gen = gen + 1;
 }
 
@@ -770,8 +771,7 @@ SSubtitleLayout CRenderer::Layout(const SubtitleResolution& resolution) const
   layout.pixelRatio = resolution.pixelRatio;
   layout.overscanTop = resolution.overscanTop;
   layout.stereomode = m_stereomode;
-  layout.pictureScale = m_pictureScale;
-  layout.pictureLight = m_pictureLight;
+  layout.pictureLook = m_pictureLook;
   return layout;
 }
 
@@ -784,7 +784,7 @@ void CRenderer::PublishLayout(const SubtitleResolution& resolution)
       layout.horizontalAlign == last.horizontalAlign && layout.position == last.position &&
       layout.verticalMargin == last.verticalMargin && layout.pixelRatio == last.pixelRatio &&
       layout.overscanTop == last.overscanTop && layout.stereomode == last.stereomode &&
-      layout.pictureScale == last.pictureScale && layout.pictureLight == last.pictureLight)
+      layout.pictureLook == last.pictureLook)
     return;
   layout.gen = last.gen + 1;
   s_layout = std::move(layout);
@@ -1110,7 +1110,7 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
     return r;
   }
 
-  const float light = o.m_isSubtitle ? m_pictureLight : 1.0f;
+  const float light = o.m_isSubtitle ? m_pictureLook.light : 1.0f;
   if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
     r = COverlay::Create(static_cast<CDVDOverlayImage&>(o), m_rs, light);
   else if (o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
@@ -1149,12 +1149,13 @@ void CRenderer::LoadSettings()
   const auto settings{CServiceBroker::GetSettingsComponent()->GetSubtitlesSettings()};
   m_subtitleHorizontalAlign = settings->GetHorizontalAlignment();
   m_subtitleAlign = settings->GetAlignment();
-  const float pictureScale = settings->GetPictureSize() / 100.0f;
-  const float pictureLight = settings->GetPictureBrightness() / 100.0f;
-  if (pictureScale != m_pictureScale || pictureLight != m_pictureLight)
+  SPictureLook look;
+  look.scale = settings->GetPictureSize() / 100.0f;
+  look.up = settings->GetPicturePosition() / 100.0f;
+  look.light = settings->GetPictureBrightness() / 100.0f;
+  if (look != m_pictureLook)
   {
-    m_pictureScale = pictureScale;
-    m_pictureLight = pictureLight;
+    m_pictureLook = look;
     MarkDirty();
   }
   ResetSubtitlePosition();

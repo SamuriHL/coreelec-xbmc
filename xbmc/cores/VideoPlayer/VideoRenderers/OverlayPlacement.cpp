@@ -148,31 +148,60 @@ CRect Around(const CRect& a, const CRect& b)
                std::max(a.y2, b.y2));
 }
 
+bool InLowerHalf(const CRect& box, const CRect& view)
+{
+  return box.y1 + box.y2 >= view.y1 + view.y2;
+}
+
 SPictureScale ScaleGroup(const CRect& box, const CRect& view, float scale)
 {
   // authored partly outside: it may stay as far out as it was
   const CRect bounds = Around(view, box);
   SPictureScale s;
   s.scale = std::min({scale, bounds.Width() / box.Width(), bounds.Height() / box.Height()});
-  const bool lower = box.y1 + box.y2 >= view.y1 + view.y2;
   s.dx = (box.x1 + box.x2) * 0.5f * (1.0f - s.scale);
-  s.dy = (lower ? box.y2 : box.y1) * (1.0f - s.scale);
+  s.dy = (InLowerHalf(box, view) ? box.y2 : box.y1) * (1.0f - s.scale);
   const CRect r = s.Apply(box);
   s.dx += std::max(bounds.x1 - r.x1, 0.0f) - std::max(r.x2 - bounds.x2, 0.0f);
   s.dy += std::max(bounds.y1 - r.y1, 0.0f) - std::max(r.y2 - bounds.y2, 0.0f);
   return s;
 }
+
+//! as far as every picture of the lower half can go
+float DialogueMove(const std::vector<SGroup>& groups, const CRect& view, float up)
+{
+  float dy = -up * view.Height();
+  for (const SGroup& group : groups)
+  {
+    if (!InLowerHalf(group.box, view))
+      continue;
+    const CRect r = group.scale.Apply(group.box);
+    if (dy > 0.0f)
+    {
+      dy = std::min(dy, std::max(view.y2 - r.y2, 0.0f));
+      continue;
+    }
+    dy = std::max(dy, std::min(view.y1 - r.y1, 0.0f));
+    for (const SGroup& other : groups)
+    {
+      const CRect o = other.scale.Apply(other.box);
+      if (!InLowerHalf(other.box, view) && o.x1 < r.x2 && r.x1 < o.x2)
+        dy = std::max(dy, std::min(o.y2 - r.y1, 0.0f));
+    }
+  }
+  return dy;
+}
 } // namespace
 
-std::vector<SPictureScale> ScaleSubtitlePictures(const std::vector<CRect>& visible,
-                                                 const CRect& view,
-                                                 float scale)
+std::vector<SPictureScale> AdjustSubtitlePictures(const std::vector<CRect>& visible,
+                                                  const CRect& view,
+                                                  const SPictureLook& look)
 {
   std::vector<SPictureScale> scales(visible.size());
   std::vector<SGroup> groups;
   for (size_t i = 0; i < visible.size(); i++)
     if (!visible[i].IsEmpty())
-      groups.push_back({{i}, visible[i], ScaleGroup(visible[i], view, scale)});
+      groups.push_back({{i}, visible[i], ScaleGroup(visible[i], view, look.scale)});
 
   // also joined: groups that only meet once scaled
   for (bool joined = true; joined;)
@@ -188,11 +217,16 @@ std::vector<SPictureScale> ScaleSubtitlePictures(const std::vector<CRect>& visib
           continue;
         to.members.insert(to.members.end(), from.members.begin(), from.members.end());
         to.box = Around(to.box, from.box);
-        to.scale = ScaleGroup(to.box, view, scale);
+        to.scale = ScaleGroup(to.box, view, look.scale);
         groups.erase(groups.begin() + static_cast<long>(b));
         joined = true;
       }
   }
+
+  const float dy = DialogueMove(groups, view, look.up);
+  for (SGroup& group : groups)
+    if (InLowerHalf(group.box, view))
+      group.scale.dy += dy;
 
   for (const SGroup& group : groups)
     for (const size_t i : group.members)

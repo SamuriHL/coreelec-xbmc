@@ -129,7 +129,7 @@ bool SameGraphics(const SHdrGraphics& a, const SHdrGraphics& b)
     return true;
   return a.images == b.images && a.source == b.source && a.dest == b.dest && a.view == b.view &&
          a.width == b.width && a.height == b.height && a.limited == b.limited &&
-         a.subtitleScale == b.subtitleScale && a.subtitleLight == b.subtitleLight;
+         a.subtitleLook == b.subtitleLook;
 }
 
 GLuint CompileShader(GLenum type, const char* source)
@@ -955,13 +955,13 @@ bool CGraphicsPlaneAML::TakeShown()
 
 void CGraphicsPlaneAML::UpdateTextures()
 {
-  if (m_shown.limited != m_texturesLimited || m_shown.subtitleLight != m_texturesLight)
+  if (m_shown.limited != m_texturesLimited || m_shown.subtitleLook.light != m_texturesLight)
   {
     for (auto& [key, texture] : m_textures)
       glDeleteTextures(1, &texture.texture);
     m_textures.clear();
     m_texturesLimited = m_shown.limited;
-    m_texturesLight = m_shown.subtitleLight;
+    m_texturesLight = m_shown.subtitleLook.light;
   }
 
   for (auto it = m_textures.begin(); it != m_textures.end();)
@@ -1013,7 +1013,8 @@ void CGraphicsPlaneAML::UpdateTextures()
     {
       uint32_t lut[256];
       OVERLAY::BuildRGBALut(
-          OVERLAY::PicturePalette(o, o.m_isSubtitle ? m_shown.subtitleLight : 1.0f, false, false),
+          OVERLAY::PicturePalette(o, o.m_isSubtitle ? m_shown.subtitleLook.light : 1.0f, false,
+                                  false),
           true, lut);
       int x0 = 0;
       int y0 = 0;
@@ -1085,13 +1086,13 @@ CRect CGraphicsPlaneAML::Place(const CDVDOverlayImage& o,
   return CRect(r.x1 * toPlaneX, r.y1 * toPlaneY, r.x2 * toPlaneX, r.y2 * toPlaneY);
 }
 
-void CGraphicsPlaneAML::ScaleSubtitles(const std::vector<const CDVDOverlay*>& images,
-                                       std::vector<CRect*> rects,
-                                       const SHdrGraphics& g,
-                                       int planeWidth,
-                                       int planeHeight)
+void CGraphicsPlaneAML::AdjustSubtitles(const std::vector<const CDVDOverlay*>& images,
+                                        std::vector<CRect*> rects,
+                                        const SHdrGraphics& g,
+                                        int planeWidth,
+                                        int planeHeight)
 {
-  if (g.subtitleScale == 1.0f || g.width <= 0 || g.height <= 0)
+  if (!g.subtitleLook.Moves() || g.width <= 0 || g.height <= 0)
     return;
   std::vector<CRect> visible;
   for (size_t i = 0; i < images.size(); i++)
@@ -1101,7 +1102,7 @@ void CGraphicsPlaneAML::ScaleSubtitles(const std::vector<const CDVDOverlay*>& im
   const CRect view(g.view.x1 * toPlaneX, g.view.y1 * toPlaneY, g.view.x2 * toPlaneX,
                    g.view.y2 * toPlaneY);
   const std::vector<OVERLAY::SPictureScale> scales =
-      OVERLAY::ScaleSubtitlePictures(visible, view, g.subtitleScale);
+      OVERLAY::AdjustSubtitlePictures(visible, view, g.subtitleLook);
   for (size_t i = 0; i < images.size(); i++)
     if (images[i]->m_isSubtitle)
       *rects[i] = scales[i].Apply(*rects[i]);
@@ -1136,7 +1137,7 @@ void CGraphicsPlaneAML::DrawGraphics()
   std::vector<CRect*> rects;
   for (CRect& place : places)
     rects.push_back(&place);
-  ScaleSubtitles(images, rects, m_shown, WIDTH, HEIGHT);
+  AdjustSubtitles(images, rects, m_shown, WIDTH, HEIGHT);
 
   for (size_t i = 0; i < images.size(); i++)
   {
@@ -1226,7 +1227,7 @@ void CGraphicsPlaneAML::ShadowDraw()
   m_raster->SetSize(WIDTH, HEIGHT);
   m_raster->ResetCounters();
   const bool cold = m_raster->SetRegime(regime) || m_shadowComps == 0;
-  m_raster->SetSubtitleLight(m_shown.subtitleLight);
+  m_raster->SetSubtitleLight(m_shown.subtitleLook.light);
   std::vector<std::shared_ptr<CDVDOverlay>> images;
   std::vector<CGraphicsRasterAML::SImage> placed;
   for (const std::shared_ptr<CDVDOverlay>& image : m_shown.images)
@@ -1565,8 +1566,8 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   bool visible = false;
   const OVERLAY::SSubtitleLayout layout = OVERLAY::PublishedSubtitleLayout();
   const std::string& stereomode = layout.stereomode;
-  area.subtitleScale = layout.pictureScale;
-  m_raster->SetSubtitleLight(layout.pictureLight);
+  area.subtitleLook = layout.pictureLook;
+  m_raster->SetSubtitleLight(layout.pictureLook.light);
   const auto place = [&](const std::shared_ptr<CDVDOverlay>& image, const SHdrGraphics& g)
   {
     // review rB m-4: a 3D source's eye halves, as main's Render picks them (mono output: the
@@ -1594,7 +1595,7 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
     for (const OVERLAY::SFrameOverlay& o : comp.overlays)
       if (o.overlay && o.overlay->IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
         visible |= place(o.overlay, area);
-    if (area.subtitleScale != 1.0f)
+    if (area.subtitleLook.Moves())
     {
       std::vector<const CDVDOverlay*> images;
       std::vector<CRect*> placedRects;
@@ -1603,7 +1604,7 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
         images.push_back(kept[i].get());
         placedRects.push_back(&placed[i].rect);
       }
-      ScaleSubtitles(images, placedRects, area, m_drawWidth, m_drawHeight);
+      AdjustSubtitles(images, placedRects, area, m_drawWidth, m_drawHeight);
     }
     // GT-5: the state comp carries, over the frame's timed overlays, in every regime (item 6)
     for (const std::shared_ptr<CDVDOverlay>& image : comp.untimed)

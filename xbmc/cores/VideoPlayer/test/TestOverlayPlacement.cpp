@@ -89,10 +89,10 @@ namespace
 {
 void ExpectScaled(const std::vector<CRect>& visible,
                   const CRect& view,
-                  float scale,
+                  const SPictureLook& look,
                   const std::vector<CRect>& expected)
 {
-  const std::vector<SPictureScale> scales = ScaleSubtitlePictures(visible, view, scale);
+  const std::vector<SPictureScale> scales = AdjustSubtitlePictures(visible, view, look);
   ASSERT_EQ(scales.size(), expected.size());
   for (size_t i = 0; i < expected.size(); i++)
   {
@@ -107,24 +107,24 @@ void ExpectScaled(const std::vector<CRect>& visible,
 
 TEST(TestOverlayPlacement, DialogueKeepsItsBottomEdge)
 {
-  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, 0.5f, {CRect(720, 955, 1200, 1010)});
-  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, 1.5f, {CRect(240, 845, 1680, 1010)});
+  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, {0.5f}, {CRect(720, 955, 1200, 1010)});
+  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, {1.5f}, {CRect(240, 845, 1680, 1010)});
 }
 
 TEST(TestOverlayPlacement, SignKeepsItsTopEdge)
 {
-  ExpectScaled({CRect(800, 60, 1000, 100)}, SCREEN, 1.5f, {CRect(750, 60, 1050, 120)});
+  ExpectScaled({CRect(800, 60, 1000, 100)}, SCREEN, {1.5f}, {CRect(750, 60, 1050, 120)});
 }
 
 TEST(TestOverlayPlacement, CaptionLinesScaleAsOne)
 {
-  ExpectScaled({CRect(600, 880, 1320, 930), CRect(700, 950, 1220, 1000)}, SCREEN, 0.5f,
+  ExpectScaled({CRect(600, 880, 1320, 930), CRect(700, 950, 1220, 1000)}, SCREEN, {0.5f},
                {CRect(780, 940, 1140, 965), CRect(830, 975, 1090, 1000)});
 }
 
 TEST(TestOverlayPlacement, SignAndDialogueScaleApart)
 {
-  ExpectScaled({CRect(800, 60, 1000, 100), CRect(), CRect(480, 900, 1440, 1010)}, SCREEN, 0.5f,
+  ExpectScaled({CRect(800, 60, 1000, 100), CRect(), CRect(480, 900, 1440, 1010)}, SCREEN, {0.5f},
                {CRect(850, 60, 950, 80), CRect(), CRect(720, 955, 1200, 1010)});
 }
 
@@ -132,23 +132,23 @@ TEST(TestOverlayPlacement, PicturesThatWouldMeetScaleAsOne)
 {
   // side by side, 20 apart: at 150 % each would cover the other's edge
   const std::vector<CRect> speakers{CRect(400, 900, 900, 960), CRect(920, 900, 1420, 960)};
-  const auto scales = ScaleSubtitlePictures(speakers, SCREEN, 1.5f);
+  const auto scales = AdjustSubtitlePictures(speakers, SCREEN, {1.5f});
   EXPECT_NEAR(scales[1].Apply(speakers[1]).x1 - scales[0].Apply(speakers[0]).x2, 30.0f, 0.01f);
 }
 
 TEST(TestOverlayPlacement, EnlargedPictureStaysOnTheScreen)
 {
   // too wide for 150 %: as large as fits
-  ExpectScaled({CRect(160, 900, 1760, 1000)}, SCREEN, 1.5f, {CRect(0, 880, 1920, 1000)});
+  ExpectScaled({CRect(160, 900, 1760, 1000)}, SCREEN, {1.5f}, {CRect(0, 880, 1920, 1000)});
   // at the left edge: moved in
-  ExpectScaled({CRect(20, 900, 420, 1000)}, SCREEN, 1.5f, {CRect(0, 850, 600, 1000)});
+  ExpectScaled({CRect(20, 900, 420, 1000)}, SCREEN, {1.5f}, {CRect(0, 850, 600, 1000)});
 }
 
 TEST(TestOverlayPlacement, FullSizeChangesNothing)
 {
   // also where the picture was authored partly outside the view
   for (const CRect& r : {CRect(480, 900, 1440, 1010), CRect(-40, 1000, 400, 1100)})
-    ExpectScaled({r}, SCREEN, 1.0f, {r});
+    ExpectScaled({r}, SCREEN, {1.0f}, {r});
 }
 
 TEST(TestOverlayPlacement, PlacementFollowsTheScaledRect)
@@ -159,11 +159,46 @@ TEST(TestOverlayPlacement, PlacementFollowsTheScaledRect)
   const SPicturePlacement placed =
       PlacePicture(GetPictureGeometry(o, source), source, SCREEN, SCREEN);
   const CRect box(500, 910, 1400, 1000);
-  const SPictureScale s = ScaleSubtitlePictures({box}, SCREEN, 0.7f)[0];
+  const SPictureScale s = AdjustSubtitlePictures({box}, SCREEN, {0.7f})[0];
   const CRect all = s.Apply(placed).Rect();
   const CRect expected = s.Apply(placed.Rect());
   EXPECT_NEAR(all.x1, expected.x1, 0.01f);
   EXPECT_NEAR(all.y1, expected.y1, 0.01f);
   EXPECT_NEAR(all.x2, expected.x2, 0.01f);
   EXPECT_NEAR(all.y2, expected.y2, 0.01f);
+}
+
+TEST(TestOverlayPlacement, DialogueMovesAndSignsStay)
+{
+  const CRect sign(800, 60, 1000, 100);
+  const CRect dialogue(480, 900, 1440, 1010);
+  ExpectScaled({sign, dialogue}, SCREEN, {1.0f, 0.1f}, {sign, CRect(480, 792, 1440, 902)});
+  ExpectScaled({sign, dialogue}, SCREEN, {1.0f, -0.05f}, {sign, CRect(480, 954, 1440, 1064)});
+  // smaller and higher
+  ExpectScaled({sign, dialogue}, SCREEN, {0.5f, 0.1f},
+               {CRect(850, 60, 950, 80), CRect(720, 847, 1200, 902)});
+}
+
+TEST(TestOverlayPlacement, MovedDialogueStaysOnTheScreen)
+{
+  ExpectScaled({CRect(480, 900, 1440, 1010)}, SCREEN, {1.0f, -0.2f}, {CRect(480, 970, 1440, 1080)});
+  // authored partly outside: not brought back, and no further out
+  ExpectScaled({CRect(480, 1000, 1440, 1100)}, SCREEN, {1.0f, -0.2f},
+               {CRect(480, 1000, 1440, 1100)});
+}
+
+TEST(TestOverlayPlacement, MovedDialogueStopsAtASign)
+{
+  const CRect sign(700, 440, 1200, 500);
+  ExpectScaled({sign, CRect(480, 900, 1440, 1000)}, SCREEN, {1.0f, 0.5f},
+               {sign, CRect(480, 500, 1440, 600)});
+  // beside it: nothing in the way
+  ExpectScaled({CRect(20, 440, 400, 500), CRect(480, 900, 1440, 1000)}, SCREEN, {1.0f, 0.5f},
+               {CRect(20, 440, 400, 500), CRect(480, 360, 1440, 460)});
+}
+
+TEST(TestOverlayPlacement, PicturesOfTheLowerHalfMoveTogether)
+{
+  ExpectScaled({CRect(100, 600, 400, 640), CRect(480, 900, 1440, 1000)}, SCREEN, {1.0f, 0.1f},
+               {CRect(100, 492, 400, 532), CRect(480, 792, 1440, 892)});
 }

@@ -209,6 +209,12 @@ public:
   int GetPictureSize() const;
 
   /*!
+   * \brief Get how far picture subtitles (PGS, DVB, VobSub) are moved up
+   * \return The distance in % of the screen height, negative for down
+   */
+  int GetPicturePosition() const;
+
+  /*!
    * \brief Get the brightness of picture subtitles (PGS, DVB, VobSub)
    * \return The light in % of the authored one
    */

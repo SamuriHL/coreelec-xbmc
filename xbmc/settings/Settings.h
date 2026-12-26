@@ -194,6 +194,7 @@ public:
   static constexpr auto SETTING_SUBTITLES_BGOPACITY = "subtitles.bgopacity";
   static constexpr auto SETTING_SUBTITLES_MARGINVERTICAL = "subtitles.marginvertical";
   static constexpr auto SETTING_SUBTITLES_PICTURESIZE = "subtitles.picturesize";
+  static constexpr auto SETTING_SUBTITLES_PICTUREPOSITION = "subtitles.pictureposition";
   static constexpr auto SETTING_SUBTITLES_PICTUREBRIGHTNESS = "subtitles.picturebrightness";
   static constexpr auto SETTING_SUBTITLES_CHARSET = "subtitles.charset";
   static constexpr auto SETTING_SUBTITLES_OVERRIDEFONTS = "subtitles.overridefonts";

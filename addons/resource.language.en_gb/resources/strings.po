@@ -26904,3 +26904,15 @@ msgstr ""
 msgctxt "#60427"
 msgid "Dims subtitles that are stored as pictures: PGS (Blu-ray), DVB and VobSub (DVD). 100 % is as authored. Useful when white subtitles are too bright in HDR. Text subtitles have their own colour and opacity. Disc menus do not change."
 msgstr ""
+
+#: system/settings/settings.xml
+#: xbmc/video/dialogs/GUIDialogSubtitleSettings.cpp
+msgctxt "#60428"
+msgid "Picture subtitle position"
+msgstr ""
+
+#. Description of setting with label #60428 "Picture subtitle position"
+#: system/settings/settings.xml
+msgctxt "#60429"
+msgid "Moves subtitles that are stored as pictures: PGS (Blu-ray), DVB and VobSub (DVD). Above 0 % they go up, below 0 % down, in percent of the screen height. Subtitles in the upper half of the screen, such as signs, stay where they are. Disc menus do not change."
+msgstr ""

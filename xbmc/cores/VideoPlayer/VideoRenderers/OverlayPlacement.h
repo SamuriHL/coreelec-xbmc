@@ -59,7 +59,18 @@ SPicturePlacement PlacePicture(const SPictureGeometry& picture,
                                const CRect& dest,
                                const CRect& view);
 
-//! The user's size for a subtitle picture: scale, then move
+//! What the user set for subtitle pictures; the defaults are as authored
+struct SPictureLook
+{
+  float scale{1.0f};
+  float up{0.0f}; //!< moves dialogue up, of the view's height; negative: down
+  float light{1.0f}; //!< in linear light
+
+  bool operator==(const SPictureLook&) const = default;
+  bool Moves() const { return scale != 1.0f || up != 0.0f; }
+};
+
+//! Where a subtitle picture goes from its authored place: scale, then move
 struct SPictureScale
 {
   float scale{1.0f};
@@ -71,10 +82,11 @@ struct SPictureScale
 };
 
 //! One per rect of visible: the parts of one composition's subtitle pictures that show something,
-//! where they are drawn at 100 %. Lines of a caption scale as one. In the lower half of view the
-//! bottom edge stays where it was authored, in the upper half the top edge, and nothing that was
-//! inside view leaves it.
-std::vector<SPictureScale> ScaleSubtitlePictures(const std::vector<CRect>& visible,
-                                                 const CRect& view,
-                                                 float scale);
+//! where they are drawn as authored. Lines of a caption scale as one. In the lower half of view the
+//! bottom edge stays where it was authored, in the upper half the top edge. Then everything in the
+//! lower half moves by the same amount, up to the edge of view or to a picture that stays. Nothing
+//! that was inside view leaves it.
+std::vector<SPictureScale> AdjustSubtitlePictures(const std::vector<CRect>& visible,
+                                                  const CRect& view,
+                                                  const SPictureLook& look);
 } // namespace OVERLAY

@@ -77,8 +77,7 @@ namespace OVERLAY {
     float pixelRatio{1.0f};
     int overscanTop{0};
     std::string stereomode;
-    float pictureScale{1.0f}; //!< size of subtitle pictures (PGS, DVB, VobSub)
-    float pictureLight{1.0f}; //!< and their brightness, in linear light
+    SPictureLook pictureLook; //!< of subtitle pictures (PGS, DVB, VobSub)
     uint64_t gen{0}; //!< moves with every change; 0: never published
   };
   //! any thread
@@ -234,8 +233,7 @@ namespace OVERLAY {
     bool HasVisibleOverlay(int idx) const;
     void SetVideoRect(CRect &source, CRect &dest, CRect &view);
     void SetStereoMode(const std::string &stereomode);
-    float SubtitlePictureScale() const { return m_pictureScale; }
-    float SubtitlePictureLight() const { return m_pictureLight; }
+    const SPictureLook& SubtitlePictureLook() const { return m_pictureLook; }
 
     /*!
      * \brief Set the subtitle vertical position,
@@ -363,8 +361,7 @@ namespace OVERLAY {
     // or a PositonResInfoState value for deferred processing
     int m_subtitlePosResInfo{POSRESINFO_UNSET};
     int m_subtitleVerticalMargin{0};
-    float m_pictureScale{1.0f};
-    float m_pictureLight{1.0f};
+    SPictureLook m_pictureLook;
     bool m_saveSubtitlePosition{false}; // To save subtitle position permanently
     KODI::SUBTITLES::HorizontalAlign m_subtitleHorizontalAlign{
         KODI::SUBTITLES::HorizontalAlign::CENTER};
