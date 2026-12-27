@@ -206,6 +206,8 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint,
   m_drainStarted = false;
   m_drainAbort = false;
   m_drainFlushed = false;
+  m_ending = false;
+  m_inputEnded = false;
 
   m_processInfo.GetVideoBufferManager().ReleasePools();
 
@@ -411,7 +413,7 @@ void CVideoPlayerVideo::BeginDrain()
   if (m_drainStarted.exchange(true))
     return;
   m_drained.Reset();
-  SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN), 0);
+  SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::VIDEO_DRAIN, false), 0);
 }
 
 void CVideoPlayerVideo::AbortDrain()
@@ -478,6 +480,8 @@ bool CVideoPlayerVideo::IsInited() const
 
 inline void CVideoPlayerVideo::SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority)
 {
+  if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN) && std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value)
+    m_ending = true;
   m_messageQueue.Put(pMsg, priority);
   m_processInfo.SetLevelVQ(m_messageQueue.GetLevel());
 }
@@ -667,7 +671,8 @@ void CVideoPlayerVideo::Process()
       // and the freeze on here, is a starvation, not a still: the last picture holds, as on a
       // real player (the repeats' invented pts, 4 frames on, put the resume ahead of the real
       // frames still in the decoder). Held until the next packet or a flush.
-      if (!m_stalled && (m_stillHeld || StarveHoldsPicture(timeout)))
+      // after the last picture of a file, nothing is repeated
+      if (m_inputEnded || (!m_stalled && (m_stillHeld || StarveHoldsPicture(timeout))))
       {
         m_idleSince = std::chrono::steady_clock::now();
         continue;
@@ -819,6 +824,8 @@ void CVideoPlayerVideo::Process()
       m_messageQueue.Flush(CDVDMsg::VIDEO_DRAIN);
       m_drainStarted = false;
       m_drainFlushed = false;
+      m_ending = false;
+      m_inputEnded = false;
       m_drained.Set();
       if (m_flushesQueued > 0)
         --m_flushesQueued;
@@ -883,11 +890,13 @@ void CVideoPlayerVideo::Process()
     else if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN) && m_worker)
     {
       // a drain is a state: one step per wake (WorkerDrainStep)
+      BeginInputEnd(*pMsg);
       m_draining = true;
       m_workerOutputDue = true;
     }
     else if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN))
     {
+      BeginInputEnd(*pMsg);
       while (!m_bStop && m_pVideoCodec && !m_drainAbort && !m_drainFlushed)
       {
         // a paused clock (a display mode change) holds the output; the tail
@@ -899,8 +908,7 @@ void CVideoPlayerVideo::Process()
         }
         // only a closing stream ends: the end-of-file path also sends VIDEO_DRAIN
         // at a transient empty read (a seek), after which input resumes
-        m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN |
-                                       (m_drainStarted ? DVD_CODEC_CTRL_DRAIN_EOS : 0));
+        m_pVideoCodec->SetCodecControl(DrainControl());
         if (ProcessDecoderOutput(frametime, pts))
           continue;
         // a paused clock (a display mode change) holds the tail; it has not ended
@@ -911,6 +919,7 @@ void CVideoPlayerVideo::Process()
         }
         break;
       }
+      m_ending = false;
       m_drained.Set();
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_PAUSE))
@@ -941,6 +950,7 @@ void CVideoPlayerVideo::Process()
         m_stalled = false;
       }
       SetStillHeld(false);
+      m_inputEnded = false;
       m_dropping |= bPacketDrop;
 
       bRequestDrop = false;
@@ -1266,10 +1276,29 @@ void CVideoPlayerVideo::WorkerCancelStart()
   m_txAcceptedNow = false; // 5.E2-6 (review L1)
 }
 
+void CVideoPlayerVideo::BeginInputEnd(const CDVDMsg& msg)
+{
+  // input queued behind the drain means that the file went on. A close's drain
+  // follows the end's and keeps it
+  if (static_cast<const CDVDMsgBool&>(msg).m_value)
+    m_inputEnded = m_messageQueue.GetDataSize() <= 0;
+}
+
+int CVideoPlayerVideo::DrainControl() const
+{
+  int control = DVD_CODEC_CTRL_DRAIN;
+  if (m_drainStarted || m_inputEnded)
+    control |= DVD_CODEC_CTRL_DRAIN_EOS;
+  if (m_inputEnded)
+    control |= DVD_CODEC_CTRL_INPUT_END;
+  return control;
+}
+
 void CVideoPlayerVideo::WorkerDrainStep(double& frametime, double& pts)
 {
   const auto finish = [this] {
     m_draining = false;
+    m_ending = false;
     m_drained.Set();
   };
   if (m_bStop || !m_pVideoCodec || m_drainAbort || m_drainFlushed)
@@ -1293,8 +1322,7 @@ void CVideoPlayerVideo::WorkerDrainStep(double& frametime, double& pts)
     if (m_outputSate == OUTPUT_AGAIN)
       return;
   }
-  m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN |
-                                 (m_drainStarted ? DVD_CODEC_CTRL_DRAIN_EOS : 0));
+  m_pVideoCodec->SetCodecControl(DrainControl());
   if (ProcessDecoderOutput(frametime, pts))
   {
     if (m_lastDecoderState != CDVDVideoCodec::VC_NONE && m_outputSate != OUTPUT_AGAIN)

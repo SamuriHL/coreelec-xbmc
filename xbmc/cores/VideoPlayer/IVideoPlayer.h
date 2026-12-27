@@ -151,6 +151,8 @@ public:
   virtual int GetVideoBitrate() = 0;
   virtual void SetSpeed(int iSpeed) = 0;
   virtual bool IsEOS() { return false; };
+  //! the file has ended and its last pictures are still to come
+  virtual bool IsEnding() const { return false; }
   virtual bool SupportsExtention() const = 0;
   virtual int  GetDataLevel() const = 0;
   virtual void SetMaxDataSize(int iMaxDataSize) {}

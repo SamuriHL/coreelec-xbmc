@@ -648,6 +648,8 @@ protected:
   void TxRestoreDecoderSpeed(const char* why);
   //! true while a held disc boundary waits for the old streams to finish starting
   bool WaitStartAtBoundary();
+  bool FileEnded() const;
+  void WaitLastPicture();
   //! start order design §3: a stream set's audio and start wait for its output mode
   void ArmStartGate(const char* where);
   void CheckStartGate();

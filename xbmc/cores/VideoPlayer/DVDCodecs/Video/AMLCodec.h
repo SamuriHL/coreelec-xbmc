@@ -110,7 +110,7 @@ public:
   void          SetDvSourceNative(bool native) { m_dvSourceNative = native; }
 
   void          SetSpeed(int speed);
-  void          SetDrain(bool drain, bool endOfStream = false);
+  void          SetDrain(bool drain, bool endOfStream = false, bool inputEnd = false);
   void          WriteDrainPadding();
   void          SignalDecoderEos();
   void          ClearDecoderEos();
@@ -334,6 +334,8 @@ private:
   bool            m_decoderEos = false; //!< end of input signalled to the decoder
   bool            m_resetAfterEos = false; //!< input resumed after one: the decoder must be reinit
   bool            m_drainEos = false; //!< the drain ends the stream (no input follows)
+  bool            m_drainInputEnd = false; //!< ... because the file ended (frame mode flushes too)
+  bool            m_endReached = false; //!< the decoder gave its last picture of that file
   std::chrono::steady_clock::time_point m_drainInputMoved; //!< last data_len change after the pad
   std::chrono::steady_clock::time_point m_drainLastPoll; //!< stillness counts only while polled
 

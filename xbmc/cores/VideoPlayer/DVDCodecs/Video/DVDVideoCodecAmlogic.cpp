@@ -1862,7 +1862,8 @@ void CDVDVideoCodecAmlogic::SetCodecControl(int flags)
 
     if (m_Codec)
       m_Codec->SetDrain((flags & DVD_CODEC_CTRL_DRAIN) != 0,
-                        (flags & DVD_CODEC_CTRL_DRAIN_EOS) != 0);
+                        (flags & DVD_CODEC_CTRL_DRAIN_EOS) != 0,
+                        (flags & DVD_CODEC_CTRL_INPUT_END) != 0);
   }
 }
 

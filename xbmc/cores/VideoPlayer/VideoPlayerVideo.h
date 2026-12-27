@@ -61,6 +61,7 @@ public:
   void Flush(bool sync) override;
   bool AcceptsData() const override;
   bool HasData() const override;
+  bool IsEnding() const override { return m_ending; }
   bool IsInited() const override;
   bool IsPlayerRunning() const override { return CThread::IsRunning(); }
   void SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority = 0) override;
@@ -136,6 +137,8 @@ protected:
                                       bool noData);
   void WorkerDuties();
   void WorkerDrainStep(double& frametime, double& pts);
+  void BeginInputEnd(const CDVDMsg& msg);
+  int DrainControl() const;
   void WorkerCancelStart();
   //! frame (5.V2-7): collect the picture's overlays there instead of adding them
   void ProcessOverlays(const VideoPicture* pSource, double pts, OVERLAY::FrameOverlays* frame);
@@ -248,6 +251,8 @@ protected:
   std::chrono::steady_clock::time_point m_startPendingSince;
   std::shared_ptr<CDVDMsg> m_startPendingMsg; //!< its PLAYER_STARTED
   std::shared_ptr<CDVDMsgGeneralSynchronize> m_pendingSync;
+  std::atomic_bool m_ending{false}; //!< the end-of-file drain is queued or running
+  bool m_inputEnded = false; //!< the drain that runs, or ran last, is that one
   bool m_draining = false;
   std::atomic_bool m_rewindStalled;
   std::atomic<int> m_flushesQueued{0}; // worker only

@@ -2873,6 +2873,55 @@ void CVideoPlayer::UpdateMenuDomainQueueDepth(bool segmentOpen)
  * transition would tear the intro down unplayed. While the boundary is held,
  * nothing more is read; keep it held until the start completes (bounded) so
  * a draining transition plays the queued segment out. */
+// The end of a plain file. A disc goes on after its input's end, and a demuxer also
+// comes back empty on a late or failed read.
+bool CVideoPlayer::FileEnded() const
+{
+  return m_pDemuxer && m_pDemuxer->IsAtEnd() &&
+         !std::dynamic_pointer_cast<CDVDInputStream::IMenus>(m_pInputStream) &&
+         !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER);
+}
+
+// The close drops the pictures that wait for their time: at the end of a file they play
+// out first. Ends when nothing moves for a second, whatever holds it.
+void CVideoPlayer::WaitLastPicture()
+{
+  if (m_CurrentVideo.id < 0 || !FileEnded())
+    return;
+
+  int lastQueued = -1;
+  double lastPts = DVD_NOPTS_VALUE;
+  auto moved = std::chrono::steady_clock::now();
+  const auto start = moved;
+  while (!m_bAbortRequest && !m_displayLost && m_playSpeed == DVD_PLAYSPEED_NORMAL &&
+         !m_clock.IsPaused())
+  {
+    int late, queued, discard;
+    double pts;
+    m_renderManager.GetStats(late, pts, queued, discard);
+    double next = 0.0, step = 0.0;
+    const bool shown = queued == 0 && (!m_renderManager.GetResumePts(next, step) ||
+                                       m_clock.GetClock() >= next);
+    if (shown && !m_VideoPlayerVideo->IsEnding())
+      break;
+    const auto now = std::chrono::steady_clock::now();
+    if (queued != lastQueued || pts != lastPts)
+      moved = now;
+    else if (now - moved > 1s)
+    {
+      CLog::Log(LOGWARNING, "VideoPlayer: the last pictures do not come, {} queued", queued);
+      break;
+    }
+    lastQueued = queued;
+    lastPts = pts;
+    CThread::Sleep(5ms);
+  }
+  CLog::Log(LOGINFO, "VideoPlayer: file ended, last pictures played out in {} ms",
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start)
+                .count());
+}
+
 bool CVideoPlayer::WaitStartAtBoundary()
 {
   // a stream still starting, with queued data the start can complete on (a
@@ -9563,7 +9612,8 @@ void CVideoPlayer::Process()
 
       if (m_CurrentVideo.inited)
       {
-        m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
+        m_VideoPlayerVideo->SendMessage(
+            std::make_shared<CDVDMsgBool>(CDVDMsg::VIDEO_DRAIN, FileEnded()));
       }
 
       m_CurrentAudio.inited = false;
@@ -12140,6 +12190,7 @@ void CVideoPlayer::OnExit()
   m_VideoPlayerAudio->SetStartGated(false);
   if (IAE* ae = CServiceBroker::GetActiveAE())
     ae->SetStartGate(false);
+  WaitLastPicture();
   {
     CTxDrainSite txSite(m_txDrainSite, "OnExit");
     CloseStream(m_CurrentVideo, !m_bAbortRequest);

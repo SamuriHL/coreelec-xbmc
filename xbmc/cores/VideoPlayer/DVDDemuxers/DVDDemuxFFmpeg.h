@@ -99,6 +99,7 @@ public:
   std::string GetFileName() override;
 
   DemuxPacket* Read() override;
+  bool IsAtEnd() const override { return m_pkt.result == AVERROR_EOF; }
   DemuxPacket* ReadInternal(bool keep);
 
   bool SeekTime(double time, bool backwards = false, double* startpts = NULL) override;

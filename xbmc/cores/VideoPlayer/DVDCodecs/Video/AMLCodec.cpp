@@ -2123,14 +2123,16 @@ int CAMLCodec::GetAmlDuration() const
 // delimiter - and push it past the fetch quantum with filler. Written earlier,
 // while the segment's remaining input is still queued, it does not release the
 // last pictures (Halo S2, phase 1 gate).
-void CAMLCodec::SetDrain(bool drain, bool endOfStream)
+void CAMLCodec::SetDrain(bool drain, bool endOfStream, bool inputEnd)
 {
   if (drain && !m_drain)
     m_drainInputMoved = std::chrono::steady_clock::now();
   m_drain = drain;
   m_drainEos = drain && (endOfStream || m_drainEos);
+  m_drainInputEnd = drain && (inputEnd || m_drainInputEnd);
   if (!drain)
   {
+    m_endReached = false;
     m_drainPadded = false;
     // input resumes without a flush (a growing recording, a stream that comes
     // back): the stopped decoder needs a reset before it is written to
@@ -2145,10 +2147,12 @@ void CAMLCodec::SetDrain(bool drain, bool endOfStream)
 // without that a segment's last pictures (Halo S2: four) never come out.
 void CAMLCodec::SignalDecoderEos()
 {
-  // the HEVC stream path only, as the padding: other decoders and the frame
-  // path are not verified with it
-  if (m_decoderEos || !m_opened || !am_private ||
-      am_private->gcodec.dec_mode != STREAM_TYPE_STREAM || am_private->video_format != VFORMAT_HEVC)
+  if (m_decoderEos || !m_opened || !am_private)
+    return;
+  // the stream path for HEVC only, as the padding; the frame path at the end of
+  // a file only, so that a disc's segment joins stay as they are
+  if (am_private->gcodec.dec_mode == STREAM_TYPE_STREAM ? am_private->video_format != VFORMAT_HEVC
+                                                        : !m_drainInputEnd)
     return;
   m_decoderEos = true;
   m_dll->codec_set_eos(&am_private->vcodec, 1);
@@ -2209,6 +2213,8 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
   m_speed = DVD_PLAYSPEED_NORMAL;
   m_drain = false;
   m_drainPadded = false;
+  m_drainInputEnd = false;
+  m_endReached = false;
   m_decoderEos = false;
   BDSTAGE::DecoderOpen();
   m_cur_pts = DVD_NOPTS_VALUE;
@@ -3308,6 +3314,7 @@ void CAMLCodec::Reset()
   // a flush brings more input; the decoder must not think it has ended
   ClearDecoderEos();
   m_resetAfterEos = false;
+  m_endReached = false;
 
   m_park_last_data_len = -1;
   SetPollDevice(-1);
@@ -3934,7 +3941,7 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
   // queued): the parser holds the last access units
   // (after 300 ms, whatever is left: a tail whose last access unit is larger
   // than that, e.g. a FEL unit, is starved too)
-  if (m_drainEos && m_drain && !m_drainPadded)
+  if (m_drainEos && m_drain && !m_drainPadded && !(m_drainInputEnd && !streambuffer))
   {
     const auto still = std::chrono::steady_clock::now() - m_drainInputMoved;
     if ((data_len < 65536 && still >= std::chrono::milliseconds(100)) ||
@@ -3945,8 +3952,16 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
       SignalDecoderEos();
     }
   }
+  // frame mode: every access unit is complete, so the end is told at once
+  const bool frameEnd = m_drain && m_drainInputEnd && !streambuffer;
+  if (frameEnd && !m_decoderEos)
+  {
+    SignalDecoderEos();
+    m_drainInputMoved = std::chrono::steady_clock::now();
+  }
   const bool drainInputSettled =
-      m_drain && std::chrono::steady_clock::now() - m_drainInputMoved >= std::chrono::milliseconds(500);
+      m_drain && std::chrono::steady_clock::now() - m_drainInputMoved >=
+                     std::chrono::milliseconds(frameEnd ? 200 : 500);
 
   // Ceiling below which a stable, non-advancing buffer counts as idle input
   // rather than a decoder stall. A padded FEL access unit is intentionally
@@ -4152,8 +4167,13 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
   // PLAYER_STARTED with no picture, which lets the start sync anchor on audio
   // alone. Upstream got the same effect from m_buffer_level_ready, which a
   // Reset clears.
-  else if (m_drain && data_len == 0 && !m_no_data_since_reset)
+  // At the end of a file the reordered pictures follow the last input.
+  else if (m_drain && data_len == 0 && !m_no_data_since_reset &&
+           (!frameEnd || m_endReached || drainInputSettled))
+  {
+    m_endReached = frameEnd;
     return CDVDVideoCodec::VC_EOF;
+  }
   // The tail of a stream that is ending is still being decoded (padded or
   // not). The drain loop polls back to back and ends on the first idle
   // report, which would close the decoder before the tail comes out; stay
