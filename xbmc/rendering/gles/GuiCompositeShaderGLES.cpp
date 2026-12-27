@@ -227,14 +227,17 @@ std::vector<float> CGuiCompositeShaderGLES::GeneratePQLUT(float sdrPeak)
 std::shared_ptr<const std::vector<uint32_t>> CGuiCompositeShaderGLES::Bake3DLUT(bool hlg,
                                                                                float sdrPeak)
 {
-  // The GUI and the subtitle raster use the same table from different threads. A bake takes
-  // 12-60 ms, so the second user waits for or reuses the first one's.
+  // The GUI and the subtitle raster use these from different threads, with the same white or
+  // each its own. A bake takes 12-60 ms: the second user waits for or reuses the first one's.
   static std::mutex mutex;
-  static std::array<std::pair<float, std::shared_ptr<const std::vector<uint32_t>>>, 2> baked;
+  using Baked = std::pair<float, std::shared_ptr<const std::vector<uint32_t>>>;
+  static std::array<std::array<Baked, 2>, 2> baked; // newest first
   std::lock_guard lock(mutex);
-  auto& [bakedPeak, table] = baked[hlg ? 1 : 0];
-  if (table && bakedPeak == sdrPeak)
-    return table;
+  auto& [newest, older] = baked[hlg ? 1 : 0];
+  if (older.second && older.first == sdrPeak)
+    std::swap(newest, older);
+  if (newest.second && newest.first == sdrPeak)
+    return newest.second;
 
   // the maths of gles_gui_composite.frag, but with the PQ table spaced by the square root of the
   // luminance: that shader's even spacing is too coarse near black and darkens the lowest greys
@@ -293,9 +296,9 @@ std::shared_ptr<const std::vector<uint32_t>> CGuiCompositeShaderGLES::Bake3DLUT(
       for (float r : linear)
         data.push_back(encode(r, g, b));
 
-  table = std::make_shared<const std::vector<uint32_t>>(std::move(data));
-  bakedPeak = sdrPeak;
-  return table;
+  older = std::move(newest);
+  newest = {sdrPeak, std::make_shared<const std::vector<uint32_t>>(std::move(data))};
+  return newest.second;
 }
 
 bool CGuiCompositeShaderGLES::Create3DLUT(int colorTransfer)
