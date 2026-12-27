@@ -1184,6 +1184,13 @@ void CWinSystemAmlogic::PublishMainSlot()
   m_mainSlot = slot;
 }
 
+void CWinSystemAmlogic::KeepDesktopMode(const RESOLUTION_INFO& res)
+{
+  std::unique_lock lock(m_slotMutex);
+  if (RealSlot(res))
+    m_mainSlot = res;
+}
+
 void CWinSystemAmlogic::ReceiveHotplug(bool fromFd)
 {
   // hotplugworker_setafter (test only): a plug-in's receipt is followed by main's own set
@@ -2814,11 +2821,10 @@ void CWinSystemAmlogic::RefreshResolutions()
     }
   }
 
-  // issue 24: while video plays the live mode is the film's; RES_DESKTOP keeps the desktop's
-  // mode (its row in this probe: a GUI-scaling change cleared the table)
-  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-  if (m_wHotplug && appPlayer && appPlayer->IsPlayingVideo() &&
-      !StringUtils::EqualsNoCase(curDisplay.strId, "dummy_l"))
+  // issue 24: the live mode can be a film's: while it plays, and after it at the same mode
+  // string (the stop keeps its 1000/1001 clock). RES_DESKTOP keeps the desktop's mode (its row
+  // in this probe: a GUI-scaling change cleared the table)
+  if (m_wHotplug && !StringUtils::EqualsNoCase(curDisplay.strId, "dummy_l"))
   {
     RESOLUTION_INFO slot;
     {
@@ -2832,9 +2838,9 @@ void CWinSystemAmlogic::RefreshResolutions()
           { return SameMode(res, slot.strId, slot.fRefreshRate, slot.dwFlags); });
       if (match != resolutions.end())
         resDesktop = *match;
-      CLog::Log(LOGINFO, "{}: RES_DESKTOP during playback: {} (live {})", __FUNCTION__,
-                match != resolutions.end() ? match->strId : std::string("live"),
-                curDisplay.strId);
+      CLog::Log(LOGINFO, "{}: RES_DESKTOP keeps {} @ {:.3f} (live {} @ {:.3f})", __FUNCTION__,
+                resDesktop.strId, resDesktop.fRefreshRate, curDisplay.strId,
+                curDisplay.fRefreshRate);
     }
   }
 

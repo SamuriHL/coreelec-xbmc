@@ -642,6 +642,11 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
           playing ? GetResolutionInfo(
                         CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution())
                   : RESOLUTION_INFO();
+#if defined(HAS_LIBAMCODEC)
+      // the new table's desktop is the GUI's mode, not the clock a film left on the display
+      if (auto* amlogic = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem()))
+        amlogic->KeepDesktopMode(boot_hint_resolution(*this));
+#endif
       Clear();
 #if defined(HAS_LIBAMCODEC)
       aml_timing_inputs_bump();

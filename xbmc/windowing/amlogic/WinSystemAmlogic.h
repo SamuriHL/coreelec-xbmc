@@ -110,6 +110,8 @@ public:
   //! main's own mode sets that failed (rejected, fell back, handler failure, given up); not
   //! the ones W deferred, held or dropped
   uint64_t FailedSets() const { return m_failedSets; }
+  //! main: the mode RES_DESKTOP takes at the next UpdateResolutions()
+  void KeepDesktopMode(const RESOLUTION_INFO& res);
   //! 5.G-5 (S11): dolby_vision_enable reads Y (a DV stream decodes)
   static bool DvDecoding();
 
