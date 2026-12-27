@@ -996,6 +996,9 @@ void CRenderer::PrepareOverlays(int idx,
   UpdateSubtitleStyleAndPosition(resolution);
   const SSubtitleLayout layout = Layout(resolution);
 
+  // never drawn by the GUI there, so m_textureid stays 0
+  const bool hdrImagesOnPlane = CServiceBroker::GetWinSystem()->HdrGraphicsOnPlane();
+
   int nImageSpu = 0;
   bool hasLibassImages = false;
   for (auto& e : *BufferFor(idx))
@@ -1018,7 +1021,7 @@ void CRenderer::PrepareOverlays(int idx,
     if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE) || o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
     {
       nImageSpu++;
-      if (o.m_textureid == 0)
+      if (o.m_textureid == 0 && !(hdrImagesOnPlane && IsHDRImage(o)))
         doMarkDirty = true;
       continue;
     }
