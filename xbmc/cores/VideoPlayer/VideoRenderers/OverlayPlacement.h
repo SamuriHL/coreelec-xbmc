@@ -59,12 +59,14 @@ SPicturePlacement PlacePicture(const SPictureGeometry& picture,
                                const CRect& dest,
                                const CRect& view);
 
-//! What the user set for subtitle pictures; the defaults are as authored
+//! What the user set for subtitles; the defaults of a picture are as authored
 struct SPictureLook
 {
   float scale{1.0f};
   float up{0.0f}; //!< moves dialogue up, of the view's height; negative: down
   float light{1.0f}; //!< in linear light
+  //! SDR-authored subtitles (text too) on an HDR output: the PQ code of their white
+  float peak{0.58f};
 
   bool operator==(const SPictureLook&) const = default;
   bool Moves() const { return scale != 1.0f || up != 0.0f; }

@@ -43,7 +43,8 @@ CSubtitlesSettings::CSubtitlesSettings(const std::shared_ptr<CSettings>& setting
        CSettings::SETTING_SUBTITLES_DOWNLOADFIRST,  CSettings::SETTING_SUBTITLES_TV,
        CSettings::SETTING_SUBTITLES_MOVIE,          CSettings::SETTING_SUBTITLES_LINE_SPACING,
        CSettings::SETTING_SUBTITLES_PICTURESIZE,    CSettings::SETTING_SUBTITLES_PICTUREPOSITION,
-       CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS});
+       CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS,
+       CSettings::SETTING_SUBTITLES_PEAKLUMINANCE});
 }
 
 CSubtitlesSettings::~CSubtitlesSettings()
@@ -191,6 +192,11 @@ int CSubtitlesSettings::GetPicturePosition() const
 int CSubtitlesSettings::GetPictureBrightness() const
 {
   return m_settings->GetInt(CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS);
+}
+
+float CSubtitlesSettings::GetPeakLuminance() const
+{
+  return PeakLuminanceCode(m_settings->GetInt(CSettings::SETTING_SUBTITLES_PEAKLUMINANCE));
 }
 
 void CSubtitlesSettings::SettingOptionsSubtitleFontsFiller(const SettingConstPtr& setting,

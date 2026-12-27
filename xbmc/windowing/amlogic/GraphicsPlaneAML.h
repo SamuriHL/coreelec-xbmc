@@ -170,6 +170,10 @@ private:
   bool CanDraw(bool redraw) const;
   //! draws comp and takes its buffer into out; false: no buffer (nothing locked)
   bool DrawComposition(SComposition& comp, CPresentationCoordinator::STimedBuffer& out);
+  //! peak: the GUI's in, the composition's out. The light of its subtitle pictures
+  float SubtitleWhite(const SComposition& comp,
+                      const OVERLAY::SPictureLook& look,
+                      float& peak) const;
   //! DrawComposition, handed to C alone
   bool DrawTimed(SComposition& comp);
   // GT-5 (design §10.2 item 5): untimed graphics on G

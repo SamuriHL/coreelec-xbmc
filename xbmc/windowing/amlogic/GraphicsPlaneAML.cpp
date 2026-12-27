@@ -1530,6 +1530,35 @@ void CGraphicsPlaneAML::RetainRoute(std::vector<std::shared_ptr<CDVDOverlay>>& i
   keepImages(m_uWait.images);
 }
 
+float CGraphicsPlaneAML::SubtitleWhite(const SComposition& comp,
+                                       const OVERLAY::SPictureLook& look,
+                                       float& peak) const
+{
+  // subtitles have their own white, SDR disc menus the GUI's
+  bool menu = false;
+  bool hdrSubtitle = false;
+  const auto check = [&](const std::shared_ptr<CDVDOverlay>& o)
+  {
+    if (!o || !o->IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
+      return;
+    const bool hdr = static_cast<const CDVDOverlayImage&>(*o).m_isHDROverlay;
+    menu |= !o->m_isSubtitle && !hdr;
+    hdrSubtitle |= o->m_isSubtitle && hdr;
+  };
+  for (const OVERLAY::SFrameOverlay& o : comp.overlays)
+    check(o.overlay);
+  for (const std::shared_ptr<CDVDOverlay>& image : comp.untimed)
+    check(image);
+  if (!menu)
+  {
+    peak = look.peak;
+    return look.light;
+  }
+  // one buffer has one white: subtitle pictures under a menu are dimmed to theirs. Text
+  // under an SDR menu takes the menu's
+  return hdrSubtitle ? look.light : look.light * OVERLAY::SdrSubtitleLight(look.peak, peak);
+}
+
 bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
                                         CPresentationCoordinator::STimedBuffer& out)
 {
@@ -1537,7 +1566,9 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
     return false;
   const int64_t drawStart = MonotonicNs(); // GT-D15 measurement (GPLACE draw_us)
   PickDrawSize();
-  const CGraphicsRasterAML::SRegime regime = RouteRegime();
+  CGraphicsRasterAML::SRegime regime = RouteRegime();
+  const OVERLAY::SSubtitleLayout layout = OVERLAY::PublishedSubtitleLayout();
+  m_raster->SetSubtitleLight(SubtitleWhite(comp, layout.pictureLook, regime.peak));
   m_raster->SetRegime(regime);
   GRAPHICSTICK::SRects rects = RouteRects(comp);
   // GT-5: a menu-only screen has no video rects; G draws it over the whole GUI, as main's
@@ -1564,10 +1595,8 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   std::vector<CGraphicsRasterAML::SImage> placed;
   std::vector<CGraphicsRasterAML::SGlyphs> glyphs;
   bool visible = false;
-  const OVERLAY::SSubtitleLayout layout = OVERLAY::PublishedSubtitleLayout();
   const std::string& stereomode = layout.stereomode;
   area.subtitleLook = layout.pictureLook;
-  m_raster->SetSubtitleLight(layout.pictureLook.light);
   const auto place = [&](const std::shared_ptr<CDVDOverlay>& image, const SHdrGraphics& g)
   {
     // review rB m-4: a 3D source's eye halves, as main's Render picks them (mono output: the

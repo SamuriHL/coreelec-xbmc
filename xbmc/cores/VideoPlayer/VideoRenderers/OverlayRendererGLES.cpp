@@ -532,6 +532,10 @@ void COverlayGlyphGLES::Render(SRenderState& state)
       dynamic_cast<CRenderSystemGLES*>(CServiceBroker::GetRenderSystem());
 
   renderSystem->EnableGUIShader(ShaderMethodGLES::SM_FONTS);
+  if (m_isHDROverlay)
+    glUniform1f(renderSystem->GUIShaderGetSdrPeak(), 1.0f);
+  else if (m_sdrPeak > 0.0f)
+    glUniform1f(renderSystem->GUIShaderGetSdrPeak(), m_sdrPeak);
   GLint posLoc = renderSystem->GUIShaderGetPos();
   GLint colLoc = renderSystem->GUIShaderGetCol();
   GLint tex0Loc = renderSystem->GUIShaderGetCoord0();
@@ -674,6 +678,8 @@ void COverlayTextureGLES::Render(SRenderState& state)
   if (m_isHDROverlay && !m_pgsPaletteConvertedToSrgb &&
       CServiceBroker::GetWinSystem()->GetGfxContext().IsTransferPQ())
     glUniform1f(renderSystem->GUIShaderGetSdrPeak(), 1.0f);
+  else if (m_sdrPeak > 0.0f)
+    glUniform1f(renderSystem->GUIShaderGetSdrPeak(), m_sdrPeak);
 
   GLfloat ver[4][2];
   GLfloat tex[4][2];

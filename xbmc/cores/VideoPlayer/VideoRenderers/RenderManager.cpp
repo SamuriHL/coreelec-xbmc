@@ -2866,17 +2866,15 @@ void CRenderManager::RenderWithoutPicture(bool gui, bool configured)
     if (configured && CPresentationCoordinator::UntimedLog() && !winSystem->HdrGraphicsOnPlane())
       NoteUntimedOnGui(-1);
 #endif
-    if (configured && winSystem->HdrGraphicsOnPlane())
-    {
+    const bool onPlane = configured && winSystem->HdrGraphicsOnPlane();
+    if (onPlane)
       PresentHdrGraphics(-1, view, view, view);
-      winSystem->EndHdrOverlayRender(false);
-    }
     // the HDR composite only exists once a renderer is configured
-    else if (configured && !GraphicsWithheld() && m_overlays.HasHDROverlays(-1))
+    if (configured && !GraphicsWithheld() && m_overlays.HasHDROverlays(-1, onPlane))
     {
       m_overlays.SetVideoRect(view, view, view);
       const bool offscreen = winSystem->BeginHdrOverlayRender();
-      m_overlays.RenderHDROverlays(-1);
+      m_overlays.RenderHDROverlays(-1, onPlane);
       if (offscreen)
         winSystem->EndHdrOverlayRender(true);
     }
@@ -3139,15 +3137,13 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
     if (CPresentationCoordinator::UntimedLog() && !winSystem->HdrGraphicsOnPlane())
       NoteUntimedOnGui(source);
 #endif
-    if (winSystem->HdrGraphicsOnPlane())
-    {
+    const bool onPlane = winSystem->HdrGraphicsOnPlane();
+    if (onPlane)
       PresentHdrGraphics(source, src, dst, view);
-      winSystem->EndHdrOverlayRender(false);
-    }
-    else if (!GraphicsWithheld() && m_overlays.HasHDROverlays(source))
+    if (!GraphicsWithheld() && m_overlays.HasHDROverlays(source, onPlane))
     {
       const bool offscreen = winSystem->BeginHdrOverlayRender();
-      m_overlays.RenderHDROverlays(source);
+      m_overlays.RenderHDROverlays(source, onPlane);
       if (offscreen)
         winSystem->EndHdrOverlayRender(true);
     }

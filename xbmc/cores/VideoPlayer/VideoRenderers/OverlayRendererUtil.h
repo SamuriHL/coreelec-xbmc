@@ -64,6 +64,17 @@ void ConvertPQPaletteToHLG(std::vector<uint32_t>& palette);
 //! alpha are kept.
 void DimPalette(std::vector<uint32_t>& palette, float light, bool pq);
 
+//! What SDR-authored subtitles are dimmed by when they are encoded with the GUI's white, for
+//! white at their own peak (both PQ codes). 1 at the most: nothing is brighter than that white.
+float SdrSubtitleLight(float subtitlePeak, float guiPeak);
+
+//! sRGB colours to BT.2020 PQ, as the GUI's composite encodes them; peak: the PQ code of white
+void ConvertSRGBToPQ(std::vector<uint32_t>& colours, float peak);
+//! an SDR-authored picture to one made for HDR
+void ConvertImageToPQ(CDVDOverlayImage& o, float peak);
+//! the colours of libass output, as they go to an HDR output
+void ConvertQuadsToHDR(SQuads& quads, float peak, bool hlg, bool limited);
+
 //! The palette of a picture as it goes to the output: the user's brightness, and the one
 //! conversion of a PQ-authored palette (none, to sRGB or to HLG).
 std::vector<uint32_t> PicturePalette(const CDVDOverlayImage& o,

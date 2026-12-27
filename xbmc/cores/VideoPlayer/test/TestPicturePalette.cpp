@@ -108,3 +108,42 @@ TEST(TestPicturePalette, EveryStepIsDarker)
         }
       }
 }
+
+TEST(TestPicturePalette, SubtitleWhiteUnderTheGuiWhite)
+{
+  // the encode takes sRGB white to the GUI's peak: dimmed by this, to the subtitles' own
+  EXPECT_EQ(SdrSubtitleLight(0.58f, 0.58f), 1.0f);
+  EXPECT_EQ(SdrSubtitleLight(0.70f, 0.58f), 1.0f);
+  EXPECT_NEAR(SdrSubtitleLight(0.44f, 0.58f) * DecodePQ(0.58f), DecodePQ(0.44f), 1e-6f);
+
+}
+
+TEST(TestPicturePalette, SubtitleWithItsOwnWhiteInPQ)
+{
+  // white and grey stay neutral, white is the peak's code, transparent black stays black
+  std::vector<uint32_t> colours{Pack(255, 255, 255, 255), Pack(255, 128, 128, 128),
+                                Pack(0, 0, 0, 0), Pack(200, 255, 0, 0)};
+  ConvertSRGBToPQ(colours, 0.58f);
+  EXPECT_EQ(colours[0], Pack(255, 148, 148, 148));
+  EXPECT_LT(Red(colours[1]), 148u);
+  EXPECT_EQ(Red(colours[1]), (colours[1] >> PIXEL_BSHIFT) & 0xff);
+  EXPECT_EQ(colours[2], 0u);
+  // BT.709 red is inside BT.2020: some green in it
+  EXPECT_LT(Red(colours[3]), 148u);
+  EXPECT_GT((colours[3] >> PIXEL_GSHIFT) & 0xff, 0u);
+  EXPECT_EQ((colours[3] >> PIXEL_ASHIFT) & 0xff, 200u);
+
+  // black is the lowest code of PQ
+  std::vector<uint32_t> black{Pack(255, 0, 0, 0)};
+  ConvertSRGBToPQ(black, 0.58f);
+  EXPECT_EQ(black[0], Pack(255, 0, 0, 0));
+
+  SQuads quads;
+  SQuad quad{};
+  quad.r = quad.g = quad.b = 255;
+  quad.a = 40;
+  quads.quad.push_back(quad);
+  ConvertQuadsToHDR(quads, 0.72f, false, true);
+  EXPECT_EQ(quads.quad[0].r, 16 + (184 * 219 + 127) / 255);
+  EXPECT_EQ(quads.quad[0].a, 40);
+}

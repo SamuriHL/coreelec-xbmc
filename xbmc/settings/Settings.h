@@ -196,6 +196,7 @@ public:
   static constexpr auto SETTING_SUBTITLES_PICTURESIZE = "subtitles.picturesize";
   static constexpr auto SETTING_SUBTITLES_PICTUREPOSITION = "subtitles.pictureposition";
   static constexpr auto SETTING_SUBTITLES_PICTUREBRIGHTNESS = "subtitles.picturebrightness";
+  static constexpr auto SETTING_SUBTITLES_PEAKLUMINANCE = "subtitles.peakluminance";
   static constexpr auto SETTING_SUBTITLES_CHARSET = "subtitles.charset";
   static constexpr auto SETTING_SUBTITLES_OVERRIDEFONTS = "subtitles.overridefonts";
   static constexpr auto SETTING_SUBTITLES_OVERRIDESTYLES = "subtitles.overridestyles";
@@ -697,6 +698,7 @@ private:
   CSettings const& operator=(CSettings const&) = delete;
 
   bool Load(const TiXmlElement* root, bool& updated);
+  bool InitSubtitlePeak(const TiXmlElement* root);
 
   // implementation of ISubSettings
   bool Load(const TiXmlNode* settings) override;

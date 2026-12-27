@@ -44,6 +44,7 @@
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoStreamSelect.h"
+#include "windowing/WinSystem.h"
 
 #include <string>
 #include <utility>
@@ -123,7 +124,8 @@ void CGUIDialogSubtitleSettings::OnSettingChanged(const std::shared_ptr<const CS
   }
   else if (settingId == CSettings::SETTING_SUBTITLES_PICTURESIZE ||
            settingId == CSettings::SETTING_SUBTITLES_PICTUREPOSITION ||
-           settingId == CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS)
+           settingId == CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS ||
+           settingId == CSettings::SETTING_SUBTITLES_PEAKLUMINANCE)
   {
     CServiceBroker::GetSettingsComponent()->GetSettings()->SetInt(
         settingId, std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
@@ -380,6 +382,12 @@ void CGUIDialogSubtitleSettings::InitializeSettings()
             CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
                 CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS),
             14047, 10, 5, 100, 60426, usePopup);
+  if (CServiceBroker::GetWinSystem()->IsHDRDisplay())
+    AddSlider(groupSubtitles, CSettings::SETTING_SUBTITLES_PEAKLUMINANCE, 60430,
+              SettingLevel::Basic,
+              CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                  CSettings::SETTING_SUBTITLES_PEAKLUMINANCE),
+              14047, 0, 1, 100, 60430, usePopup);
 
   // subtitle stream setting
   if (SupportsSubtitleFeature(IPlayerSubtitleCaps::SELECT_STREAM))

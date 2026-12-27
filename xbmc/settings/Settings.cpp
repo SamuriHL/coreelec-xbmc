@@ -56,6 +56,8 @@
 #include "utils/log.h"
 #include "view/ViewStateSettings.h"
 
+#include <string_view>
+
 #define SETTINGS_XML_FOLDER "special://xbmc/system/settings/"
 
 using namespace KODI;
@@ -129,14 +131,34 @@ bool CSettings::Load(const std::string &file)
     if (!Reset())
       return false;
 
-    if (!Load(file))
-      return false;
+    return Load(file);
   }
+  updated |= InitSubtitlePeak(xmlDoc.RootElement());
+
   // if the settings had to be updated, we need to save the changes
-  else if (updated)
+  if (updated)
     return Save(file);
 
   return true;
+}
+
+// subtitles.peakluminance is split off videoscreen.guipeakluminance: a profile without it
+// starts from what its subtitles had until now
+bool CSettings::InitSubtitlePeak(const TiXmlElement* root)
+{
+  bool hasGuiPeak = false;
+  for (const TiXmlElement* e = root->FirstChildElement("setting"); e;
+       e = e->NextSiblingElement("setting"))
+  {
+    const char* id = e->Attribute("id");
+    if (!id)
+      continue;
+    if (std::string_view(id) == SETTING_SUBTITLES_PEAKLUMINANCE)
+      return false;
+    hasGuiPeak |= std::string_view(id) == SETTING_VIDEOSCREEN_GUISDRPEAKLUMINANCE;
+  }
+  return hasGuiPeak && SetInt(SETTING_SUBTITLES_PEAKLUMINANCE,
+                              GetInt(SETTING_VIDEOSCREEN_GUISDRPEAKLUMINANCE));
 }
 
 bool CSettings::Load(const TiXmlElement* root)

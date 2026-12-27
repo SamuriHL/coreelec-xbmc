@@ -140,6 +140,9 @@ namespace OVERLAY {
     // pixels are already HDR, matching video's colorimetry
     bool m_isHDROverlay{false};
 
+    //! SPictureLook::peak of a subtitle, 0: the GUI's
+    float m_sdrPeak{0.0f};
+
     // hold information if overlay is PGS format
     bool m_isPGS{false};
     bool m_isColoredPGS{false};
@@ -167,10 +170,11 @@ namespace OVERLAY {
     virtual void Render(int idx, float depth = 0.0f);
 
     // render overlays already in HDR (not sRGB)
-    void RenderHDROverlays(int idx);
+    // imagesOnPlane: without the pictures made for HDR
+    void RenderHDROverlays(int idx, bool imagesOnPlane);
 
     // True if RenderHDROverlays would draw anything for this buffer
-    bool HasHDROverlays(int idx) const;
+    bool HasHDROverlays(int idx, bool imagesOnPlane) const;
 
     // the images RenderHDROverlays would draw, bottom first; false when any is
     // shown at once rather than with the buffer's frame
@@ -254,6 +258,12 @@ namespace OVERLAY {
 
   protected:
     static bool IsHDRImage(const CDVDOverlay& o);
+    static bool IsSubtitle(const CDVDOverlay& o);
+    //! SDR-authored subtitles are drawn as HDR overlays: the composite they would be in takes
+    //! the GUI's white
+    bool SubtitlesHaveOwnWhite() const;
+    bool HasOwnWhite(const CDVDOverlay& o) const;
+    std::shared_ptr<COverlay> ConvertOwnWhite(const CDVDOverlay& o, float light);
     /*!
      * \brief Reset the subtitle position to default value
      */
@@ -285,7 +295,7 @@ namespace OVERLAY {
       int depth{0};
       bool subtitlePicture{false};
     };
-    static SDraw MakeDraw(const SElement& e, std::shared_ptr<COverlay> o);
+    SDraw MakeDraw(const SElement& e, std::shared_ptr<COverlay> o) const;
     //! one frame's overlays, bottom first
     void Render(const std::vector<SDraw>& draws);
     void Render(COverlay* o, int subtitleDepth = 0, const SPictureScale* scale = nullptr);
@@ -351,6 +361,8 @@ namespace OVERLAY {
     // converted for: -1 unknown, 0 SDR, 1 PQ
     int m_cachePqDestination = -1;
     float m_cacheLight{1.0f};
+    bool m_cacheOwnWhite{false};
+    float m_cachePeak{0.0f};
     CRect m_rv; // Frame size
     CRect m_rs; // Source size
     CRect m_rd; // Video size, may be influenced by video settings (e.g. zoom)

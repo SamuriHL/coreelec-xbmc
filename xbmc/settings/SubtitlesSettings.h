@@ -220,6 +220,13 @@ public:
    */
   int GetPictureBrightness() const;
 
+  /*!
+   * \brief Get the peak luminance of SDR-authored subtitles on an HDR output
+   * \return The PQ code (0-1), as CWinSystem::GetGuiSdrPeakLuminance
+   */
+  float GetPeakLuminance() const;
+  static float PeakLuminanceCode(int setting) { return (0.7f * setting + 30.0f) / 100.0f; }
+
   static void SettingOptionsSubtitleFontsFiller(const std::shared_ptr<const CSetting>& setting,
                                                 std::vector<StringSettingOption>& list,
                                                 std::string& current);

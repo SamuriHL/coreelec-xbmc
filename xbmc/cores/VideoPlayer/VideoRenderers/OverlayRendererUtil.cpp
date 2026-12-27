@@ -12,6 +12,7 @@
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlaySSA.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlaySpu.h"
+#include "cores/VideoPlayer/PQGraphicsTransform.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/DisplayInfo.h"
@@ -578,6 +579,84 @@ void DimPalette(std::vector<uint32_t>& palette, float light, bool pq)
       out |= static_cast<uint32_t>(dimmed * 255.0f + 0.5f) << shift;
     }
     entry = out;
+  }
+}
+
+float SdrSubtitleLight(float subtitlePeak, float guiPeak)
+{
+  if (subtitlePeak >= guiPeak)
+    return 1.0f;
+  return static_cast<float>(PQGRAPHICS::PeakFromPQCode(subtitlePeak) /
+                            PQGRAPHICS::PeakFromPQCode(guiPeak));
+}
+
+void ConvertSRGBToPQ(std::vector<uint32_t>& colours, float peak)
+{
+  static constexpr float BT709_TO_2020[3][3] = {
+      {0.627403896f, 0.329283038f, 0.043313066f},
+      {0.069097289f, 0.919540395f, 0.011362316f},
+      {0.016391439f, 0.088013308f, 0.895595253f},
+  };
+  const float white = static_cast<float>(PQGRAPHICS::PeakFromPQCode(peak));
+
+  // neighbours are mostly equal in a picture without a palette
+  uint32_t lastIn = 0;
+  uint32_t lastOut = 0;
+  for (uint32_t& entry : colours)
+  {
+    if (entry == lastIn)
+    {
+      entry = lastOut;
+      continue;
+    }
+    lastIn = entry;
+    const float linear[3] = {SrgbToLinearComponent(((entry >> PIXEL_RSHIFT) & 0xff) / 255.0f),
+                             SrgbToLinearComponent(((entry >> PIXEL_GSHIFT) & 0xff) / 255.0f),
+                             SrgbToLinearComponent(((entry >> PIXEL_BSHIFT) & 0xff) / 255.0f)};
+    uint32_t out = entry & (0xffu << PIXEL_ASHIFT);
+    const int shifts[3] = {PIXEL_RSHIFT, PIXEL_GSHIFT, PIXEL_BSHIFT};
+    for (int i = 0; i < 3; i++)
+    {
+      const float y = BT709_TO_2020[i][0] * linear[0] + BT709_TO_2020[i][1] * linear[1] +
+                      BT709_TO_2020[i][2] * linear[2];
+      out |= static_cast<uint32_t>(EncodePQ(y * white) * 255.0f + 0.5f) << shifts[i];
+    }
+    entry = lastOut = out;
+  }
+}
+
+void ConvertImageToPQ(CDVDOverlayImage& o, float peak)
+{
+  if (!o.palette.empty())
+    ConvertSRGBToPQ(o.palette, peak);
+  else
+  {
+    std::vector<uint32_t> pixels(o.pixels.size() / 4);
+    std::memcpy(pixels.data(), o.pixels.data(), pixels.size() * 4);
+    ConvertSRGBToPQ(pixels, peak);
+    std::memcpy(o.pixels.data(), pixels.data(), pixels.size() * 4);
+  }
+  o.m_isHDROverlay = true;
+}
+
+void ConvertQuadsToHDR(SQuads& quads, float peak, bool hlg, bool limited)
+{
+  std::vector<uint32_t> colours;
+  colours.reserve(quads.quad.size());
+  for (const SQuad& q : quads.quad)
+    colours.push_back((static_cast<uint32_t>(q.r) << PIXEL_RSHIFT) |
+                      (static_cast<uint32_t>(q.g) << PIXEL_GSHIFT) |
+                      (static_cast<uint32_t>(q.b) << PIXEL_BSHIFT));
+  ConvertSRGBToPQ(colours, peak);
+  if (hlg)
+    ConvertPQPaletteToHLG(colours);
+  const auto range = [limited](uint32_t c)
+  { return static_cast<unsigned char>(limited ? (c * 219 + 255 * 16 + 127) / 255 : c); };
+  for (size_t i = 0; i < colours.size(); i++)
+  {
+    quads.quad[i].r = range((colours[i] >> PIXEL_RSHIFT) & 0xff);
+    quads.quad[i].g = range((colours[i] >> PIXEL_GSHIFT) & 0xff);
+    quads.quad[i].b = range((colours[i] >> PIXEL_BSHIFT) & 0xff);
   }
 }
 

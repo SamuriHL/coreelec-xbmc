@@ -25,6 +25,7 @@
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/SubtitlesSettings.h"
 #include "utils/TimeUtils.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
@@ -41,6 +42,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -170,12 +172,16 @@ void CRenderer::ReleaseCacheOnRegimeChange()
   const int pqDestination = ShouldConvertPQPaletteToSRGB(true)  ? 0
                             : ShouldConvertPQPaletteToHLG(true) ? 2
                                                                 : 1;
-  if (pqDestination != m_cachePqDestination || m_pictureLook.light != m_cacheLight)
+  const bool ownWhite = SubtitlesHaveOwnWhite();
+  if (pqDestination != m_cachePqDestination || m_pictureLook.light != m_cacheLight ||
+      ownWhite != m_cacheOwnWhite || (ownWhite && m_pictureLook.peak != m_cachePeak))
   {
     if (m_cachePqDestination != -1)
       ReleaseCache();
     m_cachePqDestination = pqDestination;
     m_cacheLight = m_pictureLook.light;
+    m_cacheOwnWhite = ownWhite;
+    m_cachePeak = m_pictureLook.peak;
   }
 }
 
@@ -248,7 +254,7 @@ void CRenderer::Render(int idx, float depth)
       if (!e.overlay_dvd)
         continue;
 
-      if (hdrComposite && IsHDRImage(*e.overlay_dvd))
+      if (hdrComposite && (IsHDRImage(*e.overlay_dvd) || HasOwnWhite(*e.overlay_dvd)))
         continue;
 
       std::shared_ptr<COverlay> o = Convert(e);
@@ -269,7 +275,7 @@ void CRenderer::Render(int idx, float depth)
 
 // drawn onto the back buffer right after the video, bypassing the GUI
 // FBO's sRGB->HDR conversion
-void CRenderer::RenderHDROverlays(int idx)
+void CRenderer::RenderHDROverlays(int idx, bool imagesOnPlane)
 {
   if (!CServiceBroker::GetWinSystem()->IsHdrComposite())
     return;
@@ -302,6 +308,9 @@ void CRenderer::RenderHDROverlays(int idx)
       if (!e.overlay_dvd)
         continue;
 
+      if (imagesOnPlane && IsHDRImage(*e.overlay_dvd))
+        continue;
+
       std::shared_ptr<COverlay> o = Convert(e);
       if (!o || !o->m_isHDROverlay)
         continue;
@@ -326,7 +335,26 @@ bool CRenderer::IsHDRImage(const CDVDOverlay& o)
          static_cast<const CDVDOverlayImage&>(o).m_isHDROverlay;
 }
 
-bool CRenderer::HasHDROverlays(int idx) const
+bool CRenderer::SubtitlesHaveOwnWhite() const
+{
+  // the composite encodes all of the GUI with one white, the GUI's
+  const CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+  return winSystem->IsHdrComposite() &&
+         m_pictureLook.peak != winSystem->GetGuiSdrPeakLuminance();
+}
+
+bool CRenderer::HasOwnWhite(const CDVDOverlay& o) const
+{
+  return IsSubtitle(o) && !IsHDRImage(o) && SubtitlesHaveOwnWhite();
+}
+
+bool CRenderer::IsSubtitle(const CDVDOverlay& o)
+{
+  return o.m_isSubtitle || o.IsOverlayType(DVDOVERLAY_TYPE_TEXT) ||
+         o.IsOverlayType(DVDOVERLAY_TYPE_SSA);
+}
+
+bool CRenderer::HasHDROverlays(int idx, bool imagesOnPlane) const
 {
   if (!CServiceBroker::GetWinSystem()->IsHdrComposite())
     return false;
@@ -341,7 +369,8 @@ bool CRenderer::HasHDROverlays(int idx) const
       continue;
     for (const auto& e : *list)
     {
-      if (e.overlay_dvd && IsHDRImage(*e.overlay_dvd))
+      if (e.overlay_dvd && ((!imagesOnPlane && IsHDRImage(*e.overlay_dvd)) ||
+                            HasOwnWhite(*e.overlay_dvd)))
         return true;
     }
   }
@@ -371,12 +400,13 @@ bool CRenderer::CollectHDROverlays(int idx, std::vector<std::shared_ptr<CDVDOver
   return !untimed;
 }
 
-CRenderer::SDraw CRenderer::MakeDraw(const SElement& e, std::shared_ptr<COverlay> o)
+CRenderer::SDraw CRenderer::MakeDraw(const SElement& e, std::shared_ptr<COverlay> o) const
 {
   SDraw draw;
   draw.overlay = std::move(o);
   draw.depth = e.overlay_dvd->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ? e.depth : 0;
   draw.subtitlePicture = e.overlay_dvd->m_isSubtitle;
+  draw.overlay->m_sdrPeak = IsSubtitle(*e.overlay_dvd) ? m_pictureLook.peak : 0.0f;
   return draw;
 }
 
@@ -660,6 +690,8 @@ void OVERLAY::ResetPublishedSubtitleLayout()
   look.scale = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTURESIZE) / 100.0f;
   look.up = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTUREPOSITION) / 100.0f;
   look.light = mirror.GetInt(CSettings::SETTING_SUBTITLES_PICTUREBRIGHTNESS) / 100.0f;
+  look.peak = SUBTITLES::CSubtitlesSettings::PeakLuminanceCode(
+      mirror.GetInt(CSettings::SETTING_SUBTITLES_PEAKLUMINANCE));
   std::unique_lock lock(s_layoutMutex);
   const uint64_t gen = s_layout.gen;
   s_layout = SSubtitleLayout();
@@ -1066,8 +1098,18 @@ std::shared_ptr<COverlay> CRenderer::ConvertLibass(SElement& e)
     }
   }
 
-  std::shared_ptr<COverlay> overlay =
-      COverlay::Create(*e.renderedQuads, e.renderedFrameWidth, e.renderedFrameHeight);
+  std::shared_ptr<COverlay> overlay;
+  if (HasOwnWhite(o))
+  {
+    CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
+    SQuads quads = *e.renderedQuads;
+    ConvertQuadsToHDR(quads, m_pictureLook.peak, winSystem->GuiCompositeIsHlg(),
+                      !winSystem->HdrOverlaysComposited() && winSystem->UseLimitedColor());
+    overlay = COverlay::Create(quads, e.renderedFrameWidth, e.renderedFrameHeight);
+    overlay->m_isHDROverlay = true;
+  }
+  else
+    overlay = COverlay::Create(*e.renderedQuads, e.renderedFrameWidth, e.renderedFrameHeight);
 
   m_textureCache[m_textureid] = overlay;
   o.m_textureid = m_textureid;
@@ -1111,7 +1153,9 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
   }
 
   const float light = o.m_isSubtitle ? m_pictureLook.light : 1.0f;
-  if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
+  if (HasOwnWhite(o))
+    r = ConvertOwnWhite(o, light);
+  else if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
     r = COverlay::Create(static_cast<CDVDOverlayImage&>(o), m_rs, light);
   else if (o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
     r = COverlay::Create(static_cast<CDVDOverlaySpu&>(o), light);
@@ -1121,6 +1165,40 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
   m_textureid++;
 
   return r;
+}
+
+// as a picture made for HDR, with white at the subtitles' peak
+std::shared_ptr<COverlay> CRenderer::ConvertOwnWhite(const CDVDOverlay& o, float light)
+{
+  if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
+  {
+    CDVDOverlayImage image(static_cast<const CDVDOverlayImage&>(o));
+    image.palette = PicturePalette(image, light, false, false);
+    ConvertImageToPQ(image, m_pictureLook.peak);
+    return COverlay::Create(image, m_rs, 1.0f);
+  }
+
+  const auto& spu = static_cast<const CDVDOverlaySpu&>(o);
+  int x1, x2, y1, y2;
+  std::vector<uint32_t> rgba(spu.width * spu.height);
+  convert_rgba(spu, false, x1, x2, y1, y2, rgba, light);
+  CDVDOverlayImage image;
+  image.width = x2 - x1;
+  image.height = y2 - y1;
+  image.linesize = image.width * 4;
+  image.pixels.resize(static_cast<size_t>(image.linesize) * image.height);
+  for (int y = 0; y < image.height; y++)
+    std::memcpy(image.pixels.data() + y * image.linesize,
+                rgba.data() + (y1 + y) * spu.width + x1, image.linesize);
+  ConvertImageToPQ(image, m_pictureLook.peak);
+  std::shared_ptr<COverlay> overlay = COverlay::Create(image, m_rs, 1.0f);
+  overlay->m_align = COverlay::ALIGN_VIDEO;
+  overlay->m_pos = COverlay::POSITION_ABSOLUTE;
+  overlay->m_x = static_cast<float>(x1 + spu.x);
+  overlay->m_y = static_cast<float>(y1 + spu.y);
+  overlay->m_width = static_cast<float>(image.width);
+  overlay->m_height = static_cast<float>(image.height);
+  return overlay;
 }
 
 void CRenderer::Notify(const Observable& obs, const ObservableMessage msg)
@@ -1153,6 +1231,7 @@ void CRenderer::LoadSettings()
   look.scale = settings->GetPictureSize() / 100.0f;
   look.up = settings->GetPicturePosition() / 100.0f;
   look.light = settings->GetPictureBrightness() / 100.0f;
+  look.peak = settings->GetPeakLuminance();
   if (look != m_pictureLook)
   {
     m_pictureLook = look;

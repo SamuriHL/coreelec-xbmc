@@ -979,6 +979,22 @@
             <formatlabel>14047</formatlabel>
           </control>
         </setting>
+        <setting id="subtitles.peakluminance" type="integer" label="60430" help="60431">
+          <dependencies>
+            <dependency type="visible" on="property" name="ishdrdisplay"/>
+          </dependencies>
+          <level>1</level>
+          <default>40</default>
+          <constraints>
+            <minimum>0</minimum>
+            <step>1</step>
+            <maximum>100</maximum>
+          </constraints>
+          <control type="slider" format="percentage">
+            <popup>true</popup>
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
       </group>
       <group id="3" label="39187">
         <setting id="subtitles.parsecaptions" type="boolean" label="24130" help="24131">
