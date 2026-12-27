@@ -57,6 +57,9 @@ private:
    */
   bool NextAudioStream();
 
+  //! \brief move PGS, DVB and VobSub subtitles (subtitles.pictureposition) and show the slider
+  void ShiftPictureSubtitle(int percent, bool save);
+
   int m_sliderAction = 0; ///< \brief set to the action id for a slider being displayed \sa ShowSlider
   KODI::UTILS::MOVING_SPEED::CMovingSpeed m_movingSpeed;
 };

@@ -29,6 +29,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SubtitlesSettings.h"
+#include "settings/lib/Setting.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "video/PlayerControllerActions.h"
@@ -45,6 +46,19 @@
 
 using namespace KODI;
 using namespace UTILS;
+
+namespace
+{
+constexpr int SLIDER_PICTURE_SUBTITLE_POSITION = -1; // not an action: this slider is in percent
+
+bool IsPictureSubtitle(const CApplicationPlayer& appPlayer)
+{
+  SubtitleStreamInfo info;
+  appPlayer.GetSubtitleStreamInfo(CURRENT_STREAM, info);
+  return info.codecName == "hdmv_pgs_subtitle" || info.codecName == "dvd_subtitle" ||
+         info.codecName == "dvb_subtitle" || info.codecName == "xsub";
+}
+} // namespace
 
 CPlayerController::CPlayerController()
 {
@@ -397,6 +411,12 @@ bool CPlayerController::OnAction(const CAction &action)
 
       case ACTION_SUBTITLE_VSHIFT_UP:
       {
+        if (IsPictureSubtitle(*appPlayer))
+        {
+          ShiftPictureSubtitle(1, action.GetText() == "save");
+          return true;
+        }
+
         const auto settings{CServiceBroker::GetSettingsComponent()->GetSubtitlesSettings()};
         SUBTITLES::Align subAlign{settings->GetAlignment()};
         if (subAlign != SUBTITLES::Align::BOTTOM_OUTSIDE && subAlign != SUBTITLES::Align::MANUAL)
@@ -427,6 +447,12 @@ bool CPlayerController::OnAction(const CAction &action)
 
       case ACTION_SUBTITLE_VSHIFT_DOWN:
       {
+        if (IsPictureSubtitle(*appPlayer))
+        {
+          ShiftPictureSubtitle(-1, action.GetText() == "save");
+          return true;
+        }
+
         const auto settings{CServiceBroker::GetSettingsComponent()->GetSubtitlesSettings()};
         SUBTITLES::Align subAlign{settings->GetAlignment()};
         if (subAlign != SUBTITLES::Align::BOTTOM_OUTSIDE && subAlign != SUBTITLES::Align::MANUAL)
@@ -653,6 +679,21 @@ bool CPlayerController::NextAudioStream()
   return true;
 }
 
+void CPlayerController::ShiftPictureSubtitle(int percent, bool save)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto setting = std::static_pointer_cast<CSettingInt>(
+      settings->GetSetting(CSettings::SETTING_SUBTITLES_PICTUREPOSITION));
+  const int position =
+      std::clamp(setting->GetValue() + percent, setting->GetMinimum(), setting->GetMaximum());
+  setting->SetValue(position);
+  if (save)
+    settings->Save();
+  ShowSlider(SLIDER_PICTURE_SUBTITLE_POSITION, 60428, static_cast<float>(position),
+             static_cast<float>(setting->GetMinimum()), 1.0f,
+             static_cast<float>(setting->GetMaximum()));
+}
+
 void CPlayerController::ShowSlider(int action, int label, float value, float min, float delta, float max, bool modal)
 {
   m_sliderAction = action;
@@ -682,6 +723,8 @@ void CPlayerController::OnSliderChange(void *data, CGUISliderControl *slider)
     std::string strValue = StringUtils::Format("{:.0f}px", slider->GetFloatValue());
     slider->SetTextValue(strValue);
   }
+  else if (m_sliderAction == SLIDER_PICTURE_SUBTITLE_POSITION)
+    slider->SetTextValue(StringUtils::Format("{:.0f} %", slider->GetFloatValue()));
   else if (m_sliderAction == ACTION_VOLAMP_UP ||
           m_sliderAction == ACTION_VOLAMP_DOWN ||
           m_sliderAction == ACTION_VOLAMP)
