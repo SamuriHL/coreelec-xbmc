@@ -347,6 +347,7 @@ bool CGraphicsPlaneAML::InitProgram()
 void CGraphicsPlaneAML::DeinitGL()
 {
   DeinitRing();
+  FreeRingBuffer(m_ringKept);
   if (m_context != EGL_NO_CONTEXT)
   {
     for (auto& [key, texture] : m_textures)
@@ -688,15 +689,22 @@ void CGraphicsPlaneAML::RetryRing()
   {
     if (m_ring4kFailed || RingWants4K() == (m_ringWidth == WIDTH_4K))
       return; // changed back meanwhile
-    // a ring of the other size: first none of it at C. A cleared surface frame takes the place
-    // of the ring's last one on the plane
-    if (RouteFree() < RING_SIZE)
+    // a ring of the other size: first only the empty frame on the plane at C. Its buffer is kept
+    // until a frame of the new ring takes its place (never one of the surface: SubmitFrame)
+    if (m_lastVisible || m_ringKept.bo || RouteFree() < RING_SIZE - 1)
     {
-      if (m_lastFromRing && SubmitFrame(false, MonotonicNs()))
-        m_lastFromRing = false;
+      if (m_lastVisible)
+        SubmitFrame(false, MonotonicNs());
       m_ringRetryAtNs = MonotonicNs() + 100000000;
       return;
     }
+    for (auto it = m_ring.begin(); it != m_ring.end(); ++it)
+      if (!it->free)
+      {
+        m_ringKept = *it;
+        m_ring.erase(it);
+        break;
+      }
     GRAPHICSTICK::GTLogF(LOGINFO, "GRING {}x{} goes: the GUI scaling changed", m_ringWidth,
                          m_ringHeight);
     DeinitRing();
@@ -706,32 +714,36 @@ void CGraphicsPlaneAML::RetryRing()
   LogHeapState(why.c_str());
   const int64_t start = MonotonicNs();
   const bool on = InitRing();
+  if (m_ringKept.bo)
+    m_redraw = true;
   GRAPHICSTICK::GTLogF(on ? LOGINFO : LOGWARNING, "GRING {}: {} in {} ms", why, on ? "on" : "off",
                        (MonotonicNs() - start) / 1000000);
 }
 
-void CGraphicsPlaneAML::DeinitRing()
+void CGraphicsPlaneAML::FreeRingBuffer(SRingBuffer& buffer)
 {
-  if (m_ring.empty())
-    return;
   auto destroyImage =
       reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
+  if (buffer.fbo)
+    glDeleteFramebuffers(1, &buffer.fbo);
+  if (buffer.texture)
+    glDeleteTextures(1, &buffer.texture);
+  if (buffer.renderbuffer)
+    glDeleteRenderbuffers(1, &buffer.renderbuffer);
+  if (buffer.image != EGL_NO_IMAGE_KHR && destroyImage)
+    destroyImage(m_display, buffer.image);
+  // its fb goes with it (DestroyPlaneFb, the bo's user data), then the heap buffer's fd
+  if (buffer.bo)
+    gbm_bo_destroy(buffer.bo);
+  if (buffer.dmabuf >= 0)
+    close(buffer.dmabuf);
+  buffer = SRingBuffer();
+}
+
+void CGraphicsPlaneAML::DeinitRing()
+{
   for (SRingBuffer& buffer : m_ring)
-  {
-    if (buffer.fbo)
-      glDeleteFramebuffers(1, &buffer.fbo);
-    if (buffer.texture)
-      glDeleteTextures(1, &buffer.texture);
-    if (buffer.renderbuffer)
-      glDeleteRenderbuffers(1, &buffer.renderbuffer);
-    if (buffer.image != EGL_NO_IMAGE_KHR && destroyImage)
-      destroyImage(m_display, buffer.image);
-    // its fb goes with it (DestroyPlaneFb, the bo's user data), then the heap buffer's fd
-    if (buffer.bo)
-      gbm_bo_destroy(buffer.bo);
-    if (buffer.dmabuf >= 0)
-      close(buffer.dmabuf);
-  }
+    FreeRingBuffer(buffer);
   m_ring.clear();
 }
 
@@ -809,7 +821,6 @@ bool CGraphicsPlaneAML::RouteTakeFrame(
     return false;
   }
   m_ring[slot].free = false;
-  m_lastFromRing = true;
   return true;
 }
 
@@ -821,14 +832,30 @@ bool CGraphicsPlaneAML::RingRelease(gbm_bo* bo)
       buffer.free = true;
       return true;
     }
+  if (bo && m_ringKept.bo == bo)
+  {
+    FreeRingBuffer(m_ringKept);
+    return true;
+  }
   return false;
 }
 
 bool CGraphicsPlaneAML::SubmitFrame(bool visible, int64_t nowNs, double pts)
 {
+  // An empty frame goes into the ring. The surface's buffers are heap-gfx's, the GUI surface's
+  // heap, and stay until Kodi stops: made while the GUI was 1080p they lay in its middle, and a
+  // 4K GUI then had one buffer for good (G12B: a frozen GUI)
+  int slot = -1;
+  if (!visible && RingOn())
+  {
+    if (!RouteBeginDraw(slot))
+      return false;
+  }
   // R5: never more than four buffers out of the surface
-  if (m_locked >= LOCK_CAP)
+  else if (m_locked >= LOCK_CAP)
     return false;
+  else
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
   glViewport(0, 0, WIDTH, HEIGHT);
   glDisable(GL_SCISSOR_TEST);
@@ -857,7 +884,7 @@ bool CGraphicsPlaneAML::SubmitFrame(bool visible, int64_t nowNs, double pts)
   uint32_t fb = 0;
   drmModeAtomicReqPtr req = nullptr;
   int fence = -1;
-  if (!TakeFrame(bo, fb, req, fence))
+  if (!RouteTakeFrame(slot, !visible, bo, fb, req, fence))
     return false;
   const uint64_t seq =
       m_coordinator->Submit(CPresentationCoordinator::PLANE_GRAPHICS, bo, fb, req, fence, pts, 0,

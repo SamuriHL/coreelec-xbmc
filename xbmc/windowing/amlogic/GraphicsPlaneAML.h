@@ -221,7 +221,7 @@ private:
   };
   std::vector<SRingBuffer> m_ring;
   bool m_ringTried = false;
-  bool m_lastFromRing = false; //!< the plane's last frame is a ring buffer
+  SRingBuffer m_ringKept; //!< the replaced ring's buffer still on the plane (bo null: none)
   int m_ringRetries = 0; //!< GT-D22: one per route end while the ring is off
   //! GT-D22: when G, idle after a route end, tries the ring again (0: none owed). The delay lets
   //! the player release the decoder's buffers first, and keeps the CMA cost off any start
@@ -255,6 +255,7 @@ private:
   bool RingWants4K() const;
   void LogHeapState(const char* why) const;
   void DeinitRing();
+  void FreeRingBuffer(SRingBuffer& buffer);
   //! GT-D22: one more attempt, logged with the heaps before and the outcome and time after
   void RetryRing();
   bool RingOn() const { return !m_ring.empty(); }
