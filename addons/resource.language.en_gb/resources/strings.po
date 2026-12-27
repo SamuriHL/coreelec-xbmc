@@ -26484,7 +26484,7 @@ msgstr ""
 #. Description of setting with label #60348
 #: system/settings/settings.xml
 msgctxt "#60349"
-msgid "Controls the Dolby Vision Level 5 active-area (letterbox/pillarbox) offsets written into the RPU. 'Source' leaves the stream's own L5 as authored. 'Zero' forces the whole frame active (fixes displays that mis-crop DV). 'Auto-detect' background-scans the file for black bars and injects the offsets when the source carries no L5, so letterbox bars mask to true black instead of being raised to grey by the DV trims."
+msgid "Controls the Dolby Vision Level 5 active-area (letterbox/pillarbox) offsets written into the RPU. 'Source' uses the stream's own L5, plus the bars around a cropped picture; values that cannot be a real picture area are ignored. 'Zero' forces the whole frame active (fixes displays that mis-crop DV). 'Auto-detect' background-scans the file for black bars and injects the offsets when the source carries no L5 or claims larger bars than there are, so letterbox bars mask to true black instead of being raised to grey by the DV trims."
 msgstr ""
 
 #. Dolby Vision L5 mode option: use the source RPU's own L5 offsets

@@ -2918,6 +2918,25 @@ const char* Cmv40AppendResultName(DOVICMv40AppendResult r)
   }
   return "unknown";
 }
+
+const char* DoviL5ReasonName(CDoviL5Resolver::Reason reason)
+{
+  switch (reason)
+  {
+    case CDoviL5Resolver::Reason::BARS:
+      return "none in the stream: the known bars";
+    case CDoviL5Resolver::Reason::ADDED:
+      return "bars inside a cropped picture: the ones around it added";
+    case CDoviL5Resolver::Reason::UNCROPPED:
+      return "written for the uncropped film: not added twice";
+    case CDoviL5Resolver::Reason::INVALID:
+      return "not a real picture area: ignored";
+    case CDoviL5Resolver::Reason::MEASURED:
+      return "larger than the measured bars: those";
+    default:
+      return "the stream's own";
+  }
+}
 } // namespace
 
 // Processes Dolby Vision RPU
@@ -2941,13 +2960,10 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
               l5OverlaySuppress ? "un-masked" : "masked again");
   }
 
-  // Inject the detected/geometric active-area offsets when: DETECT mode (luma-
-  // detected bars), or geometric (hard-cropped display bars, which apply in SOURCE
-  // too). Never in ZERO mode. Source-L5 precedence is checked per-frame below.
-  const bool l5ApplyOffsets =
-      m_doviL5DetectedValid && m_doviL5Mode != DOVI_L5_ZERO &&
-      (m_doviL5Mode == DOVI_L5_DETECT || m_doviL5Geometric) &&
-      (m_doviL5DetTop || m_doviL5DetBottom || m_doviL5DetLeft || m_doviL5DetRight);
+  // The bars we know of: DETECT mode's (luma-detected), or geometric ones (hard-cropped
+  // display bars, which apply in SOURCE too). Checked against the source L5 per frame below.
+  const bool l5BarsValid =
+      m_doviL5DetectedValid && (m_doviL5Mode == DOVI_L5_DETECT || m_doviL5Geometric);
 
   // NOTE: no early-exit for SOURCE mode any more - we always parse the RPU so we
   // can guarantee an L5 block is present (HW5 needs one to engage DM; a missing-L5
@@ -3002,9 +3018,8 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
 
   // L5 active-area (letterbox) offsets.
   //  - Overlay-suppress (osdst) or ZERO mode: whole frame active.
-  //  - Otherwise, decide from the source L5: respect a real (non-zero) source L5;
-  //    inject the detected/geometric offsets when the source has none; and ALWAYS
-  //    guarantee an L5 block exists (inject 0 if absent) so HW5 engages DM - a
+  //  - Otherwise CDoviL5Resolver decides from the source L5 and the known bars; and
+  //    ALWAYS guarantee an L5 block exists (inject 0 if absent) so HW5 engages DM - a
   //    missing-L5 RPU passed through raw gets no tone-mapping at all.
   if (ret == 0 && (l5OverlaySuppress || m_doviL5Mode == DOVI_L5_ZERO))
   {
@@ -3015,25 +3030,29 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
   {
     const DoviVdrDmData* l5vdr = dovi_rpu_get_vdr_dm_data(rpu);
     const bool hasL5Block = l5vdr && l5vdr->dm_data.level5;
-    const bool hasRealL5 =
-        hasL5Block &&
-        (l5vdr->dm_data.level5->active_area_left_offset ||
-         l5vdr->dm_data.level5->active_area_right_offset ||
-         l5vdr->dm_data.level5->active_area_top_offset ||
-         l5vdr->dm_data.level5->active_area_bottom_offset);
-    if (l5ApplyOffsets && !hasRealL5)
+    DoviL5Offsets source;
+    if (hasL5Block)
+      source = {l5vdr->dm_data.level5->active_area_top_offset,
+                l5vdr->dm_data.level5->active_area_bottom_offset,
+                l5vdr->dm_data.level5->active_area_left_offset,
+                l5vdr->dm_data.level5->active_area_right_offset};
+    const DoviL5Offsets l5 =
+        m_doviL5.Resolve(source, m_doviL5Geometric, l5BarsValid,
+                         {m_doviL5DetTop, m_doviL5DetBottom, m_doviL5DetLeft, m_doviL5DetRight});
+    const unsigned int reason = 1u << static_cast<unsigned int>(m_doviL5.GetReason());
+    if (l5 != source && !(m_doviL5Logged & reason))
     {
-      ret = dovi_rpu_set_active_area_offsets(rpu, m_doviL5DetLeft, m_doviL5DetRight,
-                                             m_doviL5DetTop, m_doviL5DetBottom);
+      m_doviL5Logged |= reason;
+      CLog::Log(LOGINFO, "CBitstreamConverter: DV L5 T{} B{} L{} R{} -> T{} B{} L{} R{} ({})",
+                source.top, source.bottom, source.left, source.right, l5.top, l5.bottom, l5.left,
+                l5.right, DoviL5ReasonName(m_doviL5.GetReason()));
+    }
+    // a missing L5 block gets one, a neutral one too, so the DV core tone-maps
+    if (!hasL5Block || l5 != source)
+    {
+      ret = dovi_rpu_set_active_area_offsets(rpu, l5.left, l5.right, l5.top, l5.bottom);
       processed = true;
     }
-    else if (!hasL5Block)
-    {
-      // missing L5 block - inject a neutral one so the DV core tone-maps
-      ret = dovi_rpu_set_active_area_offsets(rpu, 0, 0, 0, 0);
-      processed = true;
-    }
-    // else: a real (or explicit-zero) source L5 is present -> respect it.
     if (l5vdr)
       dovi_rpu_free_vdr_dm_data(l5vdr);
   }

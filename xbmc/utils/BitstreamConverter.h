@@ -27,6 +27,7 @@ extern "C"
 }
 
 // HDR10+ -> Dolby Vision profile 8.1 conversion: SEI extractors + RPU synthesis.
+#include "DoviL5.h"
 #include "HevcSei.h"
 #include "HDR10PlusConvert.h"
 
@@ -218,9 +219,13 @@ public:
   void SetDoviL5OsdUnmask(bool value) { m_doviL5OsdUnmask = value; }
   void SetDoviL5OverlayVisible(bool value) { m_doviL5OverlayVisible = value; }
   // Geometric letterbox for hard-cropped content: the detected offsets describe
-  // display-scaling bars (not baked-in bars), so inject them even in SOURCE mode
-  // (still never overriding a real source L5).
-  void SetDoviL5Geometric(bool value) { m_doviL5Geometric = value; }
+  // display-scaling bars (not baked-in bars), so they apply in SOURCE mode too.
+  // The coded frame's size lets the source L5 be checked (0 = unknown, no check).
+  void SetDoviL5Geometric(bool value, int width, int height)
+  {
+    m_doviL5Geometric = value;
+    m_doviL5.SetFrame(width, height);
+  }
   // CMv4.0 append: mode + smart-bypass inputs. Set the two bypass inputs
   // BEFORE SetAppendCMv40 (it resets the per-decision logging sentinels). The
   // bypass inputs are only consulted when the mode is CMV40_SMART. Safe to
@@ -339,6 +344,8 @@ protected:
   bool m_doviL5OverlayVisible{false};
   bool m_doviL5Suppressed{false};
   bool m_doviL5Geometric{false};
+  CDoviL5Resolver m_doviL5;
+  unsigned int m_doviL5Logged{0}; //!< each reason once per stream
   enum DOVICMv40Mode m_append_cmv40{CMV40_NONE};
   int m_smart_display_nits{0};
   int m_smart_threshold_pct{20};

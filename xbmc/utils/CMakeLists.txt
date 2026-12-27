@@ -110,6 +110,7 @@ set(HEADERS ActorProtocol.h
             DatabaseUtils.h
             Digest.h
             DiscsUtils.h
+            DoviL5.h
             EndianSwap.h
             EpisodeUtils.h
             EventStream.h

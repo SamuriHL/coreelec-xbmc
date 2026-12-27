@@ -12,6 +12,7 @@ set(SOURCES TestAlarmClock.cpp
             TestCrc32.cpp
             TestDatabaseUtils.cpp
             TestDigest.cpp
+            TestDoviL5.cpp
             TestEndianSwap.cpp
             TestExecString.cpp
             TestFileExtensionProvider.cpp

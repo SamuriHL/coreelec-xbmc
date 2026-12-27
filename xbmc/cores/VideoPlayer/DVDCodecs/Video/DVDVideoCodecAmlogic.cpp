@@ -434,11 +434,11 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
             {
               aml_dv_detect_active_area_stop();          // no scan needed
               aml_dv_set_geometric_active_area(cw, ch);  // synchronous geometric offsets
-              m_bitstream->SetDoviL5Geometric(true);
+              m_bitstream->SetDoviL5Geometric(true, cw, ch);
             }
             else
             {
-              m_bitstream->SetDoviL5Geometric(false);
+              m_bitstream->SetDoviL5Geometric(false, cw, ch);
               if (l5mode == 2 /*Auto*/ && realDV)
                 aml_dv_detect_active_area_start();
               else
