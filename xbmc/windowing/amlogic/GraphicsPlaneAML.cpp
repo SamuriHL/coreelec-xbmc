@@ -771,7 +771,7 @@ bool CGraphicsPlaneAML::RouteBeginDraw(int& slot)
 }
 
 bool CGraphicsPlaneAML::RouteTakeFrame(
-    int slot, gbm_bo*& bo, uint32_t& fb, drmModeAtomicReqPtr& req, int& fence)
+    int slot, bool empty, gbm_bo*& bo, uint32_t& fb, drmModeAtomicReqPtr& req, int& fence)
 {
   if (slot < 0)
     return TakeFrame(bo, fb, req, fence);
@@ -795,7 +795,11 @@ bool CGraphicsPlaneAML::RouteTakeFrame(
   fb = FbFromBo(bo);
   const int refuseAt = OUTPUT::TestGraphicsRefuseAt();
   const bool refused = refuseAt > 0 && fb && (m_submits >= refuseAt || ++m_submits >= refuseAt);
-  req = fb ? m_amlDisplay->BuildOverlayRequest(fb, m_drawWidth, m_drawHeight, refused) : nullptr;
+  // an empty 4K frame is read at 1080p: the plane is on for the whole film, and its reads slow
+  // the deinterlacer down (S6: 1080i seeks 0.3 s longer)
+  const int width = empty ? std::min(m_drawWidth, WIDTH) : m_drawWidth;
+  const int height = empty ? std::min(m_drawHeight, HEIGHT) : m_drawHeight;
+  req = fb ? m_amlDisplay->BuildOverlayRequest(fb, width, height, refused) : nullptr;
   if (!req)
   {
     if (fence >= 0)
@@ -1680,7 +1684,7 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   uint32_t fb = 0;
   drmModeAtomicReqPtr req = nullptr;
   int fence = -1;
-  if (!RouteTakeFrame(slot, bo, fb, req, fence))
+  if (!RouteTakeFrame(slot, placed.empty() && glyphs.empty(), bo, fb, req, fence))
     return false;
   out = CPresentationCoordinator::STimedBuffer();
   out.bo = bo;
@@ -1723,7 +1727,7 @@ bool CGraphicsPlaneAML::SubmitClear(uint64_t serial)
   uint32_t fb = 0;
   drmModeAtomicReqPtr req = nullptr;
   int fence = -1;
-  if (!RouteTakeFrame(slot, bo, fb, req, fence))
+  if (!RouteTakeFrame(slot, true, bo, fb, req, fence))
     return false;
   std::vector<CPresentationCoordinator::STimedBuffer> unit(1);
   CPresentationCoordinator::STimedBuffer& buffer = unit.front();

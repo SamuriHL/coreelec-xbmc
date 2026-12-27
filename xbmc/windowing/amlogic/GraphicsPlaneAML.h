@@ -263,8 +263,10 @@ private:
   int RouteCap() const;
   //! binds a free buffer to draw a route composition into; slot -1: the surface's back buffer
   bool RouteBeginDraw(int& slot);
-  //! after the draw: its buffer, fb, request and GPU fence; false leaves nothing locked
-  bool RouteTakeFrame(int slot, gbm_bo*& bo, uint32_t& fb, drmModeAtomicReqPtr& req, int& fence);
+  //! after the draw (empty: it drew nothing): its buffer, fb, request and GPU fence; false leaves
+  //! nothing locked
+  bool RouteTakeFrame(
+      int slot, bool empty, gbm_bo*& bo, uint32_t& fb, drmModeAtomicReqPtr& req, int& fence);
   //! a ring buffer back (C returned it or it was never handed over); false: not the ring's
   bool RingRelease(gbm_bo* bo);
 
