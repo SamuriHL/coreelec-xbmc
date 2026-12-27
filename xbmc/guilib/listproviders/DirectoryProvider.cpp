@@ -375,6 +375,7 @@ public:
   }
 
   const std::vector<CGUIStaticItemPtr>& GetItems() const { return m_items; }
+  std::vector<CGUIStaticItemPtr> TakeItems() { return std::move(m_items); }
   const std::string& GetTarget() const { return m_target; }
   std::vector<InfoTagType> GetItemTypes(std::vector<InfoTagType>& itemTypes) const
   {
@@ -654,7 +655,8 @@ void CDirectoryProvider::OnJobComplete(unsigned int jobID, bool success, CJob* j
     }
     else
     {
-      m_items = static_cast<CDirectoryJob*>(job)->GetItems();
+      // the worker destroys the job, which must not be the last to hold the items
+      m_items = static_cast<CDirectoryJob*>(job)->TakeItems();
     }
 
     m_currentTarget = static_cast<CDirectoryJob*>(job)->GetTarget();
