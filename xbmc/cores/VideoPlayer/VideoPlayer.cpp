@@ -15591,10 +15591,14 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   // ActiveAE drops the audio before it; on Amlogic that picture is the first
   // at or past an accurate seek's target (the decoder wrapper drops the ones
   // decoded under the drop request since D1, upstream 6cdc04715e; before, the
-  // keyframe before the target showed and the audio from it played)
+  // keyframe before the target showed and the audio from it played). So only
+  // a run-up for the audio decoder or receiver is kept: all of it from the
+  // keyframe on made Sync start on audio alone, seconds before the picture
   const bool landAudio = m_scheduledStart && m_CurrentVideo.id >= 0 && m_pInputStream &&
                          !m_pInputStream->IsRealtime();
-  m_CurrentAudio.startpts    = landAudio ? DVD_NOPTS_VALUE : startpts;
+  m_CurrentAudio.startpts    = landAudio && startpts != DVD_NOPTS_VALUE
+                                   ? startpts - DVD_MSEC_TO_TIME(500)
+                                   : startpts;
   m_CurrentAudio.packets = 0;
 
   m_CurrentVideo.dts         = DVD_NOPTS_VALUE;
