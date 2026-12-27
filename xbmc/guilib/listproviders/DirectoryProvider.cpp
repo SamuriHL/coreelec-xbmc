@@ -604,7 +604,7 @@ void CDirectoryProvider::OnJobComplete(unsigned int jobID, bool success, CJob* j
   // GfxContext - see the lock order rule at the top of this file. Deferring them here is what
   // stops this callback deadlocking against the GUI thread in CGUIWindowManager::PreviousWindow.
   std::vector<CGUIStaticItemPtr> oldItems;
-  bool startJobNow{false};
+  bool startJob{false};
   std::chrono::milliseconds startJobDelay{0};
 
   {
@@ -643,10 +643,9 @@ void CDirectoryProvider::OnJobComplete(unsigned int jobID, bool success, CJob* j
       const auto now{std::chrono::system_clock::now()};
       const auto nextJobAllowedAt{m_lastJobStartedAt + JOB_RATE_LIMIT};
 
-      if (now >= nextJobAllowedAt)
-        // Finished job ended after job schedule timeslice was over. Start a new update job now.
-        startJobNow = true;
-      else
+      startJob = true;
+      // Finished job ended after job schedule timeslice was over: start a new update job now.
+      if (now < nextJobAllowedAt)
         // Finished job ended before the timeslice was over. Start a new update job delayed.
         startJobDelay =
             std::chrono::duration_cast<std::chrono::milliseconds>(nextJobAllowedAt - now);
@@ -656,10 +655,10 @@ void CDirectoryProvider::OnJobComplete(unsigned int jobID, bool success, CJob* j
   // The provider state above is fully published before either of these runs.
   oldItems.clear(); // GUI teardown, outside m_section
 
-  if (startJobNow)
+  // The timer refuses a delay of 0 ms, and to start while its last callback is still ending. The
+  // pending request would then block every later one.
+  if (startJob && !m_nextJobTimer.Start(startJobDelay))
     StartDirectoryJob();
-  else if (startJobDelay.count() > 0)
-    m_nextJobTimer.Start(startJobDelay);
 }
 
 void CDirectoryProvider::OnTimeout()
