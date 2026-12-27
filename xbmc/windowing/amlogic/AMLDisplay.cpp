@@ -171,6 +171,7 @@ bool CAMLGBMUtils::CreateSurface(
 {
   m_buffer.reset();
   m_drm_fb = nullptr;
+  m_knownBuffers = 0;
   if (surfaceEpoch)
   {
     m_surfaceEpoch = *surfaceEpoch;
@@ -228,6 +229,8 @@ struct drm_fb* CAMLGBMUtils::GetFBFromBo(int fd, struct gbm_bo* bo)
         gbm_bo_set_user_data(bo, nullptr, nullptr);
       FbDestroyCallback(bo, fb);
     }
+    else
+      m_knownBuffers++;
   }
 
   struct drm_fb* fb = new drm_fb;

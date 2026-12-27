@@ -74,6 +74,8 @@ public:
   // real_player: the GUI plane buffers the presentation coordinator commits.
   // Locked and released on the render thread; fb_id stays valid while locked.
   struct gbm_bo* LockFront(int fd, uint32_t& fb_id);
+  //! the buffers the surface has handed out so far (each one once)
+  int KnownBuffers() const { return m_knownBuffers; }
   //! 5.B2-4, with the epoch C returned bo with: released only into its own surface,
   //! and the bo is not read unless that is the current one
   bool Release(struct gbm_bo* bo, std::optional<uint64_t> epoch = std::nullopt);
@@ -117,6 +119,7 @@ private:
 
   uint32_t m_format;
   uint64_t m_surfaceEpoch{0};
+  int m_knownBuffers{0};
   bool m_epochOn{false}; //!< a surface was made with an epoch (5.B2-4)
   std::unique_ptr<struct gbm_device, GbmDeviceDeleter> m_device{nullptr};
   std::unique_ptr<struct gbm_surface, GbmSurfaceDeleter> m_surface{nullptr};

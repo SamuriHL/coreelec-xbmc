@@ -180,6 +180,9 @@ namespace
 // R5: an exhausted Mali surface crashes libMali; past this many GUI buffers locked, the frame
 // stays in the back buffer
 constexpr int GUI_LOCK_CAP = 4;
+// one on screen, one committed, one ready: main is ahead of the display and waits for the next
+// flip rather than draw into a fourth buffer Mali may have no memory for
+constexpr int GUI_DRAW_CAP = 3;
 
 // 5.E2-11 D3.1: a committed row against the carried start's, as the Restore's target is chosen
 // (WSA SameFacts: the mode string in any case, the refresh within 0.01 Hz)
@@ -3762,17 +3765,8 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
               m_guiLocked, m_guiLockCap);
     m_guiLockCap = 0;
   }
-  if (swapError == EGL_BAD_ALLOC && m_guiLocked > 0 &&
-      (!m_guiLockCap || m_guiLocked < m_guiLockCap))
-  {
-    // the frame is lost: the GUI surface has no buffer left while main holds this many. From
-    // now on main waits for C to hand one back before it draws (WaitForGuiBuffer)
-    m_guiLockCap = m_guiLocked;
-    CLog::Log(LOGINFO,
-              "CWinSystemAmlogic: GUI swap failed (EGL_BAD_ALLOC) holding {} buffers: main draws "
-              "with fewer from now on",
-              m_guiLocked);
-  }
+  if (!swapped)
+    GuiFrameLost(swapError == EGL_BAD_ALLOC ? m_guiLocked : 0);
   if (m_renderGate.Tracking())
     m_renderGate.curSwapUs = std::chrono::duration_cast<std::chrono::microseconds>(
                                  SRenderGateProbe::Clock::now() - swapAt)
@@ -3786,7 +3780,16 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   uint32_t fbId = 0;
   const auto lockAt = m_renderGate.Tracking() ? SRenderGateProbe::Clock::now()
                                               : SRenderGateProbe::Clock::time_point{};
+  const int known = m_amlGBMUtils->KnownBuffers();
   gbm_bo* bo = m_amlGBMUtils->LockFront(m_amlDisplay->aml_get_Device_handle(), fbId);
+  // drawn with every buffer held and no new one made: Mali dropped the drawing without an error,
+  // and this buffer still has its old picture
+  if (bo && m_guiDrawnFull && m_amlGBMUtils->KnownBuffers() == known)
+  {
+    m_amlGBMUtils->Release(bo);
+    bo = nullptr;
+    GuiFrameLost(known);
+  }
   const auto buildAt = m_renderGate.Tracking() ? SRenderGateProbe::Clock::now()
                                                : SRenderGateProbe::Clock::time_point{};
   drmModeAtomicReqPtr req = nullptr;
@@ -4135,6 +4138,7 @@ void CWinSystemAmlogicGLESContext::ClearOverlayPlane()
 
   for (int i = 0; i < 3; i++)
   {
+    BeginGuiDraw();
     glClear(GL_COLOR_BUFFER_BIT);
     PresentRender(true, false);
     DrmVsync();
@@ -4228,15 +4232,38 @@ void CWinSystemAmlogicGLESContext::ResetGuiLockCap(int width, int height, uint32
   // it). A wrong one clears itself at the next swap that succeeds holding it
   const uint64_t surface = (static_cast<uint64_t>(width & 0xffff) << 48) |
                            (static_cast<uint64_t>(height & 0xffff) << 32) | format;
-  if (surface != m_guiLockCapSurface)
-    m_guiLockCap = 0;
+  if (surface != m_guiLockCapSurface || !m_guiLockCap)
+  {
+    // native 4K: Mali never has the memory for a third buffer. Not learned from a failed swap, as
+    // the draw after one can crash the S6's libMali
+    m_guiLockCap = width > 1920 && height > 1080 ? GUI_DRAW_CAP - 1 : GUI_DRAW_CAP;
+  }
   m_guiLockCapSurface = surface;
+}
+
+void CWinSystemAmlogicGLESContext::GuiFrameLost(int held)
+{
+  // held: the buffers held when Mali had none to draw into (0: lost for another reason)
+  static uint64_t s_lost = 0;
+  if (++s_lost <= 5 || s_lost % 100 == 0)
+    CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI frame lost holding {} buffers, n={}", held, s_lost);
+  if (held > 0 && (!m_guiLockCap || held < m_guiLockCap))
+  {
+    m_guiLockCap = held;
+    CLog::Log(LOGINFO, "CWinSystemAmlogic: main draws holding fewer than {} GUI buffers from now on",
+              held);
+  }
+  // nothing else may change on screen: draw it again. Twice, as Mali also drops the frame after a
+  // failed swap
+  m_guiRepaintFrames = std::max(m_guiRepaintFrames, 2);
+  CServiceBroker::GetGUI()->GetWindowManager().MarkDirty();
 }
 
 bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()
 {
-  // native 4K: the GUI surface holds two buffers. Drawn while C holds both (one shown, one to
-  // show), the frame has nowhere to go: the swap fails (EGL_BAD_ALLOC) and the frame is lost.
+  // drawn while C holds every buffer of the surface and Mali has no memory for one more (native
+  // 4K: two buffers), the frame has nowhere to go and is lost: the swap fails (EGL_BAD_ALLOC), or
+  // succeeds with an old picture if a buffer came back since. On the S6 the next draw can crash.
   // Stock never draws then: its flip blocks main. Here main waits for C's next flip instead, at
   // most a few frames, then draws as before
   if (!m_coordinator || !m_guiLockCap || m_guiLocked < m_guiLockCap || IsHotplugPending() ||
@@ -4267,9 +4294,16 @@ bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()
   return true;
 }
 
-bool CWinSystemAmlogicGLESContext::BeginRender()
+void CWinSystemAmlogicGLESContext::BeginGuiDraw()
 {
   WaitForGuiBuffer();
+  m_guiDrawnFull = m_coordinator && m_amlGBMUtils &&
+                   m_guiLocked >= std::max(m_amlGBMUtils->KnownBuffers(), 1);
+}
+
+bool CWinSystemAmlogicGLESContext::BeginRender()
+{
+  BeginGuiDraw();
   if (!CRenderSystemGLES::BeginRender())
     return false;
 

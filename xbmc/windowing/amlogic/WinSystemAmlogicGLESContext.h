@@ -165,13 +165,18 @@ private:
   uint64_t m_hdrGraphicsSelfClears{0}; //!< main only: HdrGraphicsSelfClears
   //! GUI buffers locked for the coordinator, not yet released
   int m_guiLocked{0};
-  // the most GUI buffers main may hold when it draws: a swap failed with EGL_BAD_ALLOC holding
-  // this many (native 4K: Mali cannot allocate a third buffer). 0 = no limit seen
+  // the most GUI buffers main may hold when it draws: GUI_DRAW_CAP, or fewer once a frame was
+  // lost holding this many (native 4K: Mali cannot allocate a third buffer). 0 = no limit
   int m_guiLockCap{0};
+  // the frame was drawn with every buffer of the surface held: only a new one can take it
+  bool m_guiDrawnFull{false};
+  void GuiFrameLost(int held);
   // the surface the limit was learned on: kept across rebuilds of the same size and format
   uint64_t m_guiLockCapSurface{0};
   void ResetGuiLockCap(int width, int height, uint32_t format);
   bool WaitForGuiBuffer();
+  //! before the first GL call of every frame that is swapped
+  void BeginGuiDraw();
   //! 5.B2-1 log only: m_guiLocked at the last surface detach; the set whose count is logged
   //! after its repaint frames
   int m_guiDiscarded{0};
