@@ -1100,7 +1100,7 @@ bool CBitstreamConverter::Convert(uint8_t* pData, int iSize)
                 {
                   // an in-band EL unit already carries its own 7E 01 header; the copy writes
                   // that header itself (for the dual-PID EL, a bare NAL), so pass the payload
-                  if (size > 2)
+                  if (size > 2 && !HoldEnhancementLayer(buf + 2, size - 2))
                     BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf + 2, size - 2, nal_type);
                 }
                 else if (nal_type != HEVC_NAL_UNSPEC63)
@@ -1429,7 +1429,7 @@ bool CBitstreamConverter::Convert(uint8_t *pData_bl, int iSize_bl, uint8_t *pDat
       }
       else
       {
-        if (!m_convert_dovi)
+        if (!m_convert_dovi && !HoldEnhancementLayer(buf, size))
           BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf, size, HEVC_NAL_UNSPEC63);
       }
       if (!m_convert_dovi || nal_type == HEVC_NAL_UNSPEC62)
@@ -1498,6 +1498,17 @@ void CBitstreamConverter::ResetStartDecode()
   m_start_decode = false;
   m_sps_pps_context.first_idr = 1;
   m_sps_pps_context.idr_sps_pps_seen = 0;
+}
+
+// The layers of a dual-layer stream need not have their keyframes together. The EL
+// decoder reads the shared stream on to its first parameter sets, past every base layer
+// picture before them, and those are lost: feed it nothing until they come. Those ahead
+// of the base layer's start do not count, the decoder never gets them.
+bool CBitstreamConverter::HoldEnhancementLayer(const uint8_t* nal, uint32_t size)
+{
+  if (!m_elStarted && m_start_decode && size > 0 && ((nal[0] >> 1) & 0x3f) == HEVC_NAL_VPS)
+    m_elStarted = true;
+  return !m_elStarted;
 }
 
 bool CBitstreamConverter::CanStartDecode() const
@@ -2039,9 +2050,10 @@ bool CBitstreamConverter::BitstreamConvert(uint8_t* pData,
           }
 #endif
         }
-        else if (m_convert_dovi && unit_type == HEVC_NAL_UNSPEC63)
+        else if (unit_type == HEVC_NAL_UNSPEC63 &&
+                 (m_convert_dovi || nal_size <= 2 || HoldEnhancementLayer(buf + 2, nal_size - 2)))
         {
-          // Ignore the enhancement layer, may or may not help
+          // the enhancement layer is converted away, or cannot start yet
           write_buf = false;
         }
       }

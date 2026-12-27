@@ -1600,6 +1600,7 @@ void CDVDVideoCodecAmlogic::Reset(void)
       case AV_CODEC_ID_HEVC:
         if (!m_bitstream->NeedConvert())
           m_bitstream->ResetStartDecode();
+        m_bitstream->RestartEnhancementLayer();
         break;
       default:
         break;
@@ -1682,6 +1683,7 @@ void CDVDVideoCodecAmlogic::Reopen(void)
       case AV_CODEC_ID_HEVC:
         if (!m_bitstream->NeedConvert())
           m_bitstream->ResetStartDecode();
+        m_bitstream->RestartEnhancementLayer();
         break;
       default:
         break;

@@ -179,6 +179,8 @@ public:
   int GetExtraSize() const;
   void ResetStartDecode();
   bool CanStartDecode() const;
+  /*! \brief The decoder starts anew: hold the enhancement layer until its parameter sets */
+  void RestartEnhancementLayer() { m_elStarted = false; }
   void SetConvertDovi(bool value) { m_convert_dovi = value; }
   // Real DV RPU stream (profile 5/7/8): run processDoviRpu on the already-
   // annex-b single-stream path too (TS/M2TS input), so L5 active-area and
@@ -309,6 +311,7 @@ protected:
   int m_convertSize;
   uint8_t* m_inputBuffer;
   int m_inputSize;
+  bool HoldEnhancementLayer(const uint8_t* nal, uint32_t size);
 
   uint32_t m_sps_pps_size;
   omx_bitstream_ctx m_sps_pps_context;
@@ -321,6 +324,7 @@ protected:
   bool m_convert_bytestream;
   AVCodecID m_codec;
   bool m_start_decode;
+  bool m_elStarted{false};
   bool m_convert_dovi;
   bool m_process_dovi_rpu{false};
   bool m_removeDovi;
