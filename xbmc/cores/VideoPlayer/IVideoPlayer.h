@@ -155,6 +155,8 @@ public:
   virtual bool IsEnding() const { return false; }
   virtual bool SupportsExtention() const = 0;
   virtual int  GetDataLevel() const = 0;
+  //! the queued packets' time in seconds
+  virtual double GetQueuedSeconds() const { return 0.0; }
   virtual void SetMaxDataSize(int iMaxDataSize) {}
   virtual void SetMaxTimeSize(double sec) {}
   virtual int GetMaxDataSize() const = 0;

@@ -17069,7 +17069,11 @@ void CVideoPlayer::UpdatePlayState(double timeout)
   }
   else
   {
-    state.cache_level = std::min(1.0, queueTime / (m_messageQueueTimeSize * 1000.0));
+    // the queues' own level is a share of their time cap, an hour for a file: a short or
+    // low-bitrate one never gets near it
+    const double queued = m_CurrentVideo.id >= 0 ? m_VideoPlayerVideo->GetQueuedSeconds() : 0.0;
+    state.cache_level =
+        std::min(1.0, std::max(queueTime / 1000.0, queued) / m_messageQueueTimeSize);
     state.cache_offset = queueTime / state.timeMax;
     state.cache_time = queueTime / 1000.0;
   }

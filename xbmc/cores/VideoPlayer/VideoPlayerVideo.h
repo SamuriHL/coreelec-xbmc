@@ -61,6 +61,7 @@ public:
   void Flush(bool sync) override;
   bool AcceptsData() const override;
   bool HasData() const override;
+  double GetQueuedSeconds() const override { return m_messageQueue.GetTimeSize(); }
   bool IsEnding() const override { return m_ending; }
   bool IsInited() const override;
   bool IsPlayerRunning() const override { return CThread::IsRunning(); }
