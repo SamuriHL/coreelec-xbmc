@@ -792,15 +792,19 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   const bool afterBootSet = m_outputWorkerStarted;
   if (!CWinSystemAmlogic::CreateNewWindow(name, fullScreen, res))
   {
-    // Kodi's first set to resolution.ini's mode: the mode that runs is better than no Kodi
-    if (!afterBootSet && m_startLiveMode &&
-        &res == &CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP))
+    // Kodi's first set, to resolution.ini's mode or the setting's: the mode that runs is better
+    // than no Kodi
+    RESOLUTION_INFO live;
+    if (!afterBootSet && !std::exchange(m_startModeRefused, true) &&
+        m_amlDisplay->aml_get_native_resolution(&live) && !live.strId.empty() &&
+        !StringUtils::EqualsNoCase(live.strId, "dummy_l"))
     {
-      RESOLUTION_INFO live = *m_startLiveMode;
       m_startLiveMode.reset();
+      CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(live);
       CLog::Log(LOGWARNING, "CWinSystemAmlogicGLESContext::{}: mode {} refused, starting on {}",
                 __FUNCTION__, res.strId, live.strId);
       res = live;
+      CDisplaySettings::GetInstance().ApplyCalibrations();
       return CreateNewWindow(name, fullScreen, res);
     }
     // a rejected set: the live mode runs on, so the GUI comes back on it (C has no cleared
