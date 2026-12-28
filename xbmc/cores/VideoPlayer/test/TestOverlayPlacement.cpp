@@ -77,6 +77,9 @@ TEST(TestOverlayPlacement, SubtitleMarkerSurvivesCopies)
   CDVDOverlayImage subtitle = Image(0, 0, 0, 0, 1920, 1080);
   subtitle.m_isSubtitle = true;
   EXPECT_TRUE(subtitle.Clone()->m_isSubtitle);
+  EXPECT_FALSE(subtitle.Clone()->m_isPackedEye);
+  subtitle.m_isPackedEye = true;
+  EXPECT_TRUE(subtitle.Clone()->m_isPackedEye);
   EXPECT_TRUE(CDVDOverlayImage(subtitle, 0, 0, 0, 0).m_isSubtitle);
 
   CDVDOverlaySpu spu;

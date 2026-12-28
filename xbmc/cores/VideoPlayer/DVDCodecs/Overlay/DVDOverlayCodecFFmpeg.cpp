@@ -383,6 +383,7 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayCodecFFmpeg::GetOverlay()
       }
     }
 
+    overlay->m_isPackedEye = layout == BitmapStereoLayout::TOP_BOTTOM;
     m_SubtitleIndex++;
 
     return overlay;

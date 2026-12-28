@@ -50,6 +50,7 @@ public:
     m_pageWait = PAGE_AT_ONCE;
     m_segmentGen = 0;
     m_isSubtitle = false;
+    m_isPackedEye = false;
   }
 
   CDVDOverlay(const CDVDOverlay& src) : std::enable_shared_from_this<CDVDOverlay>(src)
@@ -69,6 +70,7 @@ public:
     m_pageWait = src.m_pageWait;
     m_segmentGen = src.m_segmentGen;
     m_isSubtitle = src.m_isSubtitle;
+    m_isPackedEye = src.m_isPackedEye;
   }
 
   virtual ~CDVDOverlay() = default;
@@ -162,6 +164,8 @@ public:
   //! A picture of a subtitle stream, set by its decoder. Disc menus leave it false: bForced does
   //! not tell them apart, a forced subtitle has it too
   bool m_isSubtitle;
+  //! Of a top/bottom 3D film, not split into eyes: moved or scaled, they would no longer match
+  bool m_isPackedEye;
   unsigned long m_textureid;
   DVDOverlayStereoView m_stereoView;
 

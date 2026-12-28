@@ -1125,9 +1125,11 @@ void CGraphicsPlaneAML::AdjustSubtitles(const std::vector<const CDVDOverlay*>& i
 {
   if (!g.subtitleLook.Moves() || g.width <= 0 || g.height <= 0)
     return;
+  const auto moves = [](const CDVDOverlay& image)
+  { return image.m_isSubtitle && !image.m_isPackedEye; };
   std::vector<CRect> visible;
   for (size_t i = 0; i < images.size(); i++)
-    visible.push_back(images[i]->m_isSubtitle ? *rects[i] : CRect());
+    visible.push_back(moves(*images[i]) ? *rects[i] : CRect());
   const float toPlaneX = planeWidth / g.width;
   const float toPlaneY = planeHeight / g.height;
   const CRect view(g.view.x1 * toPlaneX, g.view.y1 * toPlaneY, g.view.x2 * toPlaneX,
@@ -1135,7 +1137,7 @@ void CGraphicsPlaneAML::AdjustSubtitles(const std::vector<const CDVDOverlay*>& i
   const std::vector<OVERLAY::SPictureScale> scales =
       OVERLAY::AdjustSubtitlePictures(visible, view, g.subtitleLook);
   for (size_t i = 0; i < images.size(); i++)
-    if (images[i]->m_isSubtitle)
+    if (moves(*images[i]))
       *rects[i] = scales[i].Apply(*rects[i]);
 }
 

@@ -405,7 +405,7 @@ CRenderer::SDraw CRenderer::MakeDraw(const SElement& e, std::shared_ptr<COverlay
   SDraw draw;
   draw.overlay = std::move(o);
   draw.depth = e.overlay_dvd->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ? e.depth : 0;
-  draw.subtitlePicture = e.overlay_dvd->m_isSubtitle;
+  draw.subtitlePicture = e.overlay_dvd->m_isSubtitle && !e.overlay_dvd->m_isPackedEye;
   draw.overlay->m_sdrPeak = IsSubtitle(*e.overlay_dvd) ? m_pictureLook.peak : 0.0f;
   return draw;
 }
