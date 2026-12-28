@@ -263,7 +263,15 @@ bool DriveShadowOn()
   return on;
 }
 
-// a frac-only difference of a 24/30/60 mode that no film start re-clocks: the set would re-train
+// main: this set may take a 1000/1001 rate of its own at the live mode: a film's start, or a
+// rate the user picks
+bool FracReclockAsked()
+{
+  const char* origin = OUTPUT::CurrentRequestOrigin();
+  return aml_frac_reclock_request() || (origin && std::string_view(origin) == "user-pick");
+}
+
+// a frac-only difference of a 24/30/60 mode that nobody asked to re-clock: the set would re-train
 // at the held clock and change nothing, so it is no change (a stop after a 23.976 film)
 bool HeldFracOnly(const RESOLUTION_INFO& cur, const RESOLUTION_INFO& res, bool fracDiffers,
                   bool fracRequest)
@@ -701,7 +709,7 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   // check if mode switch is needed
   const bool heldFrac = HeldFracOnly(current_resolution, res,
                                      force_mode_switch_by_fractional_rate,
-                                     aml_frac_reclock_request());
+                                     FracReclockAsked());
   if (!dark && current_resolution.iWidth == res.iWidth &&
       current_resolution.iHeight == res.iHeight &&
       current_resolution.iScreenWidth == res.iScreenWidth &&
@@ -753,12 +761,12 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   if (m_force_mode_switch)
     CLog::Log(LOGDEBUG, "CWinSystemAmlogicGLESContext::{}: force mode switch", __FUNCTION__);
 
-  // a content start takes the content's 1000/1001 rate (24/30/60 families only), Kodi's start
+  // a content start or a pick takes its 1000/1001 rate (24/30/60 families only), Kodi's start
   // resolution.ini's: a film before it can have left the other clock at the same mode string
   const float familyRate = std::round(res.fRefreshRate);
   const bool savedStart = !m_outputWorkerStarted && m_startLiveMode.has_value();
   m_frac_reclock = force_mode_switch_by_fractional_rate &&
-                   (aml_frac_reclock_request() || savedStart) &&
+                   (FracReclockAsked() || savedStart) &&
                    (familyRate == 24.0f || familyRate == 30.0f || familyRate == 60.0f);
   if (shadow)
   {
@@ -1105,7 +1113,7 @@ std::shared_ptr<SDriveShadow> CWinSystemAmlogicGLESContext::BeginDriveShadow(
   shadow->nativeGUI = nativeGUI;
   shadow->hotplug = m_amlDisplay->PeekHotPlug();
   // the request's RAII scope ends with RM's set call, so it is taken here
-  shadow->fracRequest = aml_frac_reclock_request();
+  shadow->fracRequest = FracReclockAsked();
   shadow->jobsStarted = OUTPUT::COutputWorker::Get().JobsStarted();
   std::unique_lock lock(s_shadowMutex);
   shadow->backupsVersion = s_shadowBackupsVersion;
@@ -1198,7 +1206,7 @@ bool CWinSystemAmlogicGLESContext::SetFullScreenOnW(bool fullScreen, RESOLUTION_
   MAINCOUPLING("GC GetHDRType");
   job->hdrType = CServiceBroker::GetWinSystem()->GetGfxContext().GetHDRType();
   job->hotplug = m_amlDisplay->GetHotPlug();
-  job->fracRequest = aml_frac_reclock_request();
+  job->fracRequest = FracReclockAsked();
   job->originRm = OUTPUT::DriveOriginRm();
   job->filmStart = OUTPUT::DriveFilmStart();
   job->delay = OUTPUT::CSettingsMirror::Get().GetInt("videoscreen.delayrefreshchange");
