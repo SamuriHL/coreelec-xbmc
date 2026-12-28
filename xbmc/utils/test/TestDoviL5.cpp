@@ -8,6 +8,9 @@
 
 #include "utils/DoviL5.h"
 
+#include <random>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 namespace
@@ -70,6 +73,140 @@ TEST(TestDoviL5, UncroppedFilmsBarsAreRememberedPerStream)
   const L5 pad{68, 68, 0, 0};
   Expect(l5, {68, 68, 0, 0}, true, true, pad, pad, Reason::UNCROPPED);
   Expect(l5, {276, 276, 0, 0}, true, true, pad, {276, 276, 0, 0}, Reason::UNCROPPED);
+}
+
+TEST(TestDoviL5, UncroppedFilmsBarsBeforeAnySceneTells)
+{
+  // the first scene, or the one a resume starts in: adding would cut the picture
+  struct
+  {
+    int width, height, bar, pad, out;
+  } const films[]{{3840, 2024, 276, 68, 276},
+                  {3840, 1920, 276, 120, 276},
+                  {1920, 1012, 138, 34, 138},
+                  {3840, 1608, 138, 276, 276},
+                  {3840, 1608, 100, 276, 276}};
+  for (const auto& f : films)
+  {
+    auto l5 = Stream(f.width, f.height);
+    Expect(l5, {f.bar, f.bar, 0, 0}, true, true, {f.pad, f.pad, 0, 0}, {f.out, f.out, 0, 0},
+           Reason::UNCERTAIN);
+  }
+}
+
+TEST(TestDoviL5, UncroppedFilmsSideBarsAreKept)
+{
+  auto l5 = Stream(3840, 1600);
+  Expect(l5, {280, 280, 498, 498}, true, true, {280, 280, 0, 0}, {280, 280, 498, 498},
+         Reason::UNCROPPED);
+}
+
+TEST(TestDoviL5, NeverCutsAnUncroppedFilm)
+{
+  // every crop of a 16:9 film with every shape a scene can have: the picture's own bars, or the
+  // crop where that is tighter, are the most that may be masked
+  constexpr int shapes[]{1333, 1370, 1667, 1778, 1850, 1896, 2000,
+                         2200, 2350, 2390, 2400, 2550, 2760};
+  for (const int width : {3840, 1920})
+    for (int height = width * 1000 / 2760; height <= width * 9 / 16; height += 2)
+      for (const int shape : shapes)
+      {
+        const int full = width * 9 / 16;
+        const int pad = (full - height) / 2;
+        const int bar = std::max(0, (full - width * 1000 / shape) / 2);
+        if (pad <= 0 || bar <= 0)
+          continue;
+        auto l5 = Stream(width, height);
+        const L5 out = l5.Resolve({bar, bar, 0, 0}, true, true, {pad, pad, 0, 0});
+        EXPECT_LE(out.top, std::max(bar, pad)) << width << "x" << height << " bar " << bar;
+        EXPECT_LE(out.bottom, std::max(bar, pad)) << width << "x" << height << " bar " << bar;
+      }
+}
+
+TEST(TestDoviL5, SceneWithoutBarsInAFilmWithBars)
+{
+  // full pictures in an IMAX film, though the scan has bars
+  auto l5 = Stream(3840, 2160);
+  Expect(l5, PAD_1608, false, true, PAD_1608, PAD_1608, Reason::NONE);
+  Expect(l5, {}, false, true, PAD_1608, {}, Reason::NONE);
+}
+
+namespace
+{
+DoviL5Scan Scan(const std::vector<L5>& samples, L5& bars)
+{
+  return DoviL5FromScan(samples, 3840, 2160, bars);
+}
+} // namespace
+
+TEST(TestDoviL5, ScanFindsBars)
+{
+  const L5 bar{276, 277, 0, 0};
+  L5 out;
+  EXPECT_EQ(Scan({bar, bar, bar, bar, bar, bar}, out), DoviL5Scan::OK);
+  EXPECT_TRUE(out == (L5{276, 276, 0, 0}));
+  // dark at the bottom, at the sides, up to the middle
+  EXPECT_EQ(Scan({{276, 1017, 300, 1061}, {276, 600, 0, 0}, {1080, 276, 0, 0}, bar, bar, bar}, out),
+            DoviL5Scan::OK);
+  EXPECT_TRUE(out == (L5{276, 276, 0, 0}));
+  EXPECT_EQ(Scan({{0, 0, 480, 480}, {0, 0, 480, 481}, {0, 0, 480, 480}, {0, 0, 480, 480}}, out),
+            DoviL5Scan::OK);
+  EXPECT_TRUE(out == (L5{0, 0, 480, 480}));
+  EXPECT_EQ(Scan({{}, {}, {}, {}, {}, {}}, out), DoviL5Scan::OK);
+  EXPECT_FALSE(out.Any());
+}
+
+TEST(TestDoviL5, ScanDoesNotTrustAFilmThatChanges)
+{
+  const L5 bar{276, 276, 0, 0};
+  L5 out;
+  // full pictures, one of them dark in its upper half; 1.90:1 scenes; a letterboxed opening
+  EXPECT_EQ(Scan({bar, bar, bar, bar, bar, {}}, out), DoviL5Scan::VARIES);
+  EXPECT_EQ(Scan({bar, bar, bar, bar, bar, bar, {1080, 40, 0, 0}}, out), DoviL5Scan::VARIES);
+  EXPECT_EQ(Scan({bar, bar, bar, bar, bar, {68, 68, 0, 0}, {68, 68, 0, 0}}, out),
+            DoviL5Scan::VARIES);
+  EXPECT_EQ(Scan({bar, bar, {}, {}, {}, {}, {}}, out), DoviL5Scan::VARIES);
+  EXPECT_FALSE(out.Any());
+}
+
+TEST(TestDoviL5, ScanWithoutAPicture)
+{
+  L5 out;
+  EXPECT_EQ(Scan({}, out), DoviL5Scan::UNCLEAR);
+  const L5 dark{1080, 1017, 0, 0};
+  EXPECT_EQ(Scan({dark, dark, dark, dark, dark, dark}, out), DoviL5Scan::UNCLEAR);
+  EXPECT_EQ(Scan({{300, 900, 0, 0}, {500, 400, 0, 0}, {700, 100, 0, 0}, {200, 210, 0, 0}}, out),
+            DoviL5Scan::UNCLEAR);
+  EXPECT_FALSE(out.Any());
+}
+
+TEST(TestDoviL5, ScanNeverCuts)
+{
+  // any mix of scenes with dark edges: never more than the smallest bar seen
+  std::mt19937 random(5);
+  const auto below = [&](int n) { return static_cast<int>(random() % n); };
+  const int bars[]{0, 42, 68, 120, 240, 276, 300, 384};
+  for (int film = 0; film < 200000; ++film)
+  {
+    const int main = bars[below(8)];
+    const int other = below(3) ? main : bars[below(8)];
+    std::vector<L5> samples;
+    int smallest = 1080;
+    for (int i = 0; i < 6 + below(2); ++i)
+    {
+      const int bar = below(4) ? main : other;
+      smallest = std::min(smallest, bar);
+      L5 s{bar + below(3), bar + below(3), 0, 0};
+      if (!below(3))
+        (below(2) ? s.top : s.bottom) = bar + below(1080 - bar);
+      samples.push_back(s);
+    }
+    L5 out;
+    if (Scan(samples, out) == DoviL5Scan::OK)
+    {
+      ASSERT_LE(std::max(out.top, out.bottom), smallest + 7);
+    }
+  }
 }
 
 TEST(TestDoviL5, CroppedWithUnreadableBars)

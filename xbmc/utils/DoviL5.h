@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 //! Dolby Vision Level 5: the black bars around the picture, in lines / columns
 struct DoviL5Offsets
@@ -31,7 +32,8 @@ struct DoviL5Offsets
  * L5 describes the bars inside the coded frame. A cropped file (3840x1608) gets more bars around
  * it on the display ("padding"), so its offsets need them added. Some files are wrong, though:
  * their L5 was written for the uncropped film (the padding again), or can't be real. A wrong
- * guess must leave a bar unmasked, never cut the picture.
+ * guess must leave a bar unmasked, never cut the picture: when both readings are possible, the
+ * larger bars of the two are taken, not their sum.
  *
  * One object per stream: it remembers what the stream's L5 has shown so far.
  */
@@ -43,6 +45,7 @@ public:
     NONE, //!< the stream's own offsets
     BARS, //!< the stream has none: the known bars
     ADDED, //!< bars inside a cropped picture: the padding added
+    UNCERTAIN, //!< in the cropped picture or in the uncropped film: the larger bars
     UNCROPPED, //!< written for the uncropped film: the padding is in them already
     INVALID, //!< not a real picture area: the known bars
     MEASURED, //!< larger than the measured bars: those
@@ -72,8 +75,12 @@ public:
 
     const DoviL5Offsets known = barsValid ? bars : DoviL5Offsets{};
     m_reason = Reason::NONE;
+    m_hadBars = m_hadBars || src.Any();
     if (!src.Any())
     {
+      // no bars in this scene of a film that has them in others: a full picture
+      if (!cropped && m_hadBars)
+        return src;
       if (known.Any())
         m_reason = Reason::BARS;
       return known;
@@ -89,6 +96,15 @@ private:
   // active areas films have, x1000: 2.76:1 is the widest, 1.19:1 the narrowest in wide use
   static constexpr int AR_MAX = 2900;
   static constexpr int AR_MIN = 950;
+  static constexpr std::array<int, 13> COMMON{1333, 1370, 1667, 1778, 1850, 1896, 2000,
+                                              2200, 2350, 2390, 2400, 2550, 2760};
+
+  // a film's shape, to within a share of 1/1000
+  static bool Common(int aspect, int tolerance)
+  {
+    return std::any_of(COMMON.begin(), COMMON.end(), [&](int ar)
+                       { return std::abs(aspect - ar) * 1000 <= ar * tolerance; });
+  }
 
   static int Aspect(int width, int height)
   {
@@ -108,11 +124,7 @@ private:
   // only leaves a real single bar)
   bool OneSided(const DoviL5Offsets& o) const
   {
-    static constexpr std::array<int, 13> COMMON{1333, 1370, 1667, 1778, 1850, 1896, 2000,
-                                                2200, 2350, 2390, 2400, 2550, 2760};
-    const int aspect = Aspect(m_width, m_height);
-    if (std::none_of(COMMON.begin(), COMMON.end(),
-                     [aspect](int ar) { return std::abs(aspect - ar) * 100 <= ar; }))
+    if (!Common(Aspect(m_width, m_height), 10))
       return false;
     const auto single = [](int a, int b, int size)
     {
@@ -137,7 +149,8 @@ private:
     {
       m_uncropped = true;
       m_reason = Reason::UNCROPPED;
-      return pad;
+      return pad.top ? DoviL5Offsets{pad.top, pad.bottom, src.left, src.right}
+                     : DoviL5Offsets{src.top, src.bottom, pad.left, pad.right};
     }
     if (OneSided(src))
     {
@@ -161,6 +174,15 @@ private:
       m_reason = Reason::UNCROPPED;
       return Larger(src, pad);
     }
+    // both readings are possible: added only if that alone gives a film's shape
+    const int added = Aspect(m_width - src.left - src.right, m_height - src.top - src.bottom);
+    const int whole = Aspect(m_width + pad.left + pad.right - src.left - src.right,
+                             m_height + pad.top + pad.bottom - src.top - src.bottom);
+    if (!Common(added, 6) || Common(whole, 20))
+    {
+      m_reason = Reason::UNCERTAIN;
+      return Larger(src, pad);
+    }
     m_reason = Reason::ADDED;
     return {src.top + pad.top, src.bottom + pad.bottom, src.left + pad.left, src.right + pad.right};
   }
@@ -173,14 +195,11 @@ private:
       return bars;
     }
     const int rows = m_height / 80;
-    const int cols = m_width / 80;
-    if (measured && !m_varies &&
-        (src.top > bars.top + rows || src.bottom > bars.bottom + rows ||
-         src.left > bars.left + cols || src.right > bars.right + cols))
+    // not at the sides: a scan can't always tell a bar from a dark edge there
+    if (measured && !m_varies && (src.top > bars.top + rows || src.bottom > bars.bottom + rows))
     {
       m_reason = Reason::MEASURED;
-      return {std::min(src.top, bars.top), std::min(src.bottom, bars.bottom),
-              std::min(src.left, bars.left), std::min(src.right, bars.right)};
+      return {std::min(src.top, bars.top), std::min(src.bottom, bars.bottom), src.left, src.right};
     }
     return src;
   }
@@ -195,7 +214,86 @@ private:
   int m_height{0};
   DoviL5Offsets m_last;
   bool m_seen{false};
+  bool m_hadBars{false};
   bool m_varies{false};
   bool m_uncropped{false};
   Reason m_reason{Reason::NONE};
 };
+
+enum class DoviL5Scan
+{
+  OK, //!< the bars, none too
+  VARIES, //!< the picture's shape changes in the film
+  UNCLEAR, //!< dark scenes or no film's shape: nothing known
+};
+
+/*!
+ * \brief The film's bars from what a scan measured in some of its pictures.
+ *
+ * Bars are centred, and a dark picture edge only makes one look larger: a picture's bar is the
+ * smaller one of a pair, and the film's never larger than any picture's.
+ *
+ * \param samples the dark lines and columns at the four edges of each picture
+ * \param[out] bars the bars, zero unless OK
+ */
+inline DoviL5Scan DoviL5FromScan(const std::vector<DoviL5Offsets>& samples,
+                                 int width,
+                                 int height,
+                                 DoviL5Offsets& bars)
+{
+  constexpr int TOLERANCE = 5;
+  bars = {};
+  if (samples.empty() || width <= 0 || height <= 0)
+    return DoviL5Scan::UNCLEAR;
+
+  // the bar most pictures have, the smallest of those alike; -1 without a majority
+  const auto pick = [](const std::vector<int>& values)
+  {
+    int best = -1;
+    size_t bestCount = 0;
+    for (const int value : values)
+    {
+      const size_t count = std::count_if(values.begin(), values.end(), [value](int other)
+                                         { return other >= value && other <= value + TOLERANCE; });
+      if (count > bestCount || (count == bestCount && value < best))
+      {
+        best = value;
+        bestCount = count;
+      }
+    }
+    return bestCount * 2 >= values.size() ? best : -1;
+  };
+
+  std::vector<int> rows;
+  std::vector<int> cols;
+  for (const DoviL5Offsets& s : samples)
+  {
+    rows.push_back(std::min(s.top, s.bottom));
+    cols.push_back(std::abs(s.left - s.right) <= TOLERANCE ? std::min(s.left, s.right) : 0);
+  }
+  const int tb = pick(rows);
+  if (tb < 0)
+    return DoviL5Scan::UNCLEAR;
+  const int lr = std::max(pick(cols), 0);
+
+  for (const DoviL5Offsets& s : samples)
+  {
+    const int bar = std::min(s.top, s.bottom);
+    const int area = height - s.top - s.bottom;
+    // a letterboxed picture, not one that is dark
+    const bool boxed = std::abs(s.top - s.bottom) <= TOLERANCE && area > 0 &&
+                       int64_t{width} * 1000 <= int64_t{area} * 2900;
+    if (bar < tb - TOLERANCE || (boxed && bar > tb + std::max(TOLERANCE, height / 40)))
+      return DoviL5Scan::VARIES;
+  }
+
+  const int areaWidth = width - 2 * lr;
+  const int areaHeight = height - 2 * tb;
+  if (areaWidth <= 0 || areaHeight <= 0)
+    return DoviL5Scan::UNCLEAR;
+  const int aspect = static_cast<int>(int64_t{areaWidth} * 1000 / areaHeight);
+  if ((tb || lr) && (aspect < 1200 || aspect > 2900))
+    return DoviL5Scan::UNCLEAR;
+  bars = {tb, tb, lr, lr};
+  return DoviL5Scan::OK;
+}

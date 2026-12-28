@@ -2927,6 +2927,8 @@ const char* DoviL5ReasonName(CDoviL5Resolver::Reason reason)
       return "none in the stream: the known bars";
     case CDoviL5Resolver::Reason::ADDED:
       return "bars inside a cropped picture: the ones around it added";
+    case CDoviL5Resolver::Reason::UNCERTAIN:
+      return "unclear if for the cropped picture: the larger bars";
     case CDoviL5Resolver::Reason::UNCROPPED:
       return "written for the uncropped film: not added twice";
     case CDoviL5Resolver::Reason::INVALID:
@@ -3039,7 +3041,8 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
     const DoviL5Offsets l5 =
         m_doviL5.Resolve(source, m_doviL5Geometric, l5BarsValid,
                          {m_doviL5DetTop, m_doviL5DetBottom, m_doviL5DetLeft, m_doviL5DetRight});
-    const unsigned int reason = 1u << static_cast<unsigned int>(m_doviL5.GetReason());
+    const unsigned int reason =
+        1u << (2 * static_cast<unsigned int>(m_doviL5.GetReason()) + (l5BarsValid ? 1 : 0));
     if (l5 != source && !(m_doviL5Logged & reason))
     {
       m_doviL5Logged |= reason;

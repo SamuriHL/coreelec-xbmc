@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "AMLUtils.h"
+#include "utils/DoviL5.h"
 #include "utils/log.h"
 #include "windowing/amlogic/DisplayState.h"
 #include "windowing/amlogic/GraphicsRegime.h"
@@ -2309,10 +2310,6 @@ static std::thread s_detectThread;
 static std::mutex s_detectFileMutex; // P writes the path, V reads it at a codec open
 static std::string s_detectFilePath;
 
-// Common aspect ratios x1000 for snapping.
-static const uint32_t s_commonAR[] = {
-    1333, 1370, 1667, 1778, 1850, 1896, 2000, 2200, 2350, 2390, 2400, 2550, 2760};
-
 static constexpr int kDetectCacheCriticalPct = 40; // abort in-flight read below this
 static constexpr int kDetectCacheTargetPct = 80;   // only seek when buffer this full
 static constexpr int kDetectCacheFloorPct = 50;    // still below after waiting = too slow
@@ -2550,45 +2547,14 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     const int numSeeks = 7;
     const int maxRetries = 8;
     const uint32_t minContrast = 10;
-    uint16_t samples_top[7] = {}, samples_bottom[7] = {};
-    uint16_t samples_left[7] = {}, samples_right[7] = {};
+    std::vector<DoviL5Offsets> samples;
     int validSamples = 0;
     int lastWidth = 0, lastHeight = 0;
-    const int agreeTolerance = 5;
     uint32_t staleRow0 = UINT32_MAX, staleMid = UINT32_MAX, staleLast = UINT32_MAX;
     int staleCount = 0;
     int staleSeek = -1;
     const int maxStale = 3;
     bool staleAbort = false;
-
-    auto pickBest = [](uint16_t* v, int n) -> uint16_t {
-      uint16_t best = v[0];
-      int bestCount = 0;
-      for (int i = 0; i < n; i++)
-      {
-        int count = 0;
-        for (int j = 0; j < n; j++)
-          if (v[j] == v[i])
-            count++;
-        if (count > bestCount)
-        {
-          bestCount = count;
-          best = v[i];
-        }
-      }
-      if (bestCount >= 2)
-        return best;
-      std::sort(v, v + n);
-      return v[n / 2];
-    };
-
-    auto countSupport = [&agreeTolerance](uint16_t* v, int n, uint16_t picked) -> int {
-      int support = 0;
-      for (int i = 0; i < n; i++)
-        if (std::abs((int)v[i] - (int)picked) <= agreeTolerance)
-          support++;
-      return support;
-    };
 
     for (int s = 0; s < numSeeks && validSamples < numSeeks; s++)
     {
@@ -2788,10 +2754,7 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
         }
       }
 
-      samples_top[validSamples] = sTop;
-      samples_bottom[validSamples] = sBottom;
-      samples_left[validSamples] = sLeft;
-      samples_right[validSamples] = sRight;
+      samples.push_back({sTop, sBottom, sLeft, sRight});
       validSamples++;
       CLog::Log(LOGDEBUG, "DetectActiveArea: sample {}: T={} B={} L={} R={}", validSamples,
                 sTop, sBottom, sLeft, sRight);
@@ -2821,132 +2784,27 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
       }
     }
 
-    detTop = pickBest(samples_top, validSamples);
-    detBottom = pickBest(samples_bottom, validSamples);
-
-    // T/B consensus (majority; symmetric fallback; corroboration; else IMAX bail).
+    DoviL5Offsets bars;
+    switch (DoviL5FromScan(samples, lastWidth, lastHeight, bars))
     {
-      int required = (validSamples + 1) / 2;
-      if (required < 2)
-        required = 2;
-      int topSupport = countSupport(samples_top, validSamples, detTop);
-      int botSupport = countSupport(samples_bottom, validSamples, detBottom);
-      bool topOk = topSupport >= required;
-      bool botOk = botSupport >= required;
-      bool corroborated = !topOk && !botOk && topSupport >= 2 && botSupport >= 2 &&
-                          std::abs((int)detTop - (int)detBottom) <= agreeTolerance;
-      if (corroborated)
-        detTop = detBottom = (topSupport >= botSupport) ? detTop : detBottom;
-      else if (!topOk && !botOk && validSamples >= 3)
-      {
-        CLog::Log(LOGINFO, "DetectActiveArea: no T/B consensus - skipping");
+      case DoviL5Scan::OK:
+        break;
+      case DoviL5Scan::VARIES:
+        CLog::Log(LOGINFO, "DetectActiveArea: variable AR - skipping to avoid IMAX crop");
+        s_detectState.store(DV_DETECT_SKIP_IMAX);
+        goto cleanup;
+      case DoviL5Scan::UNCLEAR:
+        // not measured, which is not the same as no bars: those would overrule the film's L5
+        CLog::Log(LOGINFO, "DetectActiveArea: no clear picture area - skipping");
         s_detectState.store(DV_DETECT_SKIPPED);
         goto cleanup;
-      }
-      else if (topOk && !botOk)
-        detBottom = detTop;
-      else if (botOk && !topOk)
-        detTop = detBottom;
     }
-
-    // Variable-AR guard: significant bars but any sample full-frame => IMAX, bail.
-    if (detTop > 0 || detBottom > 0)
-    {
-      uint16_t minSignificant = static_cast<uint16_t>(lastHeight / 40);
-      if (detTop >= minSignificant || detBottom >= minSignificant)
-      {
-        for (int i = 0; i < validSamples; i++)
-        {
-          if (samples_top[i] <= agreeTolerance || samples_bottom[i] <= agreeTolerance)
-          {
-            CLog::Log(LOGINFO, "DetectActiveArea: variable AR - skipping to avoid IMAX crop");
-            s_detectState.store(DV_DETECT_SKIP_IMAX);
-            goto cleanup;
-          }
-        }
-      }
-    }
-
-    // the bars are centred, and a dark picture edge only makes one look larger
-    if (std::abs((int)detTop - (int)detBottom) > agreeTolerance)
-      detTop = detBottom = std::min(detTop, detBottom);
-
-    detLeft = pickBest(samples_left, validSamples);
-    detRight = pickBest(samples_right, validSamples);
-
-    // L/R: majority support AND symmetric, else drop.
-    {
-      int lrRequired = (validSamples + 1) / 2;
-      if (lrRequired < 2)
-        lrRequired = 2;
-      int leftSupport = countSupport(samples_left, validSamples, detLeft);
-      int rightSupport = countSupport(samples_right, validSamples, detRight);
-      if (leftSupport < lrRequired || rightSupport < lrRequired ||
-          (detLeft && detRight &&
-           std::abs((int)detLeft - (int)detRight) > (int)std::max(detLeft, detRight) / 10))
-        detLeft = detRight = 0;
-    }
-
-    // Validate and snap to a common aspect ratio.
-    if (detTop || detBottom || detLeft || detRight)
-    {
-      const int activeW = lastWidth - detLeft - detRight;
-      const int activeH = lastHeight - detTop - detBottom;
-      bool filmShape = false;
-      if (activeW > 0 && activeH > 0)
-      {
-        const uint32_t arX1000 = static_cast<uint32_t>(int64_t{activeW} * 1000 / activeH);
-        const uint32_t frameAR = (lastWidth * 1000) / lastHeight;
-        filmShape = arX1000 >= 1200 && arX1000 <= 2900;
-        if (filmShape)
-        {
-          uint32_t bestAR = arX1000, bestDist = UINT32_MAX;
-          for (auto ar : s_commonAR)
-          {
-            uint32_t dist = (arX1000 > ar) ? (arX1000 - ar) : (ar - arX1000);
-            if (dist < bestDist)
-            {
-              bestDist = dist;
-              bestAR = ar;
-            }
-          }
-          if (bestDist * 100 > arX1000 * 5)
-            bestAR = arX1000;
-          if (bestAR >= frameAR)
-          {
-            uint32_t snapH = (lastWidth * 1000 + bestAR / 2) / bestAR;
-            if (snapH > (uint32_t)lastHeight)
-              snapH = lastHeight;
-            uint16_t tb = static_cast<uint16_t>((lastHeight - snapH) / 2);
-            detTop = tb;
-            detBottom = tb;
-            detLeft = 0;
-            detRight = 0;
-          }
-          else
-          {
-            uint32_t snapW = (lastHeight * bestAR + 500) / 1000;
-            if (snapW > (uint32_t)lastWidth)
-              snapW = lastWidth;
-            uint16_t lr = static_cast<uint16_t>((lastWidth - snapW) / 2);
-            detLeft = lr;
-            detRight = lr;
-            detTop = 0;
-            detBottom = 0;
-          }
-          CLog::Log(LOGINFO, "DetectActiveArea: {}x{} -> T={} B={} L={} R={} ({} samples)",
-                    lastWidth, lastHeight, detTop, detBottom, detLeft, detRight, validSamples);
-        }
-      }
-      // not measured, which is not the same as no bars: those would overrule the film's L5
-      if (!filmShape)
-      {
-        CLog::Log(LOGINFO, "DetectActiveArea: T={} B={} L={} R={} is no film's shape - skipping",
-                  detTop, detBottom, detLeft, detRight);
-        s_detectState.store(DV_DETECT_SKIPPED);
-        goto cleanup;
-      }
-    }
+    detTop = static_cast<uint16_t>(bars.top);
+    detBottom = static_cast<uint16_t>(bars.bottom);
+    detLeft = static_cast<uint16_t>(bars.left);
+    detRight = static_cast<uint16_t>(bars.right);
+    CLog::Log(LOGINFO, "DetectActiveArea: {}x{} -> T={} B={} L={} R={} ({} samples)", lastWidth,
+              lastHeight, detTop, detBottom, detLeft, detRight, validSamples);
   }
 
   s_detectedTop.store(detTop);
