@@ -2774,6 +2774,19 @@ bool CWinSystemAmlogic::DestroyWindow()
 
 namespace
 {
+bool FirstStartSinceBoot()
+{
+  static const bool first = []
+  {
+    const char* const marker = "/run/kodi-started";
+    if (access(marker, F_OK) == 0)
+      return false;
+    std::ofstream{marker};
+    return true;
+  }();
+  return first;
+}
+
 // the row of resolution.ini's mode and 1000/1001 clock, when the live mode is another one
 const RESOLUTION_INFO* SavedModeRow(const std::vector<RESOLUTION_INFO>& rows,
                                     const RESOLUTION_INFO& live)
@@ -2876,13 +2889,15 @@ void CWinSystemAmlogic::RefreshResolutions()
   }
 
   // a Kodi restart finds what the last film left: its clock at the desktop's mode string, after
-  // a crash its whole mode. resolution.ini has the desktop's own
-  if (!m_wHotplug)
+  // a crash its whole mode. resolution.ini has the desktop's own. Not at Kodi's first start since
+  // the boot: the live mode is the boot's then, whoever chose it (config.ini, the kernel)
+  if (!m_wHotplug && !FirstStartSinceBoot())
     if (const RESOLUTION_INFO* saved = SavedModeRow(resolutions, curDisplay))
     {
       CLog::Log(LOGINFO, "{}: RES_DESKTOP takes {} @ {:.3f} from resolution.ini (live {} @ {:.3f})",
                 __FUNCTION__, saved->strId, saved->fRefreshRate, curDisplay.strId,
                 curDisplay.fRefreshRate);
+      m_startLiveMode = resDesktop;
       resDesktop = *saved;
     }
 

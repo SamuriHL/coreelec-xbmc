@@ -2050,6 +2050,13 @@ bool TestRejectMode(const char* name)
     }
     return result;
   }();
+  // the boot set, before W runs
+  static std::atomic_bool boot{ReadTestSwitch("outputdrive_rejectboot").has_value()};
+  if (!COutputWorker::Get().Active() && boot.exchange(false))
+  {
+    CLog::Log(LOGWARNING, "OUTPUTDRIVE: test reject of the boot set, mode {}", name);
+    return true;
+  }
   static std::atomic_int remaining{reject.second};
   if (reject.first.empty() || std::string(name).find(reject.first) == std::string::npos ||
       !COutputWorker::Get().Active())

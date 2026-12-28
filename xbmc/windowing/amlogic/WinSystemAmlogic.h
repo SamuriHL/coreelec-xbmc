@@ -283,6 +283,8 @@ protected:
   bool m_lastSetRejected{false};
   std::atomic<uint64_t> m_failedSets{0};
   bool m_outputWorkerStarted{false};
+  //! the mode that ran at Kodi's start, when RES_DESKTOP took resolution.ini's instead
+  std::optional<RESOLUTION_INFO> m_startLiveMode;
   bool m_initDummyRead{false}; //!< RefreshResolutions read "dummy_l" before W's start
   //! 5.B2-4's switch (surface epoch, C's cleared UI buffer): OUTPUT::OutputDriveOn() and no
   //! outputdrive_skip "B2-4", read once; read only after the boot set
