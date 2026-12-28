@@ -16,6 +16,7 @@
 #include "jobs/JobManager.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "windowing/WinSystem.h"
 
 #include <stdexcept>
 
@@ -98,6 +99,39 @@ public:
   }
 };
 
+//! The player asks the window system for its video sync and at its close
+class CTestWinSystem : public CWinSystemBase
+{
+public:
+  CTestWinSystem() : m_previousWinSystem(CServiceBroker::GetWinSystem())
+  {
+    CServiceBroker::RegisterWinSystem(this);
+  }
+
+  ~CTestWinSystem() override
+  {
+    if (m_previousWinSystem)
+      CServiceBroker::RegisterWinSystem(m_previousWinSystem);
+    else
+      CServiceBroker::UnregisterWinSystem();
+  }
+
+  bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override
+  {
+    return true;
+  }
+  bool ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop) override { return true; }
+  bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override
+  {
+    return true;
+  }
+  void Register(IDispResource* resource) override {}
+  void Unregister(IDispResource* resource) override {}
+
+private:
+  CWinSystemBase* m_previousWinSystem;
+};
+
 class TestVideoPlayer : public testing::Test
 {
 protected:
@@ -106,6 +140,9 @@ protected:
     CServiceBroker::RegisterJobManager(std::make_shared<CJobManager>());
   }
   static void TearDownTestSuite() { CServiceBroker::UnregisterJobManager(); }
+
+private:
+  CTestWinSystem m_winSystem;
 };
 
 TEST_F(TestVideoPlayer, GetPreviousBookmark)
