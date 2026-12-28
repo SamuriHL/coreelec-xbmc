@@ -234,6 +234,7 @@ struct SPresentResult
   // 5.G2 GT-4, the released frame (newFrame)
   uint64_t overlaySerial = 0; //!< 0: its overlays do not travel with it
   unsigned int segmentGen = 0;
+  bool repeat = false; //!< newFrame is the picture on screen again, not queued
   int64_t qbufIndex = -1; //!< amlvideo's running v4l2 index; -1: not queued on the path
   bool graphicsWithheld = false; //!< START to T0 or a held start: C commits no timed graphics
 };

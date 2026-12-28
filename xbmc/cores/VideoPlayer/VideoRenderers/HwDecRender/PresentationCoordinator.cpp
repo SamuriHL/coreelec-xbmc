@@ -3592,14 +3592,18 @@ bool CPresentationCoordinator::RunVideoTick(SPresentTick& tick)
   {
     m_gtTarget = GRAPHICSTICK::TestDelay1() ? m_gtReleased[1] : m_gtReleased[0];
     m_gtWithheld = result.graphicsWithheld;
-    if (result.newFrame && tick.vblankNs && result.qbufShown && result.qbufIndex >= 0)
+    // a repeated picture (a still, the last one of a file) brings its own graphics
+    const bool repeat = result.repeat && m_gtReleased[0].valid;
+    if (result.newFrame && tick.vblankNs &&
+        (repeat || (result.qbufShown && result.qbufIndex >= 0)))
     {
+      const int64_t qbuf = repeat ? m_gtReleased[0].qbuf : result.qbufIndex;
       m_gtReleased[1] = m_gtReleased[0];
-      m_gtReleased[0] = {result.overlaySerial, result.qbufIndex, tick.seq, true};
+      m_gtReleased[0] = {result.overlaySerial, qbuf, tick.seq, true};
       GRAPHICSTICK::SReleased released;
       released.serial = result.overlaySerial;
       released.segmentGen = result.segmentGen;
-      released.qbuf = result.qbufIndex;
+      released.qbuf = qbuf;
       released.tick = tick.seq;
       if (auto* aml = dynamic_cast<CRendererAML*>(renderer.get()))
         released.rects.valid =

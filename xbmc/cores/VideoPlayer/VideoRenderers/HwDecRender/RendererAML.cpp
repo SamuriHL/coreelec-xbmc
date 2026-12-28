@@ -849,16 +849,21 @@ void CRendererAML::PresentFrameOnC(int index,
                                    std::shared_ptr<CAMLCodec>& codec,
                                    bool& shown,
                                    bool startPicture,
-                                   int64_t* qbuf)
+                                   int64_t* qbuf,
+                                   bool* repeat)
 {
   shown = false;
   CAMLVideoBuffer* amli = dynamic_cast<CAMLVideoBuffer*>(m_buffers[index].videoBuffer);
-  if (!amli || !amli->m_amlCodec)
+  if (!amli)
     return;
 
   uint64_t pts = amli->m_omxPts;
-  if (IsRepeat(pts, amli->m_amlCodec))
+  if (!amli->m_amlCodec || IsRepeat(pts, amli->m_amlCodec))
+  {
+    if (repeat)
+      *repeat = pts == m_prevVPts;
     return;
+  }
 
   // 5.E3: the first-frame drop is off for the engaged open's first release (RM's
   // m_txFirstRelease); kept for legacy and a mid-play renderer rebuild
