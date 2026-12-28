@@ -781,6 +781,17 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   const bool afterBootSet = m_outputWorkerStarted;
   if (!CWinSystemAmlogic::CreateNewWindow(name, fullScreen, res))
   {
+    // Kodi's first set to resolution.ini's mode: the mode that runs is better than no Kodi
+    if (!afterBootSet && m_startLiveMode &&
+        &res == &CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP))
+    {
+      RESOLUTION_INFO live = *m_startLiveMode;
+      m_startLiveMode.reset();
+      CLog::Log(LOGWARNING, "CWinSystemAmlogicGLESContext::{}: mode {} refused, starting on {}",
+                __FUNCTION__, res.strId, live.strId);
+      res = live;
+      return CreateNewWindow(name, fullScreen, res);
+    }
     // a rejected set: the live mode runs on, so the GUI comes back on it (C has no cleared
     // buffer for this epoch, as for an unparked set)
     if (!afterBootSet || !m_lastSetRejected || dark)
@@ -3761,9 +3772,9 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
   // leaked count): main stops waiting for a flip that may never come
   if (swapped && m_guiLockCap && m_guiLocked >= m_guiLockCap)
   {
-    CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI swap succeeded holding {} buffers: limit {} cleared",
+    CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI swap succeeded holding {} buffers: limit {} raised",
               m_guiLocked, m_guiLockCap);
-    m_guiLockCap = 0;
+    m_guiLockCap = m_guiLocked + 1;
   }
   if (!swapped)
     GuiFrameLost(swapError == EGL_BAD_ALLOC ? m_guiLocked : 0);
@@ -3790,6 +3801,9 @@ bool CWinSystemAmlogicGLESContext::SubmitGuiFrame()
     bo = nullptr;
     GuiFrameLost(known);
   }
+  else if (bo)
+    m_guiLostInRow = 0;
+  m_guiDrawnFull = false;
   const auto buildAt = m_renderGate.Tracking() ? SRenderGateProbe::Clock::now()
                                                : SRenderGateProbe::Clock::time_point{};
   drmModeAtomicReqPtr req = nullptr;
@@ -4138,9 +4152,11 @@ void CWinSystemAmlogicGLESContext::ClearOverlayPlane()
 
   for (int i = 0; i < 3; i++)
   {
-    BeginGuiDraw();
-    glClear(GL_COLOR_BUFFER_BIT);
-    PresentRender(true, false);
+    if (BeginGuiDraw())
+    {
+      glClear(GL_COLOR_BUFFER_BIT);
+      PresentRender(true, false);
+    }
     DrmVsync();
   }
 
@@ -4239,20 +4255,28 @@ void CWinSystemAmlogicGLESContext::ResetGuiLockCap(int width, int height, uint32
     m_guiLockCap = width > 1920 && height > 1080 ? GUI_DRAW_CAP - 1 : GUI_DRAW_CAP;
   }
   m_guiLockCapSurface = surface;
+  m_guiDrawnFull = false;
+  m_guiStarvedSince.reset();
+  m_guiRetryAt = {};
+  m_guiLostInRow = 0;
 }
 
 void CWinSystemAmlogicGLESContext::GuiFrameLost(int held)
 {
   // held: the buffers held when Mali had none to draw into (0: lost for another reason)
   static uint64_t s_lost = 0;
-  if (++s_lost <= 5 || s_lost % 100 == 0)
+  if (++s_lost <= 20 || s_lost % 100 == 0)
     CLog::Log(LOGINFO, "CWinSystemAmlogic: GUI frame lost holding {} buffers, n={}", held, s_lost);
-  if (held > 0 && (!m_guiLockCap || held < m_guiLockCap))
+  // one buffer is always on screen: a limit of one would never be met
+  if (held > 1 && (!m_guiLockCap || held < m_guiLockCap))
   {
     m_guiLockCap = held;
     CLog::Log(LOGINFO, "CWinSystemAmlogic: main draws holding fewer than {} GUI buffers from now on",
               held);
   }
+  // a shortage that lasts: once in a while, not with every pass
+  if (++m_guiLostInRow > 3)
+    m_guiRetryAt = std::chrono::steady_clock::now() + 500ms;
   // nothing else may change on screen: draw it again. Twice, as Mali also drops the frame after a
   // failed swap
   m_guiRepaintFrames = std::max(m_guiRepaintFrames, 2);
@@ -4264,8 +4288,8 @@ bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()
   // drawn while C holds every buffer of the surface and Mali has no memory for one more (native
   // 4K: two buffers), the frame has nowhere to go and is lost: the swap fails (EGL_BAD_ALLOC), or
   // succeeds with an old picture if a buffer came back since. On the S6 the next draw can crash.
-  // Stock never draws then: its flip blocks main. Here main waits for C's next flip instead, at
-  // most a few frames, then draws as before
+  // Stock never draws then: its flip blocks main. Here main waits for C's next flip instead, and
+  // skips the pass without one (a commit can block for two periods, C is parked in a mode set)
   if (!m_coordinator || !m_guiLockCap || m_guiLocked < m_guiLockCap || IsHotplugPending() ||
       !IsPresentationReady())
     return true;
@@ -4284,8 +4308,8 @@ bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()
     {
       if (++s_timeouts <= 5 || s_timeouts % 100 == 0)
         CLog::Log(LOGINFO,
-                  "CWinSystemAmlogic: no GUI buffer back after {} ms (holding {}), drawing anyway "
-                  "(waits={} timeouts={})",
+                  "CWinSystemAmlogic: no GUI buffer back after {} ms (holding {}), waits={} "
+                  "timeouts={}",
                   GUI_BUFFER_WAIT.count(), m_guiLocked, s_waits, s_timeouts);
       return false;
     }
@@ -4294,17 +4318,34 @@ bool CWinSystemAmlogicGLESContext::WaitForGuiBuffer()
   return true;
 }
 
-void CWinSystemAmlogicGLESContext::BeginGuiDraw()
+bool CWinSystemAmlogicGLESContext::BeginGuiDraw()
 {
-  WaitForGuiBuffer();
-  m_guiDrawnFull = m_coordinator && m_amlGBMUtils &&
-                   m_guiLocked >= std::max(m_amlGBMUtils->KnownBuffers(), 1);
+  const auto now = std::chrono::steady_clock::now();
+  if (now < m_guiRetryAt)
+  {
+    KODI::TIME::Sleep(10ms);
+    return false;
+  }
+  if (WaitForGuiBuffer())
+    m_guiStarvedSince.reset();
+  else
+  {
+    // a count that is wrong must not stop the GUI for good: one try a second
+    if (!m_guiStarvedSince)
+      m_guiStarvedSince = now;
+    if (now - *m_guiStarvedSince < 1s)
+      return false;
+    m_guiStarvedSince = now;
+    CLog::Log(LOGWARNING, "CWinSystemAmlogic: no GUI buffer for 1 s, drawing without");
+  }
+  m_guiDrawnFull |= m_coordinator && m_amlGBMUtils &&
+                    m_guiLocked >= std::max(m_amlGBMUtils->KnownBuffers(), 1);
+  return true;
 }
 
 bool CWinSystemAmlogicGLESContext::BeginRender()
 {
-  BeginGuiDraw();
-  if (!CRenderSystemGLES::BeginRender())
+  if (!BeginGuiDraw() || !CRenderSystemGLES::BeginRender())
     return false;
 
   if (m_wHotplug.load())

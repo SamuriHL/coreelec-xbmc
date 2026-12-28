@@ -168,15 +168,19 @@ private:
   // the most GUI buffers main may hold when it draws: GUI_DRAW_CAP, or fewer once a frame was
   // lost holding this many (native 4K: Mali cannot allocate a third buffer). 0 = no limit
   int m_guiLockCap{0};
-  // the frame was drawn with every buffer of the surface held: only a new one can take it
+  // drawn into, since the last swap, with every buffer of the surface held: only a new one can
+  // take the frame
   bool m_guiDrawnFull{false};
   void GuiFrameLost(int held);
   // the surface the limit was learned on: kept across rebuilds of the same size and format
   uint64_t m_guiLockCapSurface{0};
   void ResetGuiLockCap(int width, int height, uint32_t format);
   bool WaitForGuiBuffer();
-  //! before the first GL call of every frame that is swapped
-  void BeginGuiDraw();
+  //! before the first GL call of every frame that is swapped; false: no buffer, do not draw
+  bool BeginGuiDraw();
+  int m_guiLostInRow{0}; //!< frames lost since the last one that was submitted
+  std::optional<std::chrono::steady_clock::time_point> m_guiStarvedSince;
+  std::chrono::steady_clock::time_point m_guiRetryAt; //!< no drawing before this
   //! 5.B2-1 log only: m_guiLocked at the last surface detach; the set whose count is logged
   //! after its repaint frames
   int m_guiDiscarded{0};
