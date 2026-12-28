@@ -2541,9 +2541,10 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     }
   }
 
-  // Sample at 7 spread positions; retry at +1% to escape fades/title cards.
+  // Sample at 7 spread positions; retry at +1% to escape fades/title cards. Not at the start:
+  // a studio logo has its own shape.
   {
-    const int seekPercents[] = {0, 15, 30, 45, 60, 75, 88};
+    const int seekPercents[] = {5, 15, 30, 45, 60, 75, 88};
     const int numSeeks = 7;
     const int maxRetries = 8;
     const uint32_t minContrast = 10;
