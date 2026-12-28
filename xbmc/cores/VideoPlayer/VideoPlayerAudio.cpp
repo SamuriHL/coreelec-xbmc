@@ -472,7 +472,9 @@ void CVideoPlayerAudio::Process()
                 pts / DVD_TIME_BASE, m_messageQueue.GetLevel(), m_audioSink.GetDelay() / DVD_TIME_BASE);
 
       double delay = m_audioSink.GetDelay();
-      const bool flushed = pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE;
+      // delayed audio starts with the sound from before pts
+      const double early = std::max(0.0, -m_pClock->GetAudioOffset());
+      const bool flushed = pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE + early;
       if (flushed)
       {
         m_audioSink.Flush();
