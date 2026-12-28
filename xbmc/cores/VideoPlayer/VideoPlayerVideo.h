@@ -63,6 +63,7 @@ public:
   bool HasData() const override;
   double GetQueuedSeconds() const override { return m_messageQueue.GetTimeSize(); }
   bool IsEnding() const override { return m_ending; }
+  void HoldLastPicture() override { m_holdLast = true; }
   bool IsInited() const override;
   bool IsPlayerRunning() const override { return CThread::IsRunning(); }
   void SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority = 0) override;
@@ -253,6 +254,7 @@ protected:
   std::shared_ptr<CDVDMsg> m_startPendingMsg; //!< its PLAYER_STARTED
   std::shared_ptr<CDVDMsgGeneralSynchronize> m_pendingSync;
   std::atomic_bool m_ending{false}; //!< the end-of-file drain is queued or running
+  std::atomic_bool m_holdLast{false};
   bool m_inputEnded = false; //!< the drain that runs, or ran last, is that one
   bool m_draining = false;
   std::atomic_bool m_rewindStalled;

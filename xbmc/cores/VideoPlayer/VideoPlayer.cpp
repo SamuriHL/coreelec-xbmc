@@ -2886,8 +2886,11 @@ bool CVideoPlayer::FileEnded() const
 // out first. Ends when nothing moves for a second, whatever holds it.
 void CVideoPlayer::WaitLastPicture()
 {
-  if (m_CurrentVideo.id < 0 || !FileEnded())
+  // a start that never came has nothing to play out
+  if (m_CurrentVideo.id < 0 || !FileEnded() ||
+      m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC)
     return;
+  m_VideoPlayerVideo->HoldLastPicture();
 
   int lastQueued = -1;
   double lastPts = DVD_NOPTS_VALUE;

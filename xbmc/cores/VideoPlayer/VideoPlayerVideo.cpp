@@ -208,6 +208,7 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint,
   m_drainFlushed = false;
   m_ending = false;
   m_inputEnded = false;
+  m_holdLast = false;
 
   m_processInfo.GetVideoBufferManager().ReleasePools();
 
@@ -671,8 +672,10 @@ void CVideoPlayerVideo::Process()
       // and the freeze on here, is a starvation, not a still: the last picture holds, as on a
       // real player (the repeats' invented pts, 4 frames on, put the resume ahead of the real
       // frames still in the decoder). Held until the next packet or a flush.
-      // after the last picture of a file, nothing is repeated
-      if (m_inputEnded || (!m_stalled && (m_stillHeld || StarveHoldsPicture(timeout))))
+      // at the end of a file nothing is repeated once the audio is done: until then the repeats
+      // carry the subtitles
+      if ((m_inputEnded && m_holdLast) ||
+          (!m_stalled && (m_stillHeld || StarveHoldsPicture(timeout))))
       {
         m_idleSince = std::chrono::steady_clock::now();
         continue;

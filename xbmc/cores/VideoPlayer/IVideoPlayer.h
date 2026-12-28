@@ -153,6 +153,8 @@ public:
   virtual bool IsEOS() { return false; };
   //! the file has ended and its last pictures are still to come
   virtual bool IsEnding() const { return false; }
+  //! the file's audio is done too: the last picture is not repeated any more
+  virtual void HoldLastPicture() {}
   virtual bool SupportsExtention() const = 0;
   virtual int  GetDataLevel() const = 0;
   //! the queued packets' time in seconds
