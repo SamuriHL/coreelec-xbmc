@@ -207,6 +207,32 @@ TEST_F(TestJobQueue, WaitForCompletionReturnsOnceCancellingLeavesNothingQueued)
   EXPECT_TRUE(queue.WaitForCompletion(NOT_IDLE));
 }
 
+TEST_F(TestJobQueue, FinishesWhenItsJobIsMergedWithAnotherQueues)
+{
+  class SameJob : public BlockingJob
+  {
+  public:
+    using BlockingJob::BlockingJob;
+    bool Equals(const CJob* job) const override { return dynamic_cast<const SameJob*>(job); }
+  };
+
+  CJobQueue first{false, 1, CJob::PRIORITY_LOW};
+  CJobQueue second{false, 1, CJob::PRIORITY_LOW};
+
+  BlockingJob::Shared shared;
+  const Releaser releaser{shared};
+  ASSERT_TRUE(first.AddJob(new SameJob(shared)));
+  ASSERT_TRUE(poll([&shared]() { return shared.started == 1; }));
+
+  // merged with the running one: the second queue has it now, a third one is a duplicate there
+  ASSERT_TRUE(second.AddJob(new SameJob(shared)));
+  EXPECT_FALSE(second.AddJob(new SameJob(shared)));
+
+  shared.release = true;
+  EXPECT_TRUE(second.WaitForCompletion(std::chrono::seconds(5)));
+  EXPECT_EQ(shared.started, 1);
+}
+
 TEST_F(TestJobQueue, DestructionWaitsForACallbackInProgress)
 {
   HeldInCallbackJob::Shared shared;

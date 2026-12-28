@@ -171,7 +171,10 @@ void CJobManager::CancelJobs()
   }
 }
 
-unsigned int CJobManager::AddJob(CJob* job, IJobCallback* callback, CJob::PRIORITY priority)
+unsigned int CJobManager::AddJob(CJob* job,
+                                 IJobCallback* callback,
+                                 CJob::PRIORITY priority,
+                                 CJob** kept)
 {
   std::unique_lock lock(m_section);
 
@@ -187,6 +190,8 @@ unsigned int CJobManager::AddJob(CJob* job, IJobCallback* callback, CJob::PRIORI
   if (it != m_jobQueue[priority].end())
   {
     it->AddCallback(callback);
+    if (kept)
+      *kept = it->GetJob();
     delete job;
     return it->GetId();
   }
@@ -200,6 +205,8 @@ unsigned int CJobManager::AddJob(CJob* job, IJobCallback* callback, CJob::PRIORI
   if (procIt != m_processing.end())
   {
     procIt->AddCallback(callback);
+    if (kept)
+      *kept = procIt->GetJob();
     delete job;
     return procIt->GetId();
   }

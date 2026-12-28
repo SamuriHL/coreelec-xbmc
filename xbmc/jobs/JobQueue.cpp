@@ -116,7 +116,10 @@ void CJobQueue::QueueNextJob()
   while (!m_jobQueue.empty() && m_processing.size() < m_jobsAtOnce)
   {
     CJobPointer& job = m_jobQueue.back();
-    job.SetId(CServiceBroker::GetJobManager()->AddJob(job.GetJob(), this, m_priority));
+    // an equal job of someone else's takes the place of ours, which is then gone
+    CJob* kept = job.GetJob();
+    job.SetId(CServiceBroker::GetJobManager()->AddJob(kept, this, m_priority, &kept));
+    job.SetJob(kept);
     if (job.GetId() > 0)
       m_processing.emplace_back(job);
     m_jobQueue.pop_back();

@@ -54,13 +54,15 @@ public:
    \param job a pointer to the job to add. The job should be subclassed from CJob
    \param callback a pointer to an IJobCallback instance to receive job progress and completion notices.
    \param priority the priority that this job should run at.
+   \param[out] kept set to the equal job already there if there is one; the passed one is destroyed.
    \return On success, a unique identifier for this job, to be used with other interaction, 0 otherwise.
    In case of failure, the passed CJob object will be deleted before returning from this method.
    \sa CJob, IJobCallback, CancelJob()
    */
   unsigned int AddJob(CJob* job,
                       IJobCallback* callback,
-                      CJob::PRIORITY priority = CJob::PRIORITY_LOW);
+                      CJob::PRIORITY priority = CJob::PRIORITY_LOW,
+                      CJob** kept = nullptr);
 
   /*!
    \brief Add a function f to this job manager for asynchronous execution.

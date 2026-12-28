@@ -160,6 +160,7 @@ private:
     }
 
     CJob* GetJob() const { return m_job; }
+    void SetJob(CJob* job) { m_job = job; }
     unsigned int GetId() const { return m_id; }
     void SetId(unsigned int jobId) { m_id = jobId; }
 
