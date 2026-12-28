@@ -2330,10 +2330,11 @@ bool CDiscDirectoryHelper::GetEpisodePlaylists(
   // Ask the disc's own HDMV menu which playlists are the episodes (scanned
   // once per disc, cached - including a "stated nothing" answer). When the
   // menu states a usable list it replaces the duration guessing below.
+  // Without the disc cache (unit tests) there is no disc to ask.
+  if (const auto cache{CServiceBroker::GetBlurayDiscCache()})
   {
     const std::string& discPath{url.GetHostName()};
     CHDMVMenuNavigator::MenuStatedEpisodes menuStated;
-    const auto cache{CServiceBroker::GetBlurayDiscCache()};
     // The capability registers are the box's and the sink's: until a player
     // has published them, publish what its open would, so the first scan
     // does not run on the defaults and the open finds nothing to clear.
