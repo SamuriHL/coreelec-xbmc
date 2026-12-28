@@ -753,9 +753,12 @@ bool CWinSystemAmlogicGLESContext::CreateNewWindow(const std::string& name,
   if (m_force_mode_switch)
     CLog::Log(LOGDEBUG, "CWinSystemAmlogicGLESContext::{}: force mode switch", __FUNCTION__);
 
-  // a content start takes the content's 1000/1001 rate (24/30/60 families only)
+  // a content start takes the content's 1000/1001 rate (24/30/60 families only), Kodi's start
+  // resolution.ini's: a film before it can have left the other clock at the same mode string
   const float familyRate = std::round(res.fRefreshRate);
-  m_frac_reclock = force_mode_switch_by_fractional_rate && aml_frac_reclock_request() &&
+  const bool savedStart = !m_outputWorkerStarted && m_startLiveMode.has_value();
+  m_frac_reclock = force_mode_switch_by_fractional_rate &&
+                   (aml_frac_reclock_request() || savedStart) &&
                    (familyRate == 24.0f || familyRate == 30.0f || familyRate == 60.0f);
   if (shadow)
   {
