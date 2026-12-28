@@ -1229,7 +1229,12 @@ void CRenderer::LoadSettings()
 {
   const auto settings{CServiceBroker::GetSettingsComponent()->GetSubtitlesSettings()};
   m_subtitleHorizontalAlign = settings->GetHorizontalAlignment();
-  m_subtitleAlign = settings->GetAlignment();
+  // a position set with the shift keys stays when another setting changes
+  const auto align = settings->GetAlignment();
+  const float margin = settings->GetVerticalMarginPerc();
+  const bool moved = !m_overlayStyle || align != m_subtitleAlign || margin != m_loadedMargin;
+  m_subtitleAlign = align;
+  m_loadedMargin = margin;
   SPictureLook look;
   look.scale = settings->GetPictureSize() / 100.0f;
   look.up = settings->GetPicturePosition() / 100.0f;
@@ -1240,7 +1245,8 @@ void CRenderer::LoadSettings()
     m_pictureLook = look;
     MarkDirty();
   }
-  ResetSubtitlePosition();
+  if (moved)
+    ResetSubtitlePosition();
 }
 
 void CRenderer::UpdateSubtitleStyleAndPosition(SubtitleResolution& resolution)

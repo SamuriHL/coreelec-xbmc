@@ -373,6 +373,7 @@ namespace OVERLAY {
     // or a PositonResInfoState value for deferred processing
     int m_subtitlePosResInfo{POSRESINFO_UNSET};
     int m_subtitleVerticalMargin{0};
+    float m_loadedMargin{0.0f}; //!< the margin setting the position was last set from
     SPictureLook m_pictureLook;
     bool m_saveSubtitlePosition{false}; // To save subtitle position permanently
     KODI::SUBTITLES::HorizontalAlign m_subtitleHorizontalAlign{
