@@ -89,3 +89,44 @@ const NalPacketTest nalPackets[] = {
 // clang-format on
 
 INSTANTIATE_TEST_SUITE_P(NalPackets, TestBitstreamConverter, testing::ValuesIn(nalPackets));
+
+// A dual-layer access unit goes out without the end markers of either layer: a marker ahead of the
+// enhancement layer costs the decoder the pictures after it
+TEST(TestBitstreamConverterDualLayer, DropsEndMarkers)
+{
+  CBitstreamConverter converter;
+  // the shape of a stream that is Annex B already
+  std::vector<uint8_t> extradata{0, 0, 0, 1, 0x40, 1, 0x0c};
+  extradata.resize(32);
+  converter.Open(AV_CODEC_ID_HEVC, extradata.data(), static_cast<int>(extradata.size()), true);
+
+  std::vector<uint8_t> base{0, 0, 0, 1, 0x40, 1, 0x0c,        // VPS
+                            0, 0, 0, 1, 0x42, 1, 0x0d,        // SPS
+                            0, 0, 0, 1, 0x44, 1, 0x0e,        // PPS
+                            0, 0, 0, 1, 0x02, 1, 0xaa,        // slice
+                            0, 0, 0, 1, 0x48, 1,              // end of sequence
+                            0, 0, 0, 1, 0x4a, 1};             // end of bitstream
+  std::vector<uint8_t> enhancement{0, 0, 0, 1, 0x02, 1, 0xbb, // slice
+                                   0, 0, 0, 1, 0x48, 1,       // end of sequence
+                                   0, 0, 0, 1, 0x4a, 1};      // end of bitstream
+  const int baseSize = static_cast<int>(base.size());
+  const int enhancementSize = static_cast<int>(enhancement.size());
+  base.resize(base.size() + AV_INPUT_BUFFER_PADDING_SIZE);
+  enhancement.resize(enhancement.size() + AV_INPUT_BUFFER_PADDING_SIZE);
+  ASSERT_TRUE(converter.Convert(base.data(), baseSize, enhancement.data(), enhancementSize));
+
+  // each NAL's type, and for a wrapped enhancement unit (63) the type inside
+  const uint8_t* data = converter.GetConvertBuffer();
+  const int size = converter.GetConvertSize();
+  ASSERT_NE(nullptr, data);
+  std::vector<int> types;
+  for (int i = 0; i + 3 < size; i++)
+    if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)
+    {
+      const int type = (data[i + 3] >> 1) & 0x3f;
+      types.push_back(type);
+      if (type == 63 && i + 5 < size)
+        types.push_back((data[i + 5] >> 1) & 0x3f);
+    }
+  EXPECT_EQ((std::vector<int>{32, 33, 34, 1, 63, 1}), types);
+}

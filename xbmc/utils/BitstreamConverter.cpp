@@ -1355,7 +1355,8 @@ bool CBitstreamConverter::Convert(uint8_t *pData_bl, int iSize_bl, uint8_t *pDat
       // starts a new coded video sequence regardless, so nothing downstream needs
       // the EOS to know the sequence ended. AVC keeps its existing relocation.
       const bool isEndOfSequence = (m_codec == AV_CODEC_ID_HEVC)
-                                       ? (nal_type == HEVC_NAL_EOS_NUT)
+                                       ? (nal_type == HEVC_NAL_EOS_NUT ||
+                                          nal_type == HEVC_NAL_EOB_NUT)
                                        : (nal_type == AVC_NAL_END_SEQUENCE);
       if (!isEndOfSequence)
         BitstreamAllocAndCopy(&m_convertBuffer, &offset, buf, size, nal_type);
@@ -1418,7 +1419,7 @@ bool CBitstreamConverter::Convert(uint8_t *pData_bl, int iSize_bl, uint8_t *pDat
           dovi_data_free(rpu_data);
 #endif
       }
-      else if (nal_type == HEVC_NAL_EOS_NUT)
+      else if (nal_type == HEVC_NAL_EOS_NUT || nal_type == HEVC_NAL_EOB_NUT)
       {
         // Same end-of-sequence, on the enhancement layer. It arrives on both
         // layers at a branch and is re-wrapped as UNSPEC63 here, so it has to be
