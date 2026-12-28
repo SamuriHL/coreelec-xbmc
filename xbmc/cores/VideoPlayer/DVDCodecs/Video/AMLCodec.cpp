@@ -3954,7 +3954,8 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
   }
   // frame mode: every access unit is complete, so the end is told at once
   const bool frameEnd = m_drain && m_drainInputEnd && !streambuffer;
-  if (frameEnd && !m_decoderEos)
+  // (not to a decoder a seek has just reset: its next input would reset it again)
+  if (frameEnd && !m_decoderEos && !m_no_data_since_reset)
   {
     SignalDecoderEos();
     m_drainInputMoved = std::chrono::steady_clock::now();

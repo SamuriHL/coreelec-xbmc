@@ -649,7 +649,15 @@ protected:
   //! true while a held disc boundary waits for the old streams to finish starting
   bool WaitStartAtBoundary();
   bool FileEnded() const;
-  void WaitLastPicture();
+  //! an ended file's pictures still to be shown; asked again and again until false
+  bool LastPicturesOwed();
+  struct SLastPictures
+  {
+    std::chrono::steady_clock::time_point start, moved;
+    int queued{-1};
+    double pts{DVD_NOPTS_VALUE};
+  };
+  std::optional<SLastPictures> m_lastPictures;
   //! start order design §3: a stream set's audio and start wait for its output mode
   void ArmStartGate(const char* where);
   void CheckStartGate();

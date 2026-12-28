@@ -2884,45 +2884,48 @@ bool CVideoPlayer::FileEnded() const
 
 // The close drops the pictures that wait for their time: at the end of a file they play
 // out first. Ends when nothing moves for a second, whatever holds it.
-void CVideoPlayer::WaitLastPicture()
+bool CVideoPlayer::LastPicturesOwed()
 {
   // a start that never came has nothing to play out
   if (m_CurrentVideo.id < 0 || !FileEnded() ||
-      m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC)
-    return;
-  m_VideoPlayerVideo->HoldLastPicture();
+      m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC || m_bAbortRequest || m_displayLost)
+    return false;
 
-  int lastQueued = -1;
-  double lastPts = DVD_NOPTS_VALUE;
-  auto moved = std::chrono::steady_clock::now();
-  const auto start = moved;
-  while (!m_bAbortRequest && !m_displayLost && m_playSpeed == DVD_PLAYSPEED_NORMAL &&
-         !m_clock.IsPaused())
+  const auto now = std::chrono::steady_clock::now();
+  if (!m_lastPictures)
   {
-    int late, queued, discard;
-    double pts;
-    m_renderManager.GetStats(late, pts, queued, discard);
-    double next = 0.0, step = 0.0;
-    const bool shown = queued == 0 && (!m_renderManager.GetResumePts(next, step) ||
-                                       m_clock.GetClock() >= next);
-    if (shown && !m_VideoPlayerVideo->IsEnding())
-      break;
-    const auto now = std::chrono::steady_clock::now();
-    if (queued != lastQueued || pts != lastPts)
-      moved = now;
-    else if (now - moved > 1s)
-    {
-      CLog::Log(LOGWARNING, "VideoPlayer: the last pictures do not come, {} queued", queued);
-      break;
-    }
-    lastQueued = queued;
-    lastPts = pts;
-    CThread::Sleep(5ms);
+    m_VideoPlayerVideo->HoldLastPicture();
+    m_lastPictures = SLastPictures{now, now};
   }
-  CLog::Log(LOGINFO, "VideoPlayer: file ended, last pictures played out in {} ms",
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - start)
-                .count());
+  SLastPictures& last = *m_lastPictures;
+  if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
+  {
+    last.moved = now;
+    return true;
+  }
+  if (m_playSpeed != DVD_PLAYSPEED_NORMAL || m_clock.IsPaused())
+    return false;
+
+  int late, queued, discard;
+  double pts;
+  m_renderManager.GetStats(late, pts, queued, discard);
+  double next = 0.0, step = 0.0;
+  const bool shown = queued == 0 && (!m_renderManager.GetResumePts(next, step) ||
+                                     m_clock.GetClock() >= next);
+  if (queued != last.queued || pts != last.pts)
+    last.moved = now;
+  const bool stuck = now - last.moved > 1s;
+  if (stuck)
+    CLog::Log(LOGWARNING, "VideoPlayer: the last pictures do not come, {} queued", queued);
+  if (stuck || (shown && !m_VideoPlayerVideo->IsEnding()))
+  {
+    CLog::Log(LOGINFO, "VideoPlayer: file ended, last pictures played out in {} ms",
+              std::chrono::duration_cast<std::chrono::milliseconds>(now - last.start).count());
+    return false;
+  }
+  last.queued = queued;
+  last.pts = pts;
+  return true;
 }
 
 bool CVideoPlayer::WaitStartAtBoundary()
@@ -9636,12 +9639,20 @@ void CVideoPlayer::Process()
         CThread::Sleep(100ms);
         continue;
       }
+      // the last pictures play out in this loop, so that a seek, a pause or another file still work
+      if (LastPicturesOwed())
+      {
+        CThread::Sleep(5ms);
+        continue;
+      }
 
       if (!m_pInputStream->IsEOF())
         CLog::Log(LOGINFO, "{} - eof reading from demuxer", __FUNCTION__);
 
       break;
     }
+
+    m_lastPictures.reset(); // not at the end, or a seek went back from it
 
     // Drop the packets the demuxer replays after a subtitle stream change
     if (IsReplayedPacket(pStream, pPacket))
@@ -12193,7 +12204,6 @@ void CVideoPlayer::OnExit()
   m_VideoPlayerAudio->SetStartGated(false);
   if (IAE* ae = CServiceBroker::GetActiveAE())
     ae->SetStartGate(false);
-  WaitLastPicture();
   {
     CTxDrainSite txSite(m_txDrainSite, "OnExit");
     CloseStream(m_CurrentVideo, !m_bAbortRequest);
