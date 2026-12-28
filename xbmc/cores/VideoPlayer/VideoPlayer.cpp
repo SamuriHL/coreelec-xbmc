@@ -1221,6 +1221,7 @@ void CVideoPlayer::ApplyFileFlags(const SPlayerFileFlags& f)
   m_heldStartEnabled = f.heldStart;
   m_startGateEnabled = f.startGate;
   m_scheduledStart = f.scheduledStart;
+  m_landingDelay = 0.0;
   m_seamByPos = f.seamByPos;
   m_earlyGlide = f.earlyGlide;
   m_recueEnabled = f.recue;
@@ -2890,10 +2891,19 @@ bool CVideoPlayer::LandsAudio() const
 
 double CVideoPlayer::LandingAudioDelay()
 {
-  if (!LandsAudio())
+  if (!LandsAudio() || m_CurrentAudio.id < 0)
     return 0.0;
   return std::max({0.0, -m_clock.GetAudioOffset(),
                    DVD_MSEC_TO_TIME(m_renderManager.GetLatencyTweak()) - m_requestedAudioOffset});
+}
+
+// Delayed sound of a start at time (ms) lies before it, maybe before the keyframe too
+double CVideoPlayer::LandingReadAhead(double time)
+{
+  if (m_pInputStream->GetIPosTime())
+    return 0.0;
+  const double early = std::min<double>(DVD_TIME_TO_MSEC(LandingAudioDelay()), std::max(time, 0.0));
+  return early < 100.0 ? 0.0 : early;
 }
 
 // The close drops the pictures that wait for their time: at the end of a file they play
@@ -8862,8 +8872,19 @@ void CVideoPlayer::Prepare(bool nextFile)
     double startpts = DVD_NOPTS_VALUE;
     if (m_pDemuxer)
     {
-      if (m_pDemuxer->SeekTime(starttime.count(), true, &startpts))
+      const double early = LandingReadAhead(starttime.count());
+      if (m_pDemuxer->SeekTime(starttime.count() - early, true, &startpts))
+      {
         CLog::Log(LOGDEBUG, "{} - starting demuxer from: {}", __FUNCTION__, starttime.count());
+        // the pictures read for the delayed sound alone are not shown, as after an exact seek
+        if (early > 0.0 && startpts != DVD_NOPTS_VALUE)
+        {
+          m_landingDelay = LandingAudioDelay();
+          m_CurrentVideo.startpts = startpts + DVD_MSEC_TO_TIME(early);
+          m_CurrentAudio.startpts =
+              m_CurrentVideo.startpts - DVD_MSEC_TO_TIME(500) - m_landingDelay;
+        }
+      }
       else
         CLog::Log(LOGDEBUG, "{} - failed to start demuxing from: {}", __FUNCTION__,
                   starttime.count());
@@ -11064,7 +11085,7 @@ bool CVideoPlayer::CheckPlayerInit(CCurrentStream& current)
 
     // other players keep early packets, so nothing is decoded to reach the start
     if ((current.type == StreamType::AUDIO || current.type == StreamType::VIDEO) &&
-        (current.startpts - current.dts) > DVD_SEC_TO_TIME(20))
+        (current.startpts - current.dts) > DVD_SEC_TO_TIME(20) + m_landingDelay)
     {
       CLog::Log(LOGDEBUG, "{} - too far to decode before finishing seek", __FUNCTION__);
       if(m_CurrentAudio.startpts != DVD_NOPTS_VALUE)
@@ -12540,18 +12561,14 @@ void CVideoPlayer::HandleMessages()
       if (m_pInputStream->GetIPosTime() == nullptr)
         time -= m_State.time_offset/1000l;
 
-      // delayed sound of the target lies before it, maybe before the keyframe too
-      double early = 0.0;
-      if (accurate && backward && m_pInputStream->GetIPosTime() == nullptr)
-        early = std::min<double>(DVD_TIME_TO_MSEC(LandingAudioDelay()), std::max(time, 0.0));
-      if (early < 100.0)
-        early = 0.0;
+      const double early = accurate && backward ? LandingReadAhead(time) : 0.0;
 
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      if (m_pDemuxer && m_pDemuxer->SeekTime(time - early, backward, &start))
+      const bool sought = m_pDemuxer && m_pDemuxer->SeekTime(time - early, backward, &start);
+      if (start != DVD_NOPTS_VALUE)
+        start += DVD_MSEC_TO_TIME(early);
+      if (sought)
       {
-        if (start != DVD_NOPTS_VALUE)
-          start += DVD_MSEC_TO_TIME(early);
         CLog::Log(LOGDEBUG, "demuxer seek to: {:f}, success", time);
         if(m_pSubtitleDemuxer)
         {
@@ -12615,6 +12632,12 @@ void CVideoPlayer::HandleMessages()
 
       const auto FinishChapterSeek = [this, &offset, &start, &newChapter, &seekDone, beforeSeek]()
       {
+        if (start != DVD_NOPTS_VALUE && m_pDemuxer)
+        {
+          const double time = DVD_TIME_TO_MSEC(start);
+          if (const double early = LandingReadAhead(time); early > 0.0)
+            m_pDemuxer->SeekTime(time - early, true);
+        }
         m_txFlushCaller = "chapter seek";
         FlushBuffers(start, true, true);
         if (start != DVD_NOPTS_VALUE)

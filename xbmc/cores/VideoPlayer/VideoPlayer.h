@@ -651,6 +651,7 @@ protected:
   bool FileEnded() const;
   bool LandsAudio() const; //!< a start lands the sound with the first picture shown
   double LandingAudioDelay(); //!< how much later than its picture that sound is, 0 at least
+  double LandingReadAhead(double time); //!< ms to read from before a start there
   double m_landingDelay{0.0}; //!< of the seek under way
   //! an ended file's pictures still to be shown; asked again and again until false
   bool LastPicturesOwed();

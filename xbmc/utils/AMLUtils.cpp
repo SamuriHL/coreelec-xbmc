@@ -2543,8 +2543,8 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
   }
 
   // Sample at 8 spread positions; retry at +1% to escape fades/title cards. Not at the start:
-  // a studio logo has its own shape. 2 % is past the logos, for a film that opens with another
-  // shape.
+  // a studio logo has its own shape. 2 % is past the logos of a film, for one that opens with
+  // another shape. A full logo there in a short one only skips the scan, which cuts nothing.
   {
     const int seekPercents[] = {2, 5, 15, 30, 45, 60, 75, 88};
     const int numSeeks = 8;
