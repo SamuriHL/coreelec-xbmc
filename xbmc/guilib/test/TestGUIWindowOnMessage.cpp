@@ -10,9 +10,9 @@
 #include "guilib/GUIControl.h"
 #include "guilib/GUIMessage.h"
 #include "guilib/GUIWindow.h"
-#include "guilib/test/TestGUIStubs.h"
 #include "utils/TransformMatrix.h"
 #include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +22,21 @@ namespace
 constexpr int WINDOW_ID = 5000;
 constexpr int CONTROL_ID = 5001;
 
-using KODI::GUILIB::TEST::CTestWinSystem;
+class CTestWinSystem : public CWinSystemBase
+{
+public:
+  bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override
+  {
+    return true;
+  }
+  bool ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop) override { return true; }
+  bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override
+  {
+    return true;
+  }
+  void Register(IDispResource* resource) override {}
+  void Unregister(IDispResource* resource) override {}
+};
 
 class CScopedWinSystemRegistration
 {
