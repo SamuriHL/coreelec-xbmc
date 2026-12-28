@@ -2557,7 +2557,8 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     const int agreeTolerance = 5;
     uint32_t staleRow0 = UINT32_MAX, staleMid = UINT32_MAX, staleLast = UINT32_MAX;
     int staleCount = 0;
-    const int maxStale = 5;
+    int staleSeek = -1;
+    const int maxStale = 3;
     bool staleAbort = false;
 
     auto pickBest = [](uint16_t* v, int n) -> uint16_t {
@@ -2670,7 +2671,8 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
 
         if (row0Y == staleRow0 && midY == staleMid && lastY == staleLast)
         {
-          if (++staleCount >= maxStale)
+          // counted once per position: the +1% retries of a short film stay in one GOP
+          if (s != staleSeek && ++staleCount >= maxStale)
           {
             CLog::Log(LOGWARNING, "DetectActiveArea: identical frames - seeks broken, aborting");
             staleAbort = true;
@@ -2684,6 +2686,7 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
           staleMid = midY;
           staleLast = lastY;
         }
+        staleSeek = s;
         if (contrast < minContrast)
           continue;
         usable = true;
