@@ -1440,6 +1440,7 @@ protected:
     uint32_t f = 0;
     //! 5.G-5 (§4.0 compat): it posts an AVCHANGE (a pick's alone does not: today's set posts none)
     bool av = true;
+    bool pick = false; //!< it carries the user's rate, which a DECIDE after it must ask for again
     bool armTaken = false; //!< its DECIDE took the frac arm (a retry restores it)
     //! 5.G-5 (§4.5, T10): a setting job, not a DECIDE (no count, no AVCHANGE)
     bool setting = false;

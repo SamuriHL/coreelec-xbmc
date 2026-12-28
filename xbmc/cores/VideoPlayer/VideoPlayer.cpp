@@ -4467,6 +4467,8 @@ void CVideoPlayer::TxMidInbox(const DISPLAYSTATE::STxInboxEntry& e)
       j.settled = true;
       j.main = false;
       TxMidPost(j, "DROPPED");
+      if (j.path)
+        m_midTx.pickDue |= j.pick;
       // 5.G-5: a dropped setting's body never ran: today's job runs it (never lost)
       if (j.setting)
         TxMidSettingToday(j.job->settingName ? j.job->settingName : "?", "job dropped");
@@ -4507,6 +4509,7 @@ void CVideoPlayer::TxMidInbox(const DISPLAYSTATE::STxInboxEntry& e)
       {
         m_midTx.redecide = true;
         m_midTx.avOwed |= j.av;
+        m_midTx.pickDue |= j.pick;
         CLog::Log(LOGINFO, "MIDPLAY reply seq={} DROPPED (W): decided again", e.jobSeq);
         break;
       }
@@ -4524,6 +4527,7 @@ void CVideoPlayer::TxMidInbox(const DISPLAYSTATE::STxInboxEntry& e)
           m_renderManager.TxMidRestoreArm();
         m_midTx.retryDue = true;
         m_midTx.retryAv = j.av;
+        m_midTx.pickDue |= j.pick;
         CLog::Log(LOGINFO, "MIDPLAY retry seq={}", e.jobSeq);
       }
       else
@@ -4776,6 +4780,7 @@ void CVideoPlayer::TxMidDecide(const char* why)
   SMidJob& j = m_midJobs.emplace_back();
   j.job = job;
   j.av = av;
+  j.pick = pick;
   j.armTaken = av;
   j.f = OUTPUT::COutputWorker::UnpackWord(OUTPUT::COutputWorker::Get().LoadWord()).f;
   // S11: a BYPASS the disc session suppresses writes nothing: a plain DECIDE, no freeze.
