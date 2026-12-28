@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <vector>
 
 //! Dolby Vision Level 5: the black bars around the picture, in lines / columns
@@ -145,6 +146,15 @@ private:
     const bool inFilm =
         Plausible(m_width + pad.left + pad.right, m_height + pad.top + pad.bottom, src);
 
+    if (CutsBothWays(src))
+      m_cut = src;
+    if (m_cut)
+    {
+      const auto left = [](int bar, int cut, int pad) { return pad + std::max(bar - cut, 0); };
+      m_reason = Reason::UNCROPPED;
+      return {left(src.top, m_cut->top, pad.top), left(src.bottom, m_cut->bottom, pad.bottom),
+              left(src.left, m_cut->left, pad.left), left(src.right, m_cut->right, pad.right)};
+    }
     if (repeats)
     {
       m_uncropped = true;
@@ -204,6 +214,19 @@ private:
     return src;
   }
 
+  // the uncropped film's bars, when the frame is what they leave of it in width and in height:
+  // the padding is then not a part of them, as it is with only the lines or the columns cut
+  bool CutsBothWays(const DoviL5Offsets& o) const
+  {
+    const auto cuts = [&](int width, int height)
+    {
+      return o.left + o.right > 8 && o.top + o.bottom > 8 &&
+             std::abs(width - o.left - o.right - m_width) <= 8 &&
+             std::abs(height - o.top - o.bottom - m_height) <= 8;
+    };
+    return cuts(3840, 2160) || cuts(1920, 1080);
+  }
+
   static DoviL5Offsets Larger(const DoviL5Offsets& a, const DoviL5Offsets& b)
   {
     return {std::max(a.top, b.top), std::max(a.bottom, b.bottom), std::max(a.left, b.left),
@@ -216,6 +239,7 @@ private:
   bool m_seen{false};
   bool m_hadBars{false};
   bool m_varies{false};
+  std::optional<DoviL5Offsets> m_cut; //!< from the film to this frame, cropped both ways
   bool m_uncropped{false};
   Reason m_reason{Reason::NONE};
 };

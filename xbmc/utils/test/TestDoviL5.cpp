@@ -66,6 +66,25 @@ TEST(TestDoviL5, CroppedWithBarsInThePicture)
   Expect(l5, {}, true, true, pad, pad, Reason::BARS);
 }
 
+TEST(TestDoviL5, CroppedWithBarsOfTwoReadings)
+{
+  // 2.76:1 in the picture or 2.00:1 in the film: the larger bars, never a cut picture
+  const L5 pad{280, 280, 0, 0};
+  auto l5 = Stream(3840, 1600);
+  Expect(l5, {104, 104, 0, 0}, true, true, pad, pad, Reason::UNCERTAIN);
+  // 2.00:1 in the picture only
+  Expect(l5, {0, 0, 320, 320}, true, true, pad, {280, 280, 320, 320}, Reason::ADDED);
+}
+
+TEST(TestDoviL5, CroppedBothWaysWithTheUncroppedFilmsBars)
+{
+  // 3760x1600 of a 3840x2160 film: all of it is picture, then a scene with more bars
+  const L5 pad{257, 257, 0, 0};
+  auto l5 = Stream(3760, 1600);
+  Expect(l5, {280, 280, 40, 40}, true, true, pad, pad, Reason::UNCROPPED);
+  Expect(l5, {280, 280, 440, 440}, true, true, pad, {257, 257, 400, 400}, Reason::UNCROPPED);
+}
+
 TEST(TestDoviL5, UncroppedFilmsBarsAreRememberedPerStream)
 {
   // small padding: adding would still look like a film, so the scene before has to tell
