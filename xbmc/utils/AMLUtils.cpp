@@ -2725,7 +2725,10 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
       contentAvg /= sampleW;
       uint32_t scanThreshold = (borderAvg + contentAvg) / 2;
 
-      uint16_t sTop = 0, sBottom = 0, sLeft = 0, sRight = 0;
+      // dark up to the middle until a picture line is found: that is not "no bar"
+      uint16_t sTop = static_cast<uint16_t>(lastHeight / 2);
+      uint16_t sBottom = sTop;
+      uint16_t sLeft = 0, sRight = 0;
       for (int row = 0; row < lastHeight / 2; row++)
       {
         uint32_t sum = 0;
@@ -2864,6 +2867,10 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
       }
     }
 
+    // the bars are centred, and a dark picture edge only makes one look larger
+    if (std::abs((int)detTop - (int)detBottom) > agreeTolerance)
+      detTop = detBottom = std::min(detTop, detBottom);
+
     detLeft = pickBest(samples_left, validSamples);
     detRight = pickBest(samples_right, validSamples);
 
@@ -2883,13 +2890,15 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     // Validate and snap to a common aspect ratio.
     if (detTop || detBottom || detLeft || detRight)
     {
-      const uint32_t activeW = lastWidth - detLeft - detRight;
-      const uint32_t activeH = lastHeight - detTop - detBottom;
+      const int activeW = lastWidth - detLeft - detRight;
+      const int activeH = lastHeight - detTop - detBottom;
+      bool filmShape = false;
       if (activeW > 0 && activeH > 0)
       {
-        const uint32_t arX1000 = (activeW * 1000) / activeH;
+        const uint32_t arX1000 = static_cast<uint32_t>(int64_t{activeW} * 1000 / activeH);
         const uint32_t frameAR = (lastWidth * 1000) / lastHeight;
-        if (arX1000 >= 1200 && arX1000 <= 2900)
+        filmShape = arX1000 >= 1200 && arX1000 <= 2900;
+        if (filmShape)
         {
           uint32_t bestAR = arX1000, bestDist = UINT32_MAX;
           for (auto ar : s_commonAR)
@@ -2928,8 +2937,14 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
           CLog::Log(LOGINFO, "DetectActiveArea: {}x{} -> T={} B={} L={} R={} ({} samples)",
                     lastWidth, lastHeight, detTop, detBottom, detLeft, detRight, validSamples);
         }
-        else
-          detTop = detBottom = detLeft = detRight = 0;
+      }
+      // not measured, which is not the same as no bars: those would overrule the film's L5
+      if (!filmShape)
+      {
+        CLog::Log(LOGINFO, "DetectActiveArea: T={} B={} L={} R={} is no film's shape - skipping",
+                  detTop, detBottom, detLeft, detRight);
+        s_detectState.store(DV_DETECT_SKIPPED);
+        goto cleanup;
       }
     }
   }
