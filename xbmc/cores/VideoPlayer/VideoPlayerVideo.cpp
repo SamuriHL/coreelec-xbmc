@@ -2061,7 +2061,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource,
 
       const bool inTime = pOverlay->iPTSStartTime <= pts2 &&
                           (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL);
-      if (!inTime && !pOverlay->IsOverlayContainerFlushable())
+      if (!inTime && pOverlay->m_isDiscMenu)
         CLog::Log(LOGDEBUG, LOGREALPLAYER,
                   "CVideoPlayerVideo::ProcessOverlays - menu overlay {:.3f}..{:.3f} not shown "
                   "with the picture at {:.3f}",
@@ -2076,9 +2076,9 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource,
         else
           overlays.push_back(pOverlay);
 
-        // a disc menu (not flushable) stays at the screen plane
+        // a disc menu stays at the screen plane
         depths.resize(overlays.size(),
-                      pOverlay->IsOverlayContainerFlushable() ? pSource->m_3dSubtitleDepth : 0);
+                      pOverlay->m_isDiscMenu ? 0 : pSource->m_3dSubtitleDepth);
       }
     }
 

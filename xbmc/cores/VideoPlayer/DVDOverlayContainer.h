@@ -75,6 +75,9 @@ public:
 
   void Clear(); // clear the fifo and delete all overlays
 
+  //! Removes every subtitle, those that survive a flush too; a disc menu stays
+  void ClearSubtitles();
+
   /*
    * \brief Flush the overlays.
    */

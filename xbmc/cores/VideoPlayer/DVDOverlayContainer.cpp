@@ -44,9 +44,9 @@ void CDVDOverlayContainer::ProcessAndAddOverlayIfValid(const std::shared_ptr<CDV
   // composition outright: disc navigation posts the complete current
   // composition on every change (and an empty group when the menu plane
   // closes), so any earlier menu group is stale - without this, a menu
-  // change leaves the old menu's graphics on screen forever (non-flushable
+  // change leaves the old menu's graphics on screen forever (menu
   // overlays are exempt from the stop-markup below and from stream flushes)
-  if (!pOverlay->IsOverlayContainerFlushable())
+  if (pOverlay->m_isDiscMenu)
   {
     // A page that waits for its segment's first picture (6.1) replaces only
     // the pages still waiting; the current page stays up until then. A page
@@ -54,7 +54,7 @@ void CDVDOverlayContainer::ProcessAndAddOverlayIfValid(const std::shared_ptr<CDV
     // so nothing overtakes the page it follows.
     unsigned int pendingGen = 0;
     for (const auto& o : m_overlays)
-      if (!o->IsOverlayContainerFlushable() && o->m_segmentGen > m_releasedSegment)
+      if (o->m_isDiscMenu && o->m_segmentGen > m_releasedSegment)
         pendingGen = std::max(pendingGen, o->m_segmentGen);
     if (pOverlay->m_segmentGen <= m_releasedSegment && pendingGen > 0)
       pOverlay->m_segmentGen = pendingGen;
@@ -62,8 +62,7 @@ void CDVDOverlayContainer::ProcessAndAddOverlayIfValid(const std::shared_ptr<CDV
 
     for (auto it = m_overlays.begin(); it != m_overlays.end();)
     {
-      if (!(*it)->IsOverlayContainerFlushable() &&
-          (!waits || (*it)->m_segmentGen > m_releasedSegment))
+      if ((*it)->m_isDiscMenu && (!waits || (*it)->m_segmentGen > m_releasedSegment))
         it = m_overlays.erase(it);
       else
         ++it;
@@ -79,10 +78,10 @@ void CDVDOverlayContainer::ProcessAndAddOverlayIfValid(const std::shared_ptr<CDV
   {
     i--;
 
-    // disc menu overlays (non-flushable) are lifecycle-managed by the input
+    // disc menu overlays are lifecycle-managed by the input
     // stream; an unrelated overlay (e.g. a subtitle from the same stream)
     // starting must not end them
-    if (!m_overlays[i]->IsOverlayContainerFlushable())
+    if (m_overlays[i]->m_isDiscMenu)
       continue;
 
     if(m_overlays[i]->iPTSStopTime)
@@ -100,11 +99,11 @@ void CDVDOverlayContainer::ProcessAndAddOverlayIfValid(const std::shared_ptr<CDV
   // overlays are drawn in container order, and a disc menu (IG) sits above
   // the subtitles (PG)
   auto position = m_overlays.end();
-  if (pOverlay->IsOverlayContainerFlushable())
-    position = std::ranges::find_if(m_overlays, [](const auto& overlay)
-                                    { return !overlay->IsOverlayContainerFlushable(); });
+  if (!pOverlay->m_isDiscMenu)
+    position = std::ranges::find_if(m_overlays,
+                                    [](const auto& overlay) { return overlay->m_isDiscMenu; });
   m_overlays.insert(position, pOverlay);
-  if (!pOverlay->IsOverlayContainerFlushable())
+  if (pOverlay->m_isDiscMenu)
     NoteUntimedChange();
 }
 
@@ -134,7 +133,7 @@ void CDVDOverlayContainer::CleanUp(double pts)
     // which means we cannot delete overlays with stoptime 0
     if (!pOverlay->bForced && pOverlay->iPTSStopTime <= pts && pOverlay->iPTSStopTime != 0)
     {
-      if (!pOverlay->IsOverlayContainerFlushable())
+      if (pOverlay->m_isDiscMenu)
         NoteUntimedChange();
       //CLog::Log(LOGDEBUG,"CDVDOverlay::CleanUp, removing {}", (int)(pts / 1000));
       //CLog::Log(LOGDEBUG,"CDVDOverlay::CleanUp, remove, start : {}, stop : {}", (int)(pOverlay->iPTSStartTime / 1000), (int)(pOverlay->iPTSStopTime / 1000));
@@ -153,14 +152,14 @@ void CDVDOverlayContainer::CleanUp(double pts)
         // Skip them to find a new start point.
         // a disc menu and a forced subtitle do not replace each other
         if (pOverlay2->bForced &&
-            pOverlay2->IsOverlayContainerFlushable() == pOverlay->IsOverlayContainerFlushable() &&
+            pOverlay2->m_isDiscMenu == pOverlay->m_isDiscMenu &&
             pOverlay2->iPTSStartTime <= pts)
           bNewer = true;
       }
 
       if (bNewer)
       {
-        if (!pOverlay->IsOverlayContainerFlushable())
+        if (pOverlay->m_isDiscMenu)
           NoteUntimedChange();
         it = Remove(it);
         continue;
@@ -183,12 +182,18 @@ void CDVDOverlayContainer::Flush()
                    m_overlays.end());
 }
 
+void CDVDOverlayContainer::ClearSubtitles()
+{
+  std::unique_lock lock(*this);
+  std::erase_if(m_overlays, [](const auto& overlay) { return !overlay->m_isDiscMenu; });
+}
+
 void CDVDOverlayContainer::Clear()
 {
   std::unique_lock lock(*this);
   const bool menu = std::any_of(m_overlays.begin(), m_overlays.end(),
                                 [](const std::shared_ptr<CDVDOverlay>& o)
-                                { return !o->IsOverlayContainerFlushable(); });
+                                { return o->m_isDiscMenu; });
   m_overlays.clear();
   if (menu)
     NoteUntimedChange();
@@ -226,7 +231,7 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayContainer::PresentLatestLocked()
 {
   for (auto it = m_overlays.rbegin(); it != m_overlays.rend(); ++it)
   {
-    if ((*it)->m_presentLatest && !(*it)->IsOverlayContainerFlushable() &&
+    if ((*it)->m_presentLatest && (*it)->m_isDiscMenu &&
         (*it)->m_segmentGen <= m_releasedSegment)
       return *it;
   }
@@ -246,7 +251,7 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayContainer::WaitingPageLocked(unsigned in
   // page the segment's first picture shows
   for (auto it = m_overlays.rbegin(); it != m_overlays.rend(); ++it)
   {
-    if ((*it)->m_presentLatest && !(*it)->IsOverlayContainerFlushable() &&
+    if ((*it)->m_presentLatest && (*it)->m_isDiscMenu &&
         (*it)->m_segmentGen > m_releasedSegment)
     {
       gen = (*it)->m_segmentGen;
@@ -312,7 +317,7 @@ void CDVDOverlayContainer::NotePresentedSegment(unsigned int gen)
     return;
   bool released = false;
   for (const auto& o : m_overlays)
-    if (!o->IsOverlayContainerFlushable() && o->m_segmentGen > m_releasedSegment &&
+    if (o->m_isDiscMenu && o->m_segmentGen > m_releasedSegment &&
         o->m_segmentGen <= gen)
     {
       CLog::Log(LOGDEBUG, "CDVDOverlayContainer - menu page of segment {} shown with its picture",
@@ -339,7 +344,7 @@ bool CDVDOverlayContainer::HasPendingMenu()
 {
   std::unique_lock lock(*this);
   for (const auto& o : m_overlays)
-    if (!o->IsOverlayContainerFlushable() && o->m_segmentGen > m_releasedSegment)
+    if (o->m_isDiscMenu && o->m_segmentGen > m_releasedSegment)
       return true;
   return false;
 }

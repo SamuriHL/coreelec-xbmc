@@ -2093,6 +2093,7 @@ void CDVDInputStreamBluray::FinishReadOverlays()
     auto group = std::make_shared<CDVDOverlayGroup>();
     group->bForced = true;
     group->SetOverlayContainerFlushable(false);
+    group->m_isDiscMenu = true;
     PostMenuGroup(group);
   }
 }
@@ -2394,6 +2395,7 @@ void CDVDInputStreamBluray::OverlayClose(bool hdmv)
     // menu overlays belong to disc navigation, not to a demux stream: they must
     // survive the overlay-container flushes done on stream close/switch
     group->SetOverlayContainerFlushable(false);
+    group->m_isDiscMenu = true;
     m_player->OnDiscNavResult(static_cast<void*>(&group), BD_EVENT_MENU_OVERLAY);
   }
   m_hasOverlay = false;
@@ -2542,6 +2544,7 @@ void CDVDInputStreamBluray::OverlayFlush(int64_t pts, bool keepAliveEligible)
   // menu overlays belong to disc navigation, not to a demux stream: they must
   // survive the overlay-container flushes done on stream close/switch
   group->SetOverlayContainerFlushable(false);
+  group->m_isDiscMenu = true;
   group->iPTSStartTime = static_cast<double>(pts);
   group->iPTSStopTime  = 0;
   // no pts = not on the video timeline: BD-J ARGB flushes (libbluray always

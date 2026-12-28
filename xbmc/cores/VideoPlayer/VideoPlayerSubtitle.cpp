@@ -196,12 +196,11 @@ void CVideoPlayerSubtitle::CloseStream(bool bWaitForBuffers)
 
   m_dvdspus.FlushCurrentPacket();
 
-  // Flush, not Clear: dropping every overlay would also kill BD menu overlays
-  // (marked non-flushable), which are owned by disc navigation and must
-  // survive subtitle stream close/switch - during BD menus the subtitle
-  // stream is reopened on every playlist/playitem change.
+  // Not Clear: that would also kill the BD menu overlays, which are owned by
+  // disc navigation: during BD menus the subtitle stream is reopened on every
+  // playlist/playitem change.
   if (!bWaitForBuffers)
-    m_pOverlayContainer->Flush();
+    m_pOverlayContainer->ClearSubtitles();
 }
 
 void CVideoPlayerSubtitle::Process(double pts, double offset)
@@ -215,7 +214,7 @@ void CVideoPlayerSubtitle::Process(double pts, double offset)
 
     if (pts + DVD_SEC_TO_TIME(1) < m_lastPts)
     {
-      m_pOverlayContainer->Clear();
+      m_pOverlayContainer->ClearSubtitles();
       m_pSubtitleFileParser->Reset();
     }
 
