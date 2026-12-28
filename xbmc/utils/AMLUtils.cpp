@@ -2542,11 +2542,12 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     }
   }
 
-  // Sample at 7 spread positions; retry at +1% to escape fades/title cards. Not at the start:
-  // a studio logo has its own shape.
+  // Sample at 8 spread positions; retry at +1% to escape fades/title cards. Not at the start:
+  // a studio logo has its own shape. 2 % is past the logos, for a film that opens with another
+  // shape.
   {
-    const int seekPercents[] = {5, 15, 30, 45, 60, 75, 88};
-    const int numSeeks = 7;
+    const int seekPercents[] = {2, 5, 15, 30, 45, 60, 75, 88};
+    const int numSeeks = 8;
     const int maxRetries = 8;
     const uint32_t minContrast = 10;
     std::vector<DoviL5Offsets> samples;

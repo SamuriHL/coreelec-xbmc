@@ -158,6 +158,21 @@ DoviL5Scan Scan(const std::vector<L5>& samples, L5& bars)
 }
 } // namespace
 
+TEST(TestDoviL5, ScanSeesAPictureWiderThanTheSideBars)
+{
+  const L5 narrow{0, 0, 480, 480};
+  L5 out;
+  EXPECT_EQ(Scan({narrow, narrow, {}, narrow, {}, narrow, {}}, out), DoviL5Scan::VARIES);
+  EXPECT_FALSE(out.Any());
+}
+
+TEST(TestDoviL5, ScanSeesAFullOpening)
+{
+  const L5 bar{276, 276, 0, 0};
+  L5 out;
+  EXPECT_EQ(Scan({bar, {}, bar, bar, bar, bar, bar, bar}, out), DoviL5Scan::VARIES);
+}
+
 TEST(TestDoviL5, ScanFindsBars)
 {
   const L5 bar{276, 277, 0, 0};

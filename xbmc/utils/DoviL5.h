@@ -307,7 +307,8 @@ inline DoviL5Scan DoviL5FromScan(const std::vector<DoviL5Offsets>& samples,
     // a letterboxed picture, not one that is dark
     const bool boxed = std::abs(s.top - s.bottom) <= TOLERANCE && area > 0 &&
                        int64_t{width} * 1000 <= int64_t{area} * 2900;
-    if (bar < tb - TOLERANCE || (boxed && bar > tb + std::max(TOLERANCE, height / 40)))
+    if (bar < tb - TOLERANCE || std::min(s.left, s.right) < lr - TOLERANCE ||
+        (boxed && bar > tb + std::max(TOLERANCE, height / 40)))
       return DoviL5Scan::VARIES;
   }
 
