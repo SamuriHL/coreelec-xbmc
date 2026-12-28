@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cxxabi.h>
 #include <exception>
+#include <fstream>
 #include <stdexcept>
 #include <typeinfo>
 #include <utility>
@@ -2771,6 +2772,35 @@ bool CWinSystemAmlogic::DestroyWindow()
   return true;
 }
 
+namespace
+{
+// the live mode's row at the 1000/1001 clock resolution.ini has for that mode, when they differ
+const RESOLUTION_INFO* SavedClockRow(const std::vector<RESOLUTION_INFO>& rows,
+                                     const RESOLUTION_INFO& live)
+{
+  const auto fractional = [](float rate) { return rate != std::floor(rate); };
+  std::ifstream file("/flash/resolution.ini");
+  std::string mode;
+  std::string policy;
+  for (std::string line; std::getline(file, line);)
+  {
+    if (StringUtils::StartsWith(line, "kernel_hdmimode="))
+      mode = StringUtils::Trim(line.erase(0, 16));
+    else if (StringUtils::StartsWith(line, "frac_rate_policy="))
+      policy = StringUtils::Trim(line.erase(0, 17));
+  }
+  if ((policy != "0" && policy != "1") || !StringUtils::EqualsNoCase(mode, live.strId) ||
+      fractional(live.fRefreshRate) == (policy == "1"))
+    return nullptr;
+  for (const RESOLUTION_INFO& row : rows)
+    if (StringUtils::EqualsNoCase(row.strId, live.strId) &&
+        (row.dwFlags & D3DPRESENTFLAG_MODEMASK) == (live.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
+        fractional(row.fRefreshRate) == (policy == "1"))
+      return &row;
+  return nullptr;
+}
+} // namespace
+
 void CWinSystemAmlogic::RefreshResolutions()
 {
   RESOLUTION_INFO resDesktop, curDisplay;
@@ -2843,6 +2873,16 @@ void CWinSystemAmlogic::RefreshResolutions()
                 curDisplay.fRefreshRate);
     }
   }
+
+  // a Kodi restart finds the clock the last film left at the desktop's mode string:
+  // resolution.ini has the desktop's own
+  if (!m_wHotplug)
+    if (const RESOLUTION_INFO* saved = SavedClockRow(resolutions, curDisplay))
+    {
+      CLog::Log(LOGINFO, "{}: RES_DESKTOP takes {} @ {:.3f} from resolution.ini (live {:.3f})",
+                __FUNCTION__, saved->strId, saved->fRefreshRate, curDisplay.fRefreshRate);
+      resDesktop = *saved;
+    }
 
   bool desktopMatched = false;
   for (auto& res : resolutions)
