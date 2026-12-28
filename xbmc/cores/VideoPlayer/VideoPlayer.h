@@ -649,6 +649,9 @@ protected:
   //! true while a held disc boundary waits for the old streams to finish starting
   bool WaitStartAtBoundary();
   bool FileEnded() const;
+  bool LandsAudio() const; //!< a start lands the sound with the first picture shown
+  double LandingAudioDelay(); //!< how much later than its picture that sound is, 0 at least
+  double m_landingDelay{0.0}; //!< of the seek under way
   //! an ended file's pictures still to be shown; asked again and again until false
   bool LastPicturesOwed();
   struct SLastPictures

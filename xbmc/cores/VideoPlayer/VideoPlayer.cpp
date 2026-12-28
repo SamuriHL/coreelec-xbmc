@@ -2882,6 +2882,20 @@ bool CVideoPlayer::FileEnded() const
          !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER);
 }
 
+bool CVideoPlayer::LandsAudio() const
+{
+  return m_scheduledStart && m_CurrentVideo.id >= 0 && m_pInputStream &&
+         !m_pInputStream->IsRealtime();
+}
+
+double CVideoPlayer::LandingAudioDelay()
+{
+  if (!LandsAudio())
+    return 0.0;
+  return std::max({0.0, -m_clock.GetAudioOffset(),
+                   DVD_MSEC_TO_TIME(m_renderManager.GetLatencyTweak()) - m_requestedAudioOffset});
+}
+
 // The close drops the pictures that wait for their time: at the end of a file they play
 // out first. Ends when nothing moves for a second, whatever holds it.
 bool CVideoPlayer::LastPicturesOwed()
@@ -10463,7 +10477,10 @@ void CVideoPlayer::HandlePlaySpeed()
         m_firstPictureWaitSince = now;
         CLog::Log(LOGDEBUG, "VideoPlayer::Sync - audio ahead of video, waiting for the first picture");
       }
-      else if (now - m_firstPictureWaitSince >= 1s && !m_firstPictureWaitExpired)
+      // delayed sound is read that much ahead of the picture
+      else if (now - m_firstPictureWaitSince >=
+                   1s + std::chrono::milliseconds(DVD_TIME_TO_MSEC(m_landingDelay)) &&
+               !m_firstPictureWaitExpired)
       {
         m_firstPictureWaitExpired = true;
         CLog::Log(LOGINFO, "VideoPlayer::Sync - no first picture in 1s, starting on audio");
@@ -12521,9 +12538,18 @@ void CVideoPlayer::HandleMessages()
       if (m_pInputStream->GetIPosTime() == nullptr)
         time -= m_State.time_offset/1000l;
 
+      // delayed sound of the target lies before it, maybe before the keyframe too
+      double early = 0.0;
+      if (accurate && backward && m_pInputStream->GetIPosTime() == nullptr)
+        early = std::min<double>(DVD_TIME_TO_MSEC(LandingAudioDelay()), std::max(time, 0.0));
+      if (early < 100.0)
+        early = 0.0;
+
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      if (m_pDemuxer && m_pDemuxer->SeekTime(time, backward, &start))
+      if (m_pDemuxer && m_pDemuxer->SeekTime(time - early, backward, &start))
       {
+        if (start != DVD_NOPTS_VALUE)
+          start += DVD_MSEC_TO_TIME(early);
         CLog::Log(LOGDEBUG, "demuxer seek to: {:f}, success", time);
         if(m_pSubtitleDemuxer)
         {
@@ -15604,13 +15630,9 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   // a run-up for the audio decoder or receiver is kept: all of it from the
   // keyframe on made Sync start on audio alone, seconds before the picture.
   // Delayed audio is earlier by the delay when that picture shows
-  const bool landAudio = m_scheduledStart && m_CurrentVideo.id >= 0 && m_pInputStream &&
-                         !m_pInputStream->IsRealtime();
-  const double audioDelay =
-      std::max({0.0, -m_clock.GetAudioOffset(),
-                DVD_MSEC_TO_TIME(m_renderManager.GetLatencyTweak()) - m_requestedAudioOffset});
-  m_CurrentAudio.startpts    = landAudio && startpts != DVD_NOPTS_VALUE
-                                   ? startpts - DVD_MSEC_TO_TIME(500) - audioDelay
+  m_landingDelay = LandingAudioDelay();
+  m_CurrentAudio.startpts    = LandsAudio() && startpts != DVD_NOPTS_VALUE
+                                   ? startpts - DVD_MSEC_TO_TIME(500) - m_landingDelay
                                    : startpts;
   m_CurrentAudio.packets = 0;
 
