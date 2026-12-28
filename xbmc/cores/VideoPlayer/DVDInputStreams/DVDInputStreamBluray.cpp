@@ -2101,6 +2101,7 @@ void CDVDInputStreamBluray::FinishReadOverlays()
 int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
 {
   int result = 0;
+  bool emptyRead = false;
   m_dispTimeBeforeRead = static_cast<int>((bd_tell_time(m_bd) / 90));
   if(m_navmode)
   {
@@ -2180,7 +2181,14 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
                                       std::chrono::steady_clock::now().time_since_epoch())
                                       .count());
         WaitForBdjPresentation();
+        // the application needs libbluray's lock to go on: leave it free between empty reads
+        // (not after the first, which tells it of the end; IDLE is paced in ProcessEvent)
+        if (emptyRead && event != BD_EVENT_IDLE && IsBdjTitle())
+          KODI::TIME::Sleep(5ms);
+        emptyRead = true;
       }
+      else
+        emptyRead = false;
 
     } while(result == 0);
 
