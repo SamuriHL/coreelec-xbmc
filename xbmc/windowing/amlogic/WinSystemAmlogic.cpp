@@ -2774,9 +2774,9 @@ bool CWinSystemAmlogic::DestroyWindow()
 
 namespace
 {
-// the live mode's row at the 1000/1001 clock resolution.ini has for that mode, when they differ
-const RESOLUTION_INFO* SavedClockRow(const std::vector<RESOLUTION_INFO>& rows,
-                                     const RESOLUTION_INFO& live)
+// the row of resolution.ini's mode and 1000/1001 clock, when the live mode is another one
+const RESOLUTION_INFO* SavedModeRow(const std::vector<RESOLUTION_INFO>& rows,
+                                    const RESOLUTION_INFO& live)
 {
   const auto fractional = [](float rate) { return rate != std::floor(rate); };
   std::ifstream file("/flash/resolution.ini");
@@ -2789,15 +2789,16 @@ const RESOLUTION_INFO* SavedClockRow(const std::vector<RESOLUTION_INFO>& rows,
     else if (StringUtils::StartsWith(line, "frac_rate_policy="))
       policy = StringUtils::Trim(line.erase(0, 17));
   }
-  if ((policy != "0" && policy != "1") || !StringUtils::EqualsNoCase(mode, live.strId) ||
-      fractional(live.fRefreshRate) == (policy == "1"))
+  const auto saved = [&](const RESOLUTION_INFO& res)
+  {
+    return StringUtils::EqualsNoCase(res.strId, mode) &&
+           fractional(res.fRefreshRate) == (policy == "1");
+  };
+  if ((policy != "0" && policy != "1") || saved(live) ||
+      StringUtils::EqualsNoCase(live.strId, "dummy_l"))
     return nullptr;
-  for (const RESOLUTION_INFO& row : rows)
-    if (StringUtils::EqualsNoCase(row.strId, live.strId) &&
-        (row.dwFlags & D3DPRESENTFLAG_MODEMASK) == (live.dwFlags & D3DPRESENTFLAG_MODEMASK) &&
-        fractional(row.fRefreshRate) == (policy == "1"))
-      return &row;
-  return nullptr;
+  const auto row = std::find_if(rows.begin(), rows.end(), saved);
+  return row != rows.end() ? &*row : nullptr;
 }
 } // namespace
 
@@ -2874,13 +2875,14 @@ void CWinSystemAmlogic::RefreshResolutions()
     }
   }
 
-  // a Kodi restart finds the clock the last film left at the desktop's mode string:
-  // resolution.ini has the desktop's own
+  // a Kodi restart finds what the last film left: its clock at the desktop's mode string, after
+  // a crash its whole mode. resolution.ini has the desktop's own
   if (!m_wHotplug)
-    if (const RESOLUTION_INFO* saved = SavedClockRow(resolutions, curDisplay))
+    if (const RESOLUTION_INFO* saved = SavedModeRow(resolutions, curDisplay))
     {
-      CLog::Log(LOGINFO, "{}: RES_DESKTOP takes {} @ {:.3f} from resolution.ini (live {:.3f})",
-                __FUNCTION__, saved->strId, saved->fRefreshRate, curDisplay.fRefreshRate);
+      CLog::Log(LOGINFO, "{}: RES_DESKTOP takes {} @ {:.3f} from resolution.ini (live {} @ {:.3f})",
+                __FUNCTION__, saved->strId, saved->fRefreshRate, curDisplay.strId,
+                curDisplay.fRefreshRate);
       resDesktop = *saved;
     }
 
