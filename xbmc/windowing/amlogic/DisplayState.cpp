@@ -2064,6 +2064,7 @@ namespace
 std::mutex s_pickMutex;
 uint64_t s_pickSlotId = 0;
 PickOutcome s_pickSlot = PickOutcome::CANCELLED;
+int s_pickRes = -1;
 PickOutcomeFn s_pickOnOutcome;
 } // namespace
 
@@ -2104,6 +2105,12 @@ bool SetMidPlayPickOutcome(uint64_t id, PickOutcome outcome)
   return true;
 }
 
+bool MidPlayPickWaits(int res)
+{
+  std::unique_lock lock(s_pickMutex);
+  return s_pickSlot == PickOutcome::WAITING && s_pickRes == res;
+}
+
 PickOutcome MidPlayPickOutcome(uint64_t id)
 {
   std::unique_lock lock(s_pickMutex);
@@ -2135,6 +2142,7 @@ uint64_t PostMidPlayPick(int res, bool clear, const char* site, PickOutcomeFn on
     std::unique_lock lock(s_pickMutex);
     s_pickSlotId = id;
     s_pickSlot = PickOutcome::WAITING;
+    s_pickRes = res;
     s_pickOnOutcome = std::move(onOutcome);
   }
   PostTxInbox(std::move(e));

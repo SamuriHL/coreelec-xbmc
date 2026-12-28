@@ -500,6 +500,10 @@ bool CDisplaySettings::OnSettingChanging(const std::shared_ptr<const CSetting>& 
       const auto* winSystem = dynamic_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem());
       waitPick = winSystem && !winSystem->ApplyingReply() && DISPLAYSTATE::GcSetDepth() == 0;
     }
+    // the settings that depend on this one write the same mode again, in its other spelling
+    // ("DESKTOP"): not a new pick, which would drop the first one's keep dialog and hint
+    if (waitPick && oldRes == newRes && DISPLAYSTATE::MidPlayPickWaits(newRes))
+      return true;
     // display #11 (12-12): the pick is followed, not waited for. Its outcome reaches main as a
     // message, and main does there what this call did after its wait: the direct set it is
     // handed back, the keep dialog, or the revert (KeepMidPlayPick). Nothing waits on a timer

@@ -376,6 +376,8 @@ const char* PickOutcomeName(PickOutcome outcome);
 //! longer WAITING
 bool SetMidPlayPickOutcome(uint64_t id, PickOutcome outcome);
 PickOutcome MidPlayPickOutcome(uint64_t id);
+//! a followed pick of this resolution has no outcome yet
+bool MidPlayPickWaits(int res);
 //! 5.G-5 (§4.5, T10): the VSVDB setting callback, a DV stream decoding (the caller's test): P's
 //! frozen setting job while its path session plays the open file (true), else false: today's
 bool PostMidPlaySetting(const std::string& name);
