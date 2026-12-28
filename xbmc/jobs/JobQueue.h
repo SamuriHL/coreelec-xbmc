@@ -151,7 +151,7 @@ private:
   public:
     explicit CJobPointer(CJob* job) : m_job(job) {}
 
-    void CancelJob();
+    void CancelJob(const IJobCallback* callback);
 
     void FreeJob()
     {

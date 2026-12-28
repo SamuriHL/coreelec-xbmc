@@ -249,6 +249,30 @@ void CJobManager::CancelJob(unsigned int jobID)
     it->Cancel(); // job is in progress, so only thing to do is to remove all callbacks
 }
 
+void CJobManager::CancelJob(unsigned int jobID, const IJobCallback* callback)
+{
+  std::unique_lock lock(m_section);
+
+  const auto isJob = [jobID](const auto& wi) { return wi.GetId() == jobID; };
+  for (auto& queue : m_jobQueue)
+  {
+    const auto it = std::ranges::find_if(queue, isJob);
+    if (it == queue.end())
+      continue;
+
+    it->RemoveCallback(callback);
+    if (it->GetCallbacks().empty() && !it->IsUnattended())
+    {
+      it->FreeJob();
+      queue.erase(it);
+    }
+    return;
+  }
+
+  if (const auto it = std::ranges::find_if(m_processing, isJob); it != m_processing.end())
+    it->RemoveCallback(callback);
+}
+
 void CJobManager::RemoveCallback(const IJobCallback* callback)
 {
   std::unique_lock lock(m_section);

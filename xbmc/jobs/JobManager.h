@@ -97,6 +97,13 @@ public:
   void CancelJob(unsigned int jobID);
 
   /*!
+   \brief Take one callback off a job, and cancel the job if nobody else wants it
+   \param jobID the id of the job, retrieved previously from AddJob()
+   \param callback the callback that no longer waits for it
+   */
+  void CancelJob(unsigned int jobID, const IJobCallback* callback);
+
+  /*!
    \brief Cancel all remaining jobs, preparing for shutdown
    Should be called prior to destroying any objects that may be being used as callbacks
    \sa CancelJob(), AddJob()
@@ -217,6 +224,8 @@ private:
     {
       if (callback)
         m_callbacks.push_back(callback);
+      else
+        m_unattended = true;
     }
 
     void FreeJob()
@@ -226,6 +235,8 @@ private:
     }
 
     void Cancel() { m_callbacks.clear(); }
+    //! Added by someone who asked for no callback, and so can't be told of its end
+    bool IsUnattended() const { return m_unattended; }
     CJob* GetJob() const { return m_job; }
     unsigned int GetId() const { return m_id; }
     const std::vector<IJobCallback*>& GetCallbacks() const { return m_callbacks; }
@@ -235,7 +246,9 @@ private:
     }
     void AddCallback(IJobCallback* callback)
     {
-      if (callback && !HasCallback(callback))
+      if (!callback)
+        m_unattended = true;
+      else if (!HasCallback(callback))
         m_callbacks.push_back(callback);
     }
     void RemoveCallback(const IJobCallback* callback) { std::erase(m_callbacks, callback); }
@@ -254,6 +267,7 @@ private:
     unsigned int m_id{0};
     std::vector<IJobCallback*> m_callbacks;
     CJob::PRIORITY m_priority{CJob::PRIORITY::PRIORITY_LOW};
+    bool m_unattended{false};
   };
 
   /*! \brief Pop a job off the job queue and add to the processing queue ready to process

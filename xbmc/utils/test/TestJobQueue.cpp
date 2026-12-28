@@ -54,6 +54,14 @@ private:
   Shared& m_shared;
 };
 
+//! \brief Equal to any other of its kind, so the job manager merges them
+class SameJob : public BlockingJob
+{
+public:
+  using BlockingJob::BlockingJob;
+  bool Equals(const CJob* job) const override { return dynamic_cast<const SameJob*>(job); }
+};
+
 /*! \brief Lets the jobs holding this finish, and waits until they have
 
  A failed assertion returns from the test at once, so without this the jobs would be left waiting
@@ -209,13 +217,6 @@ TEST_F(TestJobQueue, WaitForCompletionReturnsOnceCancellingLeavesNothingQueued)
 
 TEST_F(TestJobQueue, FinishesWhenItsJobIsMergedWithAnotherQueues)
 {
-  class SameJob : public BlockingJob
-  {
-  public:
-    using BlockingJob::BlockingJob;
-    bool Equals(const CJob* job) const override { return dynamic_cast<const SameJob*>(job); }
-  };
-
   CJobQueue first{false, 1, CJob::PRIORITY_LOW};
   CJobQueue second{false, 1, CJob::PRIORITY_LOW};
 
@@ -231,6 +232,24 @@ TEST_F(TestJobQueue, FinishesWhenItsJobIsMergedWithAnotherQueues)
   shared.release = true;
   EXPECT_TRUE(second.WaitForCompletion(std::chrono::seconds(5)));
   EXPECT_EQ(shared.started, 1);
+}
+
+TEST_F(TestJobQueue, CancellingAMergedJobLeavesTheOtherQueues)
+{
+  CJobQueue first{false, 1, CJob::PRIORITY_LOW};
+  std::optional<CJobQueue> second{std::in_place, false, 1, CJob::PRIORITY_LOW};
+
+  BlockingJob::Shared shared;
+  const Releaser releaser{shared};
+  ASSERT_TRUE(first.AddJob(new SameJob(shared)));
+  ASSERT_TRUE(poll([&shared]() { return shared.started == 1; }));
+  ASSERT_TRUE(second->AddJob(new SameJob(shared)));
+
+  second.reset();
+  EXPECT_FALSE(first.WaitForCompletion(NOT_IDLE));
+
+  shared.release = true;
+  EXPECT_TRUE(first.WaitForCompletion(std::chrono::seconds(5)));
 }
 
 TEST_F(TestJobQueue, DestructionWaitsForACallbackInProgress)

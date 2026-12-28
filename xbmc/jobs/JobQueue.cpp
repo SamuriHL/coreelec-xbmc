@@ -14,9 +14,9 @@
 #include <algorithm>
 #include <mutex>
 
-void CJobQueue::CJobPointer::CancelJob()
+void CJobQueue::CJobPointer::CancelJob(const IJobCallback* callback)
 {
-  CServiceBroker::GetJobManager()->CancelJob(m_id);
+  CServiceBroker::GetJobManager()->CancelJob(m_id, callback);
   m_id = 0;
 }
 
@@ -60,7 +60,7 @@ void CJobQueue::CancelJob(const CJob* job)
   const auto i = std::ranges::find_if(m_processing, JobFinder(job));
   if (i != m_processing.cend())
   {
-    i->CancelJob();
+    i->CancelJob(this);
     m_processing.erase(i);
     UpdateIdleState();
     return;
@@ -139,7 +139,7 @@ void CJobQueue::UpdateIdleState()
 void CJobQueue::CancelJobs()
 {
   std::unique_lock lock(m_section);
-  std::ranges::for_each(m_processing, [](CJobPointer& jp) { jp.CancelJob(); });
+  std::ranges::for_each(m_processing, [this](CJobPointer& jp) { jp.CancelJob(this); });
   std::ranges::for_each(m_jobQueue, [](CJobPointer& jp) { jp.FreeJob(); });
   m_jobQueue.clear();
   m_processing.clear();
