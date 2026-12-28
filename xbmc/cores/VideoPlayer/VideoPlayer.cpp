@@ -2892,18 +2892,12 @@ bool CVideoPlayer::LastPicturesOwed()
     return false;
 
   const auto now = std::chrono::steady_clock::now();
+  m_VideoPlayerVideo->HoldLastPicture();
   if (!m_lastPictures)
-  {
-    m_VideoPlayerVideo->HoldLastPicture();
     m_lastPictures = SLastPictures{now, now};
-  }
   SLastPictures& last = *m_lastPictures;
-  if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
-  {
-    last.moved = now;
-    return true;
-  }
-  if (m_playSpeed != DVD_PLAYSPEED_NORMAL || m_clock.IsPaused())
+  // (a clock still paused may be a resume that is on its way: the second below ends it if not)
+  if (m_playSpeed != DVD_PLAYSPEED_NORMAL)
     return false;
 
   int late, queued, discard;
@@ -9547,6 +9541,8 @@ void CVideoPlayer::Process()
       // the input, or at a BD-J end): pace the retry, as a full queue is
       if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
       {
+        if (m_lastPictures)
+          m_lastPictures->moved = std::chrono::steady_clock::now();
         CThread::Sleep(10ms);
         continue;
       }

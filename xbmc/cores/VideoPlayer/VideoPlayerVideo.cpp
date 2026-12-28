@@ -831,6 +831,7 @@ void CVideoPlayerVideo::Process()
       m_drainFlushed = false;
       m_ending = false;
       m_inputEnded = false;
+      m_holdLast = false;
       m_drained.Set();
       if (m_flushesQueued > 0)
         --m_flushesQueued;
@@ -956,6 +957,7 @@ void CVideoPlayerVideo::Process()
       }
       SetStillHeld(false);
       m_inputEnded = false;
+      m_holdLast = false;
       m_dropping |= bPacketDrop;
 
       bRequestDrop = false;
