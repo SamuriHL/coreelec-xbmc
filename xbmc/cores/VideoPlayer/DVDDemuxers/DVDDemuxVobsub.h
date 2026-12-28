@@ -35,6 +35,7 @@ public:
   std::vector<CDemuxStream*> GetStreams() const override;
   int GetNrOfStreams() const override { return m_Streams.size(); }
   std::string GetFileName() override { return m_Filename; }
+  std::string GetStreamCodecName(int iStreamId) override { return "dvd_subtitle"; }
   bool EnableStream(int id, bool enable) override;
 
 private:
