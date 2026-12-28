@@ -1116,6 +1116,38 @@ std::optional<size_t> VoutRow(const std::vector<RESOLUTION_INFO>& rows,
 }
 } // namespace
 
+namespace
+{
+bool FirstStartSinceBoot()
+{
+  static const bool first = []
+  {
+    const char* const marker = "/run/kodi-started";
+    if (access(marker, F_OK) == 0)
+      return false;
+    std::ofstream{marker};
+    return true;
+  }();
+  return first;
+}
+
+// resolution.ini's mode and frac_rate_policy
+std::pair<std::string, std::string> SavedMode()
+{
+  std::ifstream file("/flash/resolution.ini");
+  std::string mode;
+  std::string policy;
+  for (std::string line; std::getline(file, line);)
+  {
+    if (StringUtils::StartsWith(line, "kernel_hdmimode="))
+      mode = StringUtils::Trim(line.erase(0, 16));
+    else if (StringUtils::StartsWith(line, "frac_rate_policy="))
+      policy = StringUtils::Trim(line.erase(0, 17));
+  }
+  return {mode, policy};
+}
+} // namespace
+
 void CWinSystemAmlogic::StartHotplugOnW()
 {
   // main, holding nothing; no W hotplug job exists before m_wHotplug
@@ -1133,12 +1165,19 @@ void CWinSystemAmlogic::StartHotplugOnW()
     // a session whose live mode at start was not the boot vout mode (resolution.ini's; an
     // unrouted or reduced-EDID boot, a kernel fallback) takes the vout's at the first reconnect
     // whose table has it, at the boot frac_rate_policy (VoutRow)
-    const std::string vout = m_amlDisplay->aml_get_boot_vout_mode();
+    std::string vout = m_amlDisplay->aml_get_boot_vout_mode();
+    int voutFrac = m_amlDisplay->aml_get_boot_frac_rate_policy();
+    // the user may have picked another mode since the boot
+    if (const auto [mode, policy] = SavedMode(); !FirstStartSinceBoot() && !mode.empty())
+    {
+      vout = mode;
+      voutFrac = policy == "1" ? 1 : policy == "0" ? 0 : -1;
+    }
     m_wSessionVout.clear();
     if (!vout.empty() && !StringUtils::EqualsNoCase(m_sessionDesktopMode.strId, vout))
     {
       m_wSessionVout = vout;
-      m_wSessionVoutFrac = m_amlDisplay->aml_get_boot_frac_rate_policy();
+      m_wSessionVoutFrac = voutFrac;
       const CDisplaySettings& displaySettings = CDisplaySettings::GetInstance();
       std::string voutRow = "not in the table";
       for (size_t i = RES_DESKTOP; i < displaySettings.ResolutionInfoSize(); ++i)
@@ -2774,34 +2813,12 @@ bool CWinSystemAmlogic::DestroyWindow()
 
 namespace
 {
-bool FirstStartSinceBoot()
-{
-  static const bool first = []
-  {
-    const char* const marker = "/run/kodi-started";
-    if (access(marker, F_OK) == 0)
-      return false;
-    std::ofstream{marker};
-    return true;
-  }();
-  return first;
-}
-
 // the row of resolution.ini's mode and 1000/1001 clock, when the live mode is another one
 const RESOLUTION_INFO* SavedModeRow(const std::vector<RESOLUTION_INFO>& rows,
                                     const RESOLUTION_INFO& live)
 {
   const auto fractional = [](float rate) { return rate != std::floor(rate); };
-  std::ifstream file("/flash/resolution.ini");
-  std::string mode;
-  std::string policy;
-  for (std::string line; std::getline(file, line);)
-  {
-    if (StringUtils::StartsWith(line, "kernel_hdmimode="))
-      mode = StringUtils::Trim(line.erase(0, 16));
-    else if (StringUtils::StartsWith(line, "frac_rate_policy="))
-      policy = StringUtils::Trim(line.erase(0, 17));
-  }
+  const auto [mode, policy] = SavedMode();
   const auto saved = [&](const RESOLUTION_INFO& res)
   {
     return StringUtils::EqualsNoCase(res.strId, mode) &&
