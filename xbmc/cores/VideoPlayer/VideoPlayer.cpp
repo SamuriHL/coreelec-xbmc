@@ -15593,11 +15593,15 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   // decoded under the drop request since D1, upstream 6cdc04715e; before, the
   // keyframe before the target showed and the audio from it played). So only
   // a run-up for the audio decoder or receiver is kept: all of it from the
-  // keyframe on made Sync start on audio alone, seconds before the picture
+  // keyframe on made Sync start on audio alone, seconds before the picture.
+  // Delayed audio is earlier by the delay when that picture shows
   const bool landAudio = m_scheduledStart && m_CurrentVideo.id >= 0 && m_pInputStream &&
                          !m_pInputStream->IsRealtime();
+  const double audioDelay =
+      std::max({0.0, -m_clock.GetAudioOffset(),
+                DVD_MSEC_TO_TIME(m_renderManager.GetLatencyTweak()) - m_requestedAudioOffset});
   m_CurrentAudio.startpts    = landAudio && startpts != DVD_NOPTS_VALUE
-                                   ? startpts - DVD_MSEC_TO_TIME(500)
+                                   ? startpts - DVD_MSEC_TO_TIME(500) - audioDelay
                                    : startpts;
   m_CurrentAudio.packets = 0;
 
