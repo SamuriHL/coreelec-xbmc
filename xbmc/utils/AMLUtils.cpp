@@ -2550,6 +2550,8 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     const int numSeeks = 8;
     const int maxRetries = 8;
     const uint32_t minContrast = 10;
+    // 8 bit: a bar is black (16 at most, and noise), so an edge above this is picture
+    const uint32_t maxBarLuma = 40;
     std::vector<DoviL5Offsets> samples;
     int validSamples = 0;
     int lastWidth = 0, lastHeight = 0;
@@ -2656,7 +2658,8 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
           staleLast = lastY;
         }
         staleSeek = s;
-        if (contrast < minContrast)
+        // a full picture says that there is no bar, whatever its middle is like
+        if (contrast < minContrast && borderY <= maxBarLuma)
           continue;
         usable = true;
       }
@@ -2685,12 +2688,15 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
       };
 
       // Adaptive threshold: midpoint between border and content luma.
-      uint32_t borderAvg = 0, contentAvg = 0;
+      uint32_t borderAvg = 0, bottomAvg = 0, contentAvg = 0;
       for (int i = 0; i < sampleW; i++)
         borderAvg += getY(0, sampleStartX + i);
       for (int i = 0; i < sampleW; i++)
         contentAvg += getY(lastHeight / 2, sampleStartX + i);
+      for (int i = 0; i < sampleW; i++)
+        bottomAvg += getY(lastHeight - 1, sampleStartX + i);
       borderAvg /= sampleW;
+      bottomAvg /= sampleW;
       contentAvg /= sampleW;
       uint32_t scanThreshold = (borderAvg + contentAvg) / 2;
 
@@ -2720,6 +2726,10 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
           break;
         }
       }
+      if (borderAvg > maxBarLuma)
+        sTop = 0;
+      if (bottomAvg > maxBarLuma)
+        sBottom = 0;
       // L/R only when frame is narrower than 16:9 (pillarbox possible).
       if (lastWidth * 1000 / lastHeight < 1778)
       {
