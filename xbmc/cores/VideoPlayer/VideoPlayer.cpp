@@ -4728,7 +4728,9 @@ void CVideoPlayer::TxMidDecide(const char* why)
     CLog::Log(LOGINFO, "MIDPLAY pick under the GUI without a target: nothing set");
     return;
   }
-  if (sticky && r.res != decided && r.frac)
+  if (pick)
+    r.frac = true; // the user's rate, or after a revert the film's: 60.00 is not 59.94
+  else if (sticky && r.res != decided && r.frac)
   {
     // the 1000/1001 request was for the row the film chose, not the user's
     r.frac = false;
