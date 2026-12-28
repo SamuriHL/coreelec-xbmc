@@ -20,6 +20,7 @@
 
 class CFileItem; typedef std::shared_ptr<CFileItem> CFileItemPtr;
 
+#include <functional>
 #include <limits.h>
 #include <map>
 #include <vector>
@@ -226,6 +227,12 @@ protected:
 
   virtual void SetDefaults();
   virtual void OnWindowUnload() {}
+
+public:
+  //! Called under the GUI lock before the window deletes its controls; empty: no longer
+  void SetUnloadListener(const void* owner, std::function<void()> listener);
+
+protected:
   virtual void OnWindowLoaded();
   virtual void OnInitWindow();
   void Close_Internal(bool forceClose = false, int nextWindowID = 0, bool enableSound = true);
@@ -250,6 +257,7 @@ protected:
   //! bumped whenever the controls are cleared, so a control held across a call that may
   //! destroy the tree can be told apart from one that is still alive
   uint32_t m_controlsGeneration{0};
+  std::map<const void*, std::function<void()>> m_unloadListeners;
   LOAD_TYPE m_loadType;
   bool m_dynamicResourceAlloc;
   bool m_closing;

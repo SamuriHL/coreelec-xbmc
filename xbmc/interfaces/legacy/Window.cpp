@@ -113,6 +113,7 @@ namespace XBMCAddon
           throw WindowException("Window id does not exist");
 
         setWindow(new ProxyExistingWindowInterceptor(pWindow));
+        pWindow->SetUnloadListener(this, [this] { OnWindowUnload(); });
       }
     }
 
@@ -183,6 +184,11 @@ namespace XBMCAddon
           const bool lock = !CServiceBroker::GetAppMessenger()->IsProcessThread();
           DelayedCallGuard dcguard(lock ? languageHook : nullptr);
           MaybeLock mlock(lock ? &CServiceBroker::GetWinSystem()->GetGfxContext() : nullptr);
+          // the window may be gone already
+          CGUIComponent* gui = existingWindow && window ? CServiceBroker::GetGUI() : nullptr;
+          CGUIWindow* existing = gui ? gui->GetWindowManager().GetWindow(iWindowId) : nullptr;
+          if (existing && existing == window->get())
+            existing->SetUnloadListener(this, {});
           std::vector<AddonClass::Ref<Control>>::iterator it = vecControls.begin();
           while (it != vecControls.end())
           {

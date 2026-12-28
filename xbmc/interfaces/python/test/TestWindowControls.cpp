@@ -167,6 +167,21 @@ TEST_F(TestWindowControls, UnloadedWindowForgetsItsControls)
   EXPECT_EQ(windowA.getControl(ownA->iControlId), ownA.get());
 }
 
+TEST_F(TestWindowControls, ExistingWindowsUnloadReachesPython)
+{
+  auto control = NewControl();
+  {
+    Window windowA(WINDOW_A);
+    windowA.addControl(control.get());
+    ASSERT_NE(control->pGUIControl, nullptr);
+
+    GUIWindow(WINDOW_A)->FreeResources(true);
+    EXPECT_EQ(control->pGUIControl, nullptr);
+  }
+  // the Python window is gone: nobody to tell
+  GUIWindow(WINDOW_A)->FreeResources(true);
+}
+
 TEST_F(TestWindowControls, UnloadedControlsLiveUntilDispose)
 {
   bool deleted = false;

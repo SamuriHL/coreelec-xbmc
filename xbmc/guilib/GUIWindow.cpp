@@ -839,10 +839,20 @@ void CGUIWindow::DynamicResourceAlloc(bool bOnOff)
   CGUIControlGroup::DynamicResourceAlloc(bOnOff);
 }
 
+void CGUIWindow::SetUnloadListener(const void* owner, std::function<void()> listener)
+{
+  if (listener)
+    m_unloadListeners[owner] = std::move(listener);
+  else
+    m_unloadListeners.erase(owner);
+}
+
 void CGUIWindow::ClearAll()
 {
   ++m_controlsGeneration;
   OnWindowUnload();
+  for (const auto& [owner, listener] : m_unloadListeners)
+    listener();
   CGUIControlGroup::ClearAll();
   m_windowLoaded = false;
   m_dynamicResourceAlloc = true;
