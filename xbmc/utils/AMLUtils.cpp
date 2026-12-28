@@ -1912,11 +1912,12 @@ void aml_dv_set_hdr10_osd_brightness(int nits)
 // then payload at b[5]; version = (b[5]>>5)&7; max-lum index = (b[7]>>3)&0x1F.
 #define FORCE_VSVDB_USE_DATA (unsigned int)(255)
 
-// VSVDB v2 5-bit max-luminance (PQ) index -> nits (Dolby table).
+// VSVDB v2 5-bit max-luminance index -> nits, as the DV engine decodes it:
+// PQ12 = 2055 + 65 * index (the kernel's dv_vsvdb_v2_max_nits).
 static const int vsvdb_v2_max_lum_lut[32] = {
-    96,   113,  132,  155,  181,  211,  245,  285,  332,  385,  447,
-    518,  601,  696,  807,  934,  1082, 1252, 1450, 1678, 1943, 2250,
-    2607, 3020, 3501, 4060, 4710, 5467, 6351, 7382, 8588, 10000};
+    94,   110,  129,  150,  175,  204,  237,  276,  320,  372,  431,
+    499,  578,  670,  775,  897,  1037, 1200, 1387, 1605, 1856, 2147,
+    2485, 2876, 3330, 3857, 4470, 5183, 6014, 6982, 8113, 9434};
 
 // Read the display's advertised VSVDB block (hex after "VSVDB: " in dv_cap) into
 // bytes[]; returns the byte count (0 on failure).
@@ -2174,16 +2175,16 @@ void aml_dv_apply_vsvdb()
   // (Gx/Gy/Rx/Bx/Ry/By in bytes 8-11), preserving the display's version, DM-version,
   // capability and dv-type bits. 0 = keep the display's advertised primaries (max-lum
   // patch only). Values are the Dolby VSVDB v2 primary fields (coord minus per-channel
-  // base, x256), i.e. Gx: 43=BT.2020 / 67=DCI-P3 / 76=BT.709. (cs is read above,
+  // base, x256, nearest), i.e. Gx: 44=BT.2020 / 68=DCI-P3 / 77=BT.709. (cs is read above,
   // because it also decides whether we inject at all.)
   const char* csName = "display";
   if (cs >= 1 && cs <= 3 && n >= 12)
   {
     static const int primaries[3][6] = {
         // Rx, Ry, Gx, Gy, Bx, By
-        {14, 17, 67, 48, 6, 7}, // DCI-P3
-        {21, 10, 43, 76, 1, 3}, // BT.2020
-        {3, 20, 76, 25, 6, 7},  // BT.709
+        {14, 18, 68, 49, 6, 7}, // DCI-P3
+        {21, 11, 44, 76, 2, 4}, // BT.2020
+        {4, 20, 77, 26, 6, 7},  // BT.709
     };
     static const char* const csNames[3] = {"DCI-P3", "BT.2020", "BT.709"};
     const int* p = primaries[cs - 1];
