@@ -3266,7 +3266,12 @@ void CAMLCodec::CloseDecoder()
   }
 
   if (am_private->video_format == VFORMAT_H264MVC)
-    aml_set_3d_video_mode(MODE_3D_DISABLE, false, 3);
+  {
+    if (keepFrame)
+      aml_keep_3d_video_mode();
+    else
+      aml_set_3d_video_mode(MODE_3D_DISABLE, false, 3);
+  }
 
   CloseAmlVideo();
 

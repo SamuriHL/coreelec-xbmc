@@ -3811,6 +3811,7 @@ namespace
 {
 std::atomic_bool s_keepFrameArmed{false};
 std::atomic_bool s_frameKept{false};
+std::atomic_bool s_kept3dMode{false};
 std::atomic<unsigned int> s_disableVideoGeneration{0};
 } // namespace
 
@@ -3851,6 +3852,8 @@ void aml_drop_kept_frame(const char* why)
   // disable_video=1 switches VD1 off and frees the keeper's pinned buffers
   CSysfsPath("/sys/class/video/disable_video", 1);
   ++s_disableVideoGeneration;
+  if (s_kept3dMode)
+    aml_set_3d_video_mode(0, false, 3);
   CLog::Log(LOGINFO, "aml_drop_kept_frame: kept picture blanked ({})", why);
 }
 
@@ -4007,8 +4010,14 @@ int aml_amdv_wait(StreamHdrType hdrType)
   return 0;
 }
 
+void aml_keep_3d_video_mode()
+{
+  s_kept3dMode = true;
+}
+
 void aml_set_3d_video_mode(unsigned int mode, bool framepacking_support, int view_mode)
 {
+  s_kept3dMode = false;
   int fd;
   if ((fd = open("/dev/amvideo", O_RDWR)) >= 0)
   {

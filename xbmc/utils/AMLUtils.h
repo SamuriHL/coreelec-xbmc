@@ -672,6 +672,9 @@ void aml_set_video_presenter_active(bool active);
 bool aml_video_presenter_active();
 int aml_amdv_wait(StreamHdrType hdrType);
 void aml_set_3d_video_mode(unsigned int mode, bool framepacking_support, int view_mode);
+//! The 3D mode stays for the picture a closing decoder keeps: until the next stream sets its own,
+//! or the picture is dropped
+void aml_keep_3d_video_mode();
 
 // height of one eye of a full side-by-side or top-and-bottom picture, 0 for any other picture
 int aml_full_stereo_eye_height(const std::string& stereoMode, int width, int height);
