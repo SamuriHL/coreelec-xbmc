@@ -173,6 +173,7 @@ private:
   //! peak: the GUI's in, the composition's out. The light of its subtitle pictures
   float SubtitleWhite(const SComposition& comp,
                       const OVERLAY::SPictureLook& look,
+                      bool hdrOutput,
                       float& peak) const;
   //! DrawComposition, handed to C alone
   bool DrawTimed(SComposition& comp);

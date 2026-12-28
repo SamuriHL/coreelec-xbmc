@@ -1563,6 +1563,7 @@ void CGraphicsPlaneAML::RetainRoute(std::vector<std::shared_ptr<CDVDOverlay>>& i
 
 float CGraphicsPlaneAML::SubtitleWhite(const SComposition& comp,
                                        const OVERLAY::SPictureLook& look,
+                                       bool hdrOutput,
                                        float& peak) const
 {
   // subtitles have their own white, SDR disc menus the GUI's
@@ -1586,8 +1587,9 @@ float CGraphicsPlaneAML::SubtitleWhite(const SComposition& comp,
     return look.light;
   }
   // one buffer has one white: subtitle pictures under a menu are dimmed to theirs. Text
-  // under an SDR menu takes the menu's
-  return hdrSubtitle ? look.light : look.light * OVERLAY::SdrSubtitleLight(look.peak, peak);
+  // under an SDR menu takes the menu's. The peaks are for HDR outputs only
+  return hdrSubtitle || !hdrOutput ? look.light
+                                   : look.light * OVERLAY::SdrSubtitleLight(look.peak, peak);
 }
 
 bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
@@ -1599,7 +1601,9 @@ bool CGraphicsPlaneAML::DrawComposition(SComposition& comp,
   PickDrawSize();
   CGraphicsRasterAML::SRegime regime = RouteRegime();
   const OVERLAY::SSubtitleLayout layout = OVERLAY::PublishedSubtitleLayout();
-  m_raster->SetSubtitleLight(SubtitleWhite(comp, layout.pictureLook, regime.peak));
+  m_raster->SetSubtitleLight(
+      SubtitleWhite(comp, layout.pictureLook,
+                    regime.encoding != DISPLAYSTATE::GuiEncoding::Srgb, regime.peak));
   m_raster->SetRegime(regime);
   GRAPHICSTICK::SRects rects = RouteRects(comp);
   // GT-5: a menu-only screen has no video rects; G draws it over the whole GUI, as main's
