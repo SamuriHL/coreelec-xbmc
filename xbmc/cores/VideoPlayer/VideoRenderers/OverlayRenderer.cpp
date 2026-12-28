@@ -337,10 +337,10 @@ bool CRenderer::IsHDRImage(const CDVDOverlay& o)
 
 bool CRenderer::SubtitlesHaveOwnWhite() const
 {
-  // the composite encodes all of the GUI with one white, the GUI's
+  // the composite encodes all of the GUI with one white, the GUI's (0: a platform without one)
   const CWinSystemBase* winSystem = CServiceBroker::GetWinSystem();
-  return winSystem->IsHdrComposite() &&
-         m_pictureLook.peak != winSystem->GetGuiSdrPeakLuminance();
+  const float guiPeak = winSystem->GetGuiSdrPeakLuminance();
+  return winSystem->IsHdrComposite() && guiPeak > 0.0f && m_pictureLook.peak != guiPeak;
 }
 
 bool CRenderer::HasOwnWhite(const CDVDOverlay& o) const

@@ -257,10 +257,11 @@ void CPowerManager::OnWake()
   CServiceBroker::GetTextureCache()->OnWake();
   CServiceBroker::GetRepositoryUpdater().OnWake();
   CServiceBroker::GetPVRManager().OnWake();
+  // input first: the film that comes back may open a dialog
+  CServiceBroker::GetWinSystem()->OnWake();
   RestorePlayerState();
 
   CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::System, "OnWake");
-  CServiceBroker::GetWinSystem()->OnWake();
 }
 
 void CPowerManager::OnLowBattery()

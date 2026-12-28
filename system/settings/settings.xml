@@ -980,6 +980,7 @@
           </control>
         </setting>
         <setting id="subtitles.peakluminance" type="integer" label="60430" help="60431">
+          <requirement>HAVE_AMCODEC</requirement>
           <dependencies>
             <dependency type="visible" on="property" name="ishdrdisplay"/>
           </dependencies>

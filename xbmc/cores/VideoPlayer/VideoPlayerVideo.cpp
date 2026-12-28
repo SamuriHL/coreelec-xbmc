@@ -521,6 +521,8 @@ void CVideoPlayerVideo::Process()
   bool onlyPrioMsgs = false;
 
   m_vfmt.clear();
+  // every fifth packet of these asks for the format, "null" until the first frame is judged
+  constexpr int VFMT_CHECK_PACKETS = 51;
   int vfmtCheckCount = 0;
 
   m_videoStats.Start();
@@ -626,7 +628,7 @@ void CVideoPlayerVideo::Process()
         // the blocking wait's timeout
         if (m_processInfo.IsVideoHwDecoder() && !m_worker)
         {
-          vfmtCheckCount = 16;
+          vfmtCheckCount = VFMT_CHECK_PACKETS;
           CLog::Log(LOGDEBUG, "CVideoPlayerVideo - OUTPUT_AGAIN - vfmt, interlace should be checked.");
         }
         if (m_outputSate == OUTPUT_AGAIN)
@@ -738,7 +740,7 @@ void CVideoPlayerVideo::Process()
       CLog::Log(LOGDEBUG, "CVideoPlayerVideo - CDVDMsg::GENERAL_RESYNC({:f})", pts);
       if (m_processInfo.IsVideoHwDecoder())
       {
-        vfmtCheckCount = 16;
+        vfmtCheckCount = VFMT_CHECK_PACKETS;
         CLog::Log(LOGDEBUG, "CVideoPlayerVideo - OUTPUT_AGAIN - vfmt, interlace should be checked.");
       }
     }

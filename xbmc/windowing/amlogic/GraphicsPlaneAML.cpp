@@ -689,6 +689,12 @@ void CGraphicsPlaneAML::RetryRing()
   {
     if (m_ring4kFailed || RingWants4K() == (m_ringWidth == WIDTH_4K))
       return; // changed back meanwhile
+    if (m_lastVisible && !m_shown.images.empty())
+    {
+      // not while a picture of route C is shown: it would blink
+      m_ringRetryAtNs = MonotonicNs() + 100000000;
+      return;
+    }
     // a ring of the other size: first only the empty frame on the plane at C. Its buffer is kept
     // until a frame of the new ring takes its place (never one of the surface: SubmitFrame)
     if (m_lastVisible || m_ringKept.bo || RouteFree() < RING_SIZE - 1)
