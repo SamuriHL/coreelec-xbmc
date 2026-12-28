@@ -106,7 +106,8 @@ TEST(TestBitstreamConverterDualLayer, DropsEndMarkers)
                             0, 0, 0, 1, 0x02, 1, 0xaa,        // slice
                             0, 0, 0, 1, 0x48, 1,              // end of sequence
                             0, 0, 0, 1, 0x4a, 1};             // end of bitstream
-  std::vector<uint8_t> enhancement{0, 0, 0, 1, 0x02, 1, 0xbb, // slice
+  std::vector<uint8_t> enhancement{0, 0, 0, 1, 0x40, 1, 0x0c, // VPS: the layer starts here
+                                   0, 0, 0, 1, 0x02, 1, 0xbb, // slice
                                    0, 0, 0, 1, 0x48, 1,       // end of sequence
                                    0, 0, 0, 1, 0x4a, 1};      // end of bitstream
   const int baseSize = static_cast<int>(base.size());
@@ -128,5 +129,5 @@ TEST(TestBitstreamConverterDualLayer, DropsEndMarkers)
       if (type == 63 && i + 5 < size)
         types.push_back((data[i + 5] >> 1) & 0x3f);
     }
-  EXPECT_EQ((std::vector<int>{32, 33, 34, 1, 63, 1}), types);
+  EXPECT_EQ((std::vector<int>{32, 33, 34, 1, 63, 32, 63, 1}), types);
 }
