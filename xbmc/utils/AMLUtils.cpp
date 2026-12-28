@@ -2775,9 +2775,9 @@ static void DetectActiveAreaFromFile(const std::string& filePath)
     if (validSamples == 0)
       goto cleanup;
 
-    // Require enough coverage (at most 1 failed position).
+    // Require enough coverage (at most 2 failed positions).
     {
-      const int minUsable = numSeeks - 1;
+      const int minUsable = numSeeks - 2;
       if (validSamples < minUsable)
       {
         CLog::Log(LOGINFO, "DetectActiveArea: insufficient coverage ({}/{}) - skipping",
