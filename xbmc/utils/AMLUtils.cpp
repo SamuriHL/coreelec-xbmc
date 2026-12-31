@@ -199,9 +199,37 @@ bool aml_gui_fallback_mode(int screenWidth, int screenHeight, float refreshRate)
          GuiFallbackRow(screenWidth, screenHeight, refreshRate);
 }
 
+namespace
+{
+// The coordinator needs two GUI buffers, and Mali takes them from heap-gfx only. The Fire TV
+// Cube 3 reserves 32 MB there, one 3840x2160 buffer: every other frame was lost
+bool Gui4kFits()
+{
+  static const bool fits = []
+  {
+    if (!aml_presentation_validated())
+      return true; // stock presentation, as before
+    unsigned char size[8];
+    std::ifstream file("/proc/device-tree/reserved-memory/heap-gfx/size", std::ios::binary);
+    if (!file.read(reinterpret_cast<char*>(size), sizeof(size)))
+      return true;
+    uint64_t bytes = 0;
+    for (const unsigned char byte : size)
+      bytes = bytes << 8 | byte;
+    const bool enough = bytes >= 2ull * 3840 * 2160 * 4;
+    if (!enough)
+      CLog::Log(LOGWARNING, "AMLUtils: {} MB for GUI buffers, too few for two of 3840x2160: "
+                            "the GUI is drawn at 1920x1080", bytes >> 20);
+    return enough;
+  }();
+  return fits;
+}
+} // namespace
+
 bool aml_gui_native_for(bool settingNative, int screenWidth, int screenHeight, float refreshRate)
 {
-  return settingNative && !aml_gui_fallback_mode(screenWidth, screenHeight, refreshRate);
+  return settingNative && !aml_gui_fallback_mode(screenWidth, screenHeight, refreshRate) &&
+         (screenWidth <= 1920 || Gui4kFits());
 }
 
 bool aml_gui_fallback_playing(bool playing, const char* why, int skipIndex)
