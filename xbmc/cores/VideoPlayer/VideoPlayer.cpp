@@ -12571,7 +12571,16 @@ void CVideoPlayer::HandleMessages()
       const double early = accurate && backward ? LandingReadAhead(time) : 0.0;
 
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      const bool sought = m_pDemuxer && m_pDemuxer->SeekTime(time - early, backward, &start);
+      bool sought = m_pDemuxer && m_pDemuxer->SeekTime(time - early, backward, &start);
+      const bool dvd = m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD);
+      if (!sought && dvd && m_pDemuxer)
+      {
+        // the disc refused: go on from the picture shown, not from what was read ahead of it
+        time = static_cast<double>(std::max<int64_t>(GetUpdatedTime(), 0));
+        sought = m_pDemuxer->SeekTime(time, true, &start);
+        CLog::Log(LOGINFO, "VideoPlayer: the DVD refused a seek, going on from {:.0f} ms: {}", time,
+                  sought ? "done" : "refused too");
+      }
       if (start != DVD_NOPTS_VALUE)
         start += DVD_MSEC_TO_TIME(early);
       if (sought)
@@ -12616,8 +12625,9 @@ void CVideoPlayer::HandleMessages()
         m_processInfo->SeekFinished(0);
       }
 
-      // dvd's will issue a HOP_CHANNEL that we need to skip
-      if(m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
+      // dvd's will issue a HOP_CHANNEL that we need to skip; not for a refused seek, or the
+      // next menu call's would be skipped and the old title play out
+      if (dvd && sought)
         m_dvd.state = DVDSTATE_SEEK;
 
       m_processInfo->SetStateSeeking(false);
