@@ -13402,6 +13402,8 @@ void CVideoPlayer::DiscPause()
   CLog::Log(LOGINFO, "VideoPlayer: paused by the disc");
   if (!m_discPaused)
   {
+    // tells the application's media clock, which stopped at its own rate 0, how long the film ran on
+    m_pInputBluray->SetBdjRate(false);
     m_discPauseClock = m_clock.GetClock() - m_discBehind;
     m_userResumeNs = 0;
   }
@@ -13456,11 +13458,13 @@ void CVideoPlayer::SyncDiscRate()
 #endif
 }
 
-void CVideoPlayer::DiscResume()
+void CVideoPlayer::DiscResume(bool stopped)
 {
   if (!m_discPaused)
     return;
-  m_discPaused = false;
+  // else the media clock waits for SyncDiscRate's rate 1, at the film's own resume
+  if (stopped)
+    m_discPaused = false;
   CLog::Log(LOGINFO, "VideoPlayer: resumed by the disc");
   if (m_processInfo->GetNewSpeed() == 0.0f)
     SetSpeed(1);
@@ -15966,7 +15970,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       break;
     }
     case BD_EVENT_PLAYLIST_STOP:
-      DiscResume();
+      DiscResume(true);
       m_dvd.state = DVDSTATE_NORMAL;
       m_dvd.iDVDStillTime = 0ms;
       // while the demuxer is being opened a queued flush would only discard the first packets
@@ -16022,7 +16026,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       if (on)
         DiscPause();
       else
-        DiscResume();
+        DiscResume(false);
       if (!on && m_dvd.state == DVDSTATE_STILL)
       {
         m_dvd.state = DVDSTATE_NORMAL;

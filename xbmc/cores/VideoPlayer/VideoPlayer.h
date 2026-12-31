@@ -1122,7 +1122,7 @@ protected:
   void HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg);
   //! P only: a BD-J application set its playback rate to 0 (its menu's Pause), or back
   void DiscPause();
-  void DiscResume();
+  void DiscResume(bool stopped); //!< stopped: its playlist ended, no media clock to run
   //! P only: a user's pause stops the application's media time, a resume runs it once the
   //! picture moves. The disc's timers run on through a pause (design §18.6)
   void SyncDiscRate();
