@@ -116,6 +116,8 @@ public:
   bool WaitUiReturned(std::chrono::milliseconds timeout);
   //! Buffers no longer on screen, for their producer to release.
   void TakeReturned(int plane, std::vector<gbm_bo*>& returned);
+  //! the framebuffer a plane shows now (0: none)
+  uint32_t OnScreenFb(int plane);
   //! the GUI plane's, each with the UI epoch it was submitted with
   void TakeReturned(std::vector<gbm_bo*>& returned, std::vector<uint64_t>& epochs);
   //! Before a plane's surface goes: every buffer comes back (display fence held).

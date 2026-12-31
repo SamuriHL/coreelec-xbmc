@@ -550,6 +550,12 @@ void CPresentationCoordinator::TakeReturned(int plane, std::vector<gbm_bo*>& ret
   from.clear();
 }
 
+uint32_t CPresentationCoordinator::OnScreenFb(int plane)
+{
+  std::unique_lock lock = LOCKWAIT::Take(m_uiMutex, LOCKWAIT::UI);
+  return m_planes[plane].onScreenFb;
+}
+
 void CPresentationCoordinator::TakeReturned(std::vector<gbm_bo*>& returned,
                                             std::vector<uint64_t>& epochs)
 {

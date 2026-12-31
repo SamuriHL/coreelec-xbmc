@@ -18,6 +18,7 @@
 #include "threads/Thread.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -78,6 +79,15 @@ public:
   void Show(SHdrGraphics graphics);
   //! 5.G2 GT-4 (any thread): why it cannot draw the timed graphics; nullptr: it can
   const char* TickRefusal() const;
+  //! what the plane shows, RGBA8 as scanned out, rows top-down
+  struct SCapture
+  {
+    std::vector<uint8_t> pixels;
+    int width = 0;
+    int height = 0;
+  };
+  //! main, for a screenshot: waits for G's read-back, at most timeout; false: nothing to read
+  bool Capture(SCapture& out, std::chrono::milliseconds timeout);
 
 protected:
   void Process() override;
@@ -120,6 +130,8 @@ private:
   //! re-commits what is on screen with the current geometry (R6)
   bool SubmitGeometry();
   void ReleaseReturned();
+  //! reads the ring buffer on screen back for Capture; only this thread draws into it again
+  void ServeCapture();
   uint32_t FbFromBo(gbm_bo* bo);
   //! 5.G2 GT-3: builds G's renderer when the route is requested or gselftest asks for it (M5)
   void InitRaster();
@@ -218,6 +230,8 @@ private:
     GLuint renderbuffer = 0; //!< when the driver cannot render to the image as a texture
     GLuint fbo = 0;
     bool free = true;
+    int width = 0; //!< of its last frame, from the first row
+    int height = 0;
     int dmabuf = -1; //!< its heap's dma-buf, kept while GBM's import of it lives; -1: GBM's own
   };
   std::vector<SRingBuffer> m_ring;
@@ -357,6 +371,10 @@ private:
   std::unique_ptr<KODI::UTILS::EGL::CEGLFence> m_fence;
 
   CEvent m_wake;
+  std::atomic<bool> m_captureOwed{false};
+  CEvent m_captureDone;
+  CCriticalSection m_captureSection;
+  SCapture m_capture; //!< under m_captureSection
   mutable CCriticalSection m_showSection;
   SHdrGraphics m_next; //!< under m_showSection
   bool m_hasNext = false; //!< under m_showSection

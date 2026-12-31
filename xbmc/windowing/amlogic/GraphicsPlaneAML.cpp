@@ -425,6 +425,56 @@ void CGraphicsPlaneAML::ReleaseReturned()
   m_returned.clear();
 }
 
+bool CGraphicsPlaneAML::Capture(SCapture& out, std::chrono::milliseconds timeout)
+{
+  if (!CanShow())
+    return false;
+  m_captureDone.Reset();
+  m_captureOwed = true;
+  m_wake.Set();
+  if (!m_captureDone.Wait(timeout))
+  {
+    m_captureOwed = false;
+    CLog::Log(LOGWARNING, "CGraphicsPlaneAML - screenshot without subtitles and disc menus: no "
+                          "read-back in {} ms", timeout.count());
+    return false;
+  }
+  std::unique_lock lock(m_captureSection);
+  out = std::move(m_capture);
+  m_capture = SCapture();
+  return !out.pixels.empty();
+}
+
+void CGraphicsPlaneAML::ServeCapture()
+{
+  if (!m_captureOwed.exchange(false))
+    return;
+  SCapture capture;
+  const uint32_t fb = m_coordinator->OnScreenFb(CPresentationCoordinator::PLANE_GRAPHICS);
+  for (const SRingBuffer& buffer : m_ring)
+  {
+    if (!fb || buffer.free || !buffer.width || FbFromBo(buffer.bo) != fb)
+      continue;
+    capture.width = buffer.width;
+    capture.height = buffer.height;
+    capture.pixels.resize(static_cast<size_t>(capture.width) * capture.height * 4);
+    while (glGetError() != GL_NO_ERROR)
+      ;
+    glBindFramebuffer(GL_FRAMEBUFFER, buffer.fbo);
+    glReadPixels(0, 0, capture.width, capture.height, GL_RGBA, GL_UNSIGNED_BYTE,
+                 capture.pixels.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (glGetError() != GL_NO_ERROR)
+      capture = SCapture();
+    break;
+  }
+  {
+    std::unique_lock lock(m_captureSection);
+    m_capture = std::move(capture);
+  }
+  m_captureDone.Set();
+}
+
 gbm_bo* CGraphicsPlaneAML::RingBoFromHeap(const char* heapName, int& fd, uint32_t& stride)
 {
   // RC27 panic (both SoCs, ring teardown at Kodi stop: dma_direct_unmap_sg <-
@@ -827,6 +877,8 @@ bool CGraphicsPlaneAML::RouteTakeFrame(
     return false;
   }
   m_ring[slot].free = false;
+  m_ring[slot].width = width;
+  m_ring[slot].height = height;
   return true;
 }
 
@@ -2840,6 +2892,7 @@ void CGraphicsPlaneAML::Process()
   while (!m_bStop)
   {
     ReleaseReturned();
+    ServeCapture();
     // its submits are dropped from now on, so what it last showed would stay
     if (m_coordinator->GraphicsRefused())
     {

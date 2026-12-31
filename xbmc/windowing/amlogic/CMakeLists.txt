@@ -33,12 +33,14 @@ set(HEADERS WinSystemAmlogic.h
 if(TARGET ${APP_NAME_LC}::OpenGLES)
   list(APPEND SOURCES WinSystemAmlogicGLESContext.cpp
                       GraphicsPlaneAML.cpp
+                      ScreenshotSurfaceAML.cpp
                       GraphicsRasterAML.cpp)
   if(RP_TEST_HOOKS)
     list(APPEND SOURCES GraphicsSelfTestAML.cpp)
   endif()
   list(APPEND HEADERS WinSystemAmlogicGLESContext.h
                       GraphicsPlaneAML.h
+                      ScreenshotSurfaceAML.h
                       GraphicsRasterAML.h)
 endif()
 

@@ -96,6 +96,8 @@ public:
   bool GuiCompositeIsHlg() const override;
   bool HdrGraphicsOnPlane() const override;
   const char* GraphicsTickRefusal() const override;
+  //! the subtitle and disc menu plane, for a screenshot (nullptr: none)
+  CGraphicsPlaneAML* GetGraphicsPlane() const { return m_graphicsPlane.get(); }
   uint64_t HdrGraphicsSelfClears() const override { return m_hdrGraphicsSelfClears; }
   void PresentHdrGraphics(const SHdrGraphics& graphics) override;
   void ClearOverlayPlane() override;
