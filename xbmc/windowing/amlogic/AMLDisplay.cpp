@@ -1870,10 +1870,13 @@ void CAMLDisplay::aml_refresh_display_caps()
 }
 
 bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string framebuffer_name,
-  const RenderStereoMode stereo_mode, bool force_mode_switch, bool hotplug_mode_switch,
+  const RenderStereoMode gui_stereo_mode, bool force_mode_switch, bool hotplug_mode_switch,
   bool frac_reclock, bool restore_commit)
 {
   bool result = false;
+  // a TV without 3D gets no 3D signal; the GUI is still drawn as the user chose
+  const RenderStereoMode stereo_mode =
+      aml_display_support_3d() ? gui_stereo_mode : RenderStereoMode::OFF;
   const RenderStereoMode stereoBefore = m_stereo_mode;
 
   if (aml_get_cpufamily_id() < AML_T7 || aml_get_cpufamily_id() == AML_S4)
