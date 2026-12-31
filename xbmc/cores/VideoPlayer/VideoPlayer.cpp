@@ -1419,6 +1419,7 @@ bool CVideoPlayer::OpenInputStream()
 
   m_discPaused = false;
   m_discBehind = 0.0;
+  m_discSeek = {};
 
   CLog::Log(LOGINFO, "Creating InputStream");
 
@@ -9396,6 +9397,7 @@ void CVideoPlayer::Process()
     TxReadOnPass();
 #if defined(HAVE_LIBBLURAY)
     SyncDiscRate();
+    SyncDiscSeek();
     // the application answers its Resume key on its own thread: hear it while paused
     if (m_pInputBluray && m_discPaused)
       m_pInputBluray->PollHeldEvents();
@@ -13458,6 +13460,77 @@ void CVideoPlayer::SyncDiscRate()
 #endif
 }
 
+void CVideoPlayer::SyncDiscSeek()
+{
+#if defined(HAVE_LIBBLURAY)
+  if (!m_pInputBluray)
+    return;
+  const CDVDInputStreamBluray::BdjSeek& seek = m_pInputBluray->PendingBdjSeek();
+  if (seek.gen == 0)
+    return;
+  const auto now = std::chrono::steady_clock::now();
+  if (m_discSeek.gen != seek.gen)
+  {
+    m_discSeek = {};
+    m_discSeek.gen = seek.gen;
+    m_discSeek.since = now;
+  }
+  const CCurrentStream& ref = m_CurrentVideo.id >= 0 ? m_CurrentVideo : m_CurrentAudio;
+  if (m_discSeek.dts == DVD_NOPTS_VALUE && ref.id >= 0 && ref.markRefDts != DVD_NOPTS_VALUE &&
+      static_cast<int32_t>(ref.markRefGen - seek.titleGen) > 0)
+  {
+    m_discSeek.dts = ref.markRefDts;
+    m_discSeek.rawDts = ref.markRefRawDts;
+    m_discSeek.pos = ref.markRefPos;
+  }
+  const bool paused = m_discPaused || UserSpeed() == DVD_PLAYSPEED_PAUSE;
+  // nothing to play in it; or no picture ever comes (as a BD-J start's bound)
+  const bool noStream =
+      ref.id < 0 && m_pDemuxer && (m_bdjAllDelivered || NoStreamLeftToOpen());
+  if (paused || StartOwnerHolds())
+    m_discSeek.since = now;
+  const bool timedOut = now - m_discSeek.since > 15s;
+  if (noStream || timedOut)
+  {
+    if (timedOut)
+      CLog::Log(LOGERROR, "RPTIMEOUT bdjseek: BD-J seek not presented in 15 s, released");
+    m_pInputBluray->BdjSeekPresented(-1, std::nullopt, 0);
+    return;
+  }
+  if (m_discSeek.dts == DVD_NOPTS_VALUE || !TimelineCommitted() || m_startHeld)
+    return;
+  double shown = m_clock.GetClock();
+  int64_t atNs = 0;
+  if (paused)
+  {
+    // the clock stands on the picture; a resume under way tells its rate first (SyncDiscRate)
+    if (!m_discPaused || !m_clock.IsPaused() || m_processInfo->GetNewSpeed() != 0.0f ||
+        UserSpeed() != DVD_PLAYSPEED_PAUSE)
+      return;
+  }
+  else if (double startClock = 0.0; m_clock.GetPendingStart(atNs, startClock))
+  {
+    if (atNs <= 0)
+      return;
+    shown = startClock;
+  }
+  else
+    atNs = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+  // without a flush the picture before the seek plays out first
+  if (!seek.recue && shown < m_discSeek.dts)
+    return;
+  if (paused)
+    m_discPauseClock = shown;
+  m_discBehind = 0.0;
+  const int64_t pts =
+      m_discSeek.rawDts + std::llround((shown - m_discSeek.dts) * 90000.0 / DVD_TIME_BASE);
+  CLog::Log(LOGINFO, "VideoPlayer: disc seek {} shown: clock {:.3f}, stream time {:.3f}{}",
+            seek.gen, shown / DVD_TIME_BASE, static_cast<double>(pts) / 90000.0,
+            paused ? ", paused" : "");
+  m_pInputBluray->BdjSeekPresented(m_discSeek.pos, pts, atNs);
+#endif
+}
+
 void CVideoPlayer::DiscResume(bool stopped)
 {
   if (!m_discPaused)
@@ -15834,6 +15907,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
           CheckStartGate();
         }
         ApplyDiscTimelineEvents(false, true);
+        SyncDiscSeek();
         break;
       }
       // stamped like every disc timeline event: the last delivered video dts

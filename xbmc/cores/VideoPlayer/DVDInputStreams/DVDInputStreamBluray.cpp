@@ -1160,6 +1160,10 @@ void CDVDInputStreamBluray::ProcessEvent() {
     ResetIsoCacheAccessPattern();
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_SEEK");
     NoteBdjAppJump();
+#if defined(BD_BDJ_SEEK_PRESENTED)
+    if (const uint32_t gen = bd_bdj_seek_pending(m_bd); gen != m_bdjSeek.gen)
+      m_bdjSeek = {gen, m_titleByteGen, false};
+#endif
     //m_player->OnDVDNavResult(nullptr, 1);
     //bd_read_skip_still(m_bd);
     //m_hold = HOLD_HELD;
@@ -1766,6 +1770,15 @@ bool CDVDInputStreamBluray::SetBdjRate(bool running)
     return false;
   bd_set_rate(m_bd, running ? BLURAY_RATE_NORMAL : BLURAY_RATE_PAUSED);
   return true;
+}
+
+void CDVDInputStreamBluray::BdjSeekPresented(int64_t pos, std::optional<int64_t> pts, int64_t atNs)
+{
+#if defined(BD_BDJ_SEEK_PRESENTED)
+  if (m_bd && m_bdjSeek.gen != 0)
+    bd_bdj_seek_presented(m_bd, m_bdjSeek.gen, pos, pts.value_or(BD_BDJ_NO_PTS), atNs);
+#endif
+  m_bdjSeek = {};
 }
 
 // Returns true when the boundary event in m_event is glided rather than held.
@@ -3054,6 +3067,7 @@ bool CDVDInputStreamBluray::Recue(int64_t pos, bool exact)
   const int replayBefore = m_recueReplayItem;
   const uint32_t itemBefore = m_playItem;
   const bool glidedBefore = m_playItemGlided;
+  const BdjSeek seekBefore = m_bdjSeek;
 #if defined(BD_HAVE_SEEK_PACKET)
   // the GOP before the packet is what the video already has (7-12 MB on M3GAN)
   const int64_t landed = exact ? bd_seek_packet(m_bd, static_cast<uint64_t>(pos))
@@ -3066,6 +3080,9 @@ bool CDVDInputStreamBluray::Recue(int64_t pos, bool exact)
   ResetIsoCacheAccessPattern();
   while (bd_get_event(m_bd, &m_event))
     ProcessEvent();
+  // a seek still waiting for its picture stays one
+  if (m_bdjSeek.gen != seekBefore.gen)
+    m_bdjSeek.recue = seekBefore.gen == 0 || seekBefore.recue;
   // RV4: landed in the playitem before a glided seam: the re-read crosses it
   // again, and that crossing must not run the player's transition a second time
   if (glidedBefore && m_playItem + 1 == itemBefore)

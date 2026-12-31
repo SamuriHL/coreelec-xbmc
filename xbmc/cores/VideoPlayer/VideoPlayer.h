@@ -1126,6 +1126,17 @@ protected:
   //! P only: a user's pause stops the application's media time, a resume runs it once the
   //! picture moves. The disc's timers run on through a pause (design §18.6)
   void SyncDiscRate();
+  //! P only: after a seek, tells the application's media clock what is shown, and when, once
+  //! the clock is on the seek's timeline
+  void SyncDiscSeek();
+  struct SDiscSeek
+  {
+    uint32_t gen = 0;
+    double dts = DVD_NOPTS_VALUE; //!< its first packet: on the player's timeline,
+    int64_t rawDts = 0; //!< in the stream (90 kHz),
+    int64_t pos = -1; //!< and in the title
+    std::chrono::steady_clock::time_point since;
+  } m_discSeek;
   //! P only: the application's rate is 0, asked for by it or told by SyncDiscRate
   bool m_discPaused = false;
   double m_discPauseClock = 0.0; //!< the clock its media time stands at

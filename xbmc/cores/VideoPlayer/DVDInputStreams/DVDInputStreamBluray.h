@@ -420,6 +420,18 @@ public:
   //! the user paused or resumed: the application's media time stops and runs with the film.
   //! False: no BD-J title
   bool SetBdjRate(bool running);
+  //! a seek the application's media clock waits for: it stands at the landing point until the
+  //! player tells what it shows (libbluray patch 62)
+  struct BdjSeek
+  {
+    uint32_t gen = 0; //!< libbluray's, 0: none
+    uint32_t titleGen = 0; //!< the title-byte generation before it: its packets have a later one
+    bool recue = false; //!< the player's own re-read: the film plays on
+  };
+  const BdjSeek& PendingBdjSeek() const { return m_bdjSeek; }
+  //! the stream time pts (90 kHz) of the clip at title byte pos is shown at atNs
+  //! (CLOCK_MONOTONIC, 0: now); no pts: not known, the media clock just runs
+  void BdjSeekPresented(int64_t pos, std::optional<int64_t> pts, int64_t atNs);
 
   /* Seamless-seam GLIDE.
    *
@@ -717,6 +729,7 @@ protected:
   uint32_t m_titleByteGen = 0; // the generation of m_lastDataReadStart's title bytes
   uint32_t m_readTitleGen = 0; // the generation of the read in progress
   bool m_titleByteJump = false; // a playlist or seek event: the next data is a new generation
+  BdjSeek m_bdjSeek;
   void BeginDataRead(uint64_t readStart);
   void EndDataRead(uint64_t readStart, int result);
   /* last explicit user menu call (OnMenu) - discriminates "user abandoned
