@@ -69,6 +69,15 @@ int GetDisplayVsvdbMaxNits()
 {
   return aml_display_vsvdb_max_nits();
 }
+// The h264_mvc driver finds a picture's pts by a stream position that can be up to 256 bytes low
+// and allows for that by looking 256 bytes further on. A picture must be larger than that plus the
+// headers before its first slice, or the next one's pts is found. Zero bytes may follow a NAL unit.
+void PadMvcUnit(std::vector<uint8_t>& unit)
+{
+  constexpr size_t minSize = 1024;
+  if (unit.size() < minSize)
+    unit.resize(minSize, 0);
+}
 } // namespace
 
 CAMLVideoBufferPool::~CAMLVideoBufferPool()
@@ -1228,10 +1237,11 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
       m_subtitlePlane = packet.subtitlePlane;
     }
 
-    if (m_frameNumRewriter &&
-        m_frameNumRewriter->ProcessAnnexB(pData, iSize, m_frameNumBuffer))
+    if (m_frameNumRewriter && iSize > 0)
     {
-      if (m_frameNumBuffer.empty())
+      if (!m_frameNumRewriter->ProcessAnnexB(pData, iSize, m_frameNumBuffer))
+        m_frameNumBuffer.assign(pData, pData + iSize);
+      else if (m_frameNumBuffer.empty())
       {
         // leading picture after an inserted IDR, drop it
         if (m_mvcOffsets)
@@ -1240,6 +1250,7 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
         m_pendingMeta = m_streamMeta;
         return true;
       }
+      PadMvcUnit(m_frameNumBuffer);
       pData = m_frameNumBuffer.data();
       iSize = static_cast<int>(m_frameNumBuffer.size());
     }
