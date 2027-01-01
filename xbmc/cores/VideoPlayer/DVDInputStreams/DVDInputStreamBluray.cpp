@@ -4003,7 +4003,7 @@ bool CDVDInputStreamBluray::CloseMVCDemux()
 void CDVDInputStreamBluray::SeekMVCDemux(int64_t time)
 {
   if (m_bMVCPlayback && m_pMVCDemux)
-    m_pMVCDemux->SeekTime(time, time < GetTime());
+    m_pMVCDemux->SeekTime(time, true); // never after the base view
 }
 
 void CDVDInputStreamBluray::SetupPlayerSettings()
