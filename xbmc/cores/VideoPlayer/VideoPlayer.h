@@ -1881,6 +1881,9 @@ protected:
     // a held BD-J start read after everything before it was presented: its
     // first picture is the next segment's, so it waits for that segment
     bool awaitSegment = false;
+    // the segment was joined with everything running, so no start of its own comes:
+    // the held start takes its time from the first picture read behind it
+    bool awaitPicture = false;
     // a held mark's own picture on the player's timeline (libbluray patch 18,
     // design 15.50); it is due then, not at the stamp
     double presentPts = DVD_NOPTS_VALUE;
@@ -1900,11 +1903,14 @@ protected:
     // bluray #15 B12: the read side's segment generation at the push (never older than the
     // stamp's own): due once a picture of a later generation is presented
     unsigned int segmentGen = 0;
+    // read for the clip behind a boundary that drains: the drain presents none of it
+    bool nextSegment = false;
   };
   std::deque<SDiscTimelineEvent> m_discTimelineEvents;
   std::deque<DemuxPacket*> m_pendingElPackets;
   //! readerAtEnd: the input waits at the end of a BD-J playlist
-  void ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd = false);
+  //! keepNext: a flush behind a drain keeps what waits for the next clip
+  void ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd = false, bool keepNext = false);
   double BdjMarkPresentPts(uint32_t pts45, int64_t clipStart, int64_t clipEnd, double stamp,
                            uint32_t readGen) const;
   bool m_videoKeptUnconfirmed = false; //!< CheckContinuity kept an unconfirmed jump's keyframe
@@ -1918,6 +1924,11 @@ protected:
   void ResolvePendingMarks(int64_t packetPos, uint32_t packetGen);
   //! the instant of a held BD-J start's first picture, once known (design §15.48)
   bool BdjStartInstant(double stampPts, double clock, int64_t& startNs);
-  void ArmBdjStartForSegment();
+  void ArmBdjStartForSegment(bool glided);
+  void StampBdjStartAtPicture(const DemuxPacket& packet);
+  //! a seamless join whose first picture has not been read yet
+  bool m_seamPictureOwed = false;
+  uint32_t m_seamPictureGen = 0;
+  double m_seamPicturePts = DVD_NOPTS_VALUE;
   std::optional<std::chrono::steady_clock::time_point> m_bdjStartWaitSince;
 };

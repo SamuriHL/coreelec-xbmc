@@ -487,6 +487,10 @@ public:
   bool GlidedSeamWithin(int64_t from, int64_t to, uint32_t gen) const override;
   //! the title-byte generation of the read in progress (design 15.50)
   uint32_t GetReadTitleGen() const { return m_readTitleGen; }
+  //! a BD-J title's next read starts elsewhere than the last one ended; gen: what was read so far
+  bool BdjReadRestarts(uint32_t& gen) const;
+  //! where the clip behind the held playitem boundary begins (title bytes), -1 if none is held
+  int64_t GetHeldClipStart() const { return m_heldBlockOfNext ? m_lastDataReadStart : -1; }
 
   /* Drop an armed-but-uncollected glide. The player collects the flag on the
    * iteration AFTER the one that armed it, and a lot can happen in between: a
@@ -665,6 +669,14 @@ protected:
   // the carry state in force when the current bd_read_ext() call was made (see Read)
   bool m_carryAtRead = false;
   bool HoldForEvent();
+  // The read that opens the next playitem's clip also returns its first block, with the first of
+  // the events it queued (PLAYITEM, or a UO mask change ahead of it). The demuxer it went to is
+  // closed unless the boundary is joined seamlessly: the next one gets it again.
+  void DropHeldBlock();
+  int ReplayHeldBlock(uint8_t* buf, int size);
+  std::vector<uint8_t> m_heldBlock; // the last data read, if an event came with it
+  bool m_heldBlockOfNext = false; // a playitem boundary is held behind it
+  bool m_heldBlockReplay = false; // and its demuxer was closed
   bool ArmSeamlessGlide();
   bool IsBdjTitle() const { return m_title && m_title->bdj; }
   void StampBdjPending();

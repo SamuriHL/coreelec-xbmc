@@ -2287,6 +2287,13 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, bool isDualSt
     CLog::Log(LOGINFO, "CAMLCodec::OpenDecoder - FEL open keeps the joined picture to its first frame (test)");
   }
   else if (aml_frame_kept() && (hints.dovi.dv_profile == 4 || hints.dovi.dv_profile == 7) &&
+      doviIsFEL && aml_test_hook("felkeep_plain"))
+  {
+    // TEST (open-issues item 5): no reset at all, as across a seek
+    CLog::Log(LOGINFO,
+              "CAMLCodec::OpenDecoder - FEL open keeps the joined picture, no reset (test)");
+  }
+  else if (aml_frame_kept() && (hints.dovi.dv_profile == 4 || hints.dovi.dv_profile == 7) &&
       doviIsFEL)
   {
     aml_drop_kept_frame("the next stream composites an enhancement layer");

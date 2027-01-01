@@ -1079,6 +1079,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
   case BD_EVENT_TITLE:
   case BD_EVENT_PLAYLIST_STOP:
     m_seamlessHold = false;
+    DropHeldBlock();
     // whatever voids the hold voids an armed-but-uncollected glide with it
     CancelPendingSeamlessTransition();
     // and a re-cue's replay (Recue keeps its own across its seek), and the
@@ -1100,6 +1101,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
     // defeat the wrap hold every time. Only a CHANGE of playlist voids.
     if (m_event.param != m_playlist)
       m_seamlessHold = false;
+    DropHeldBlock();
     break;
   default:
     break;
@@ -1815,7 +1817,8 @@ bool CDVDInputStreamBluray::ArmSeamlessGlide()
       next = &m_titleInfo->clips[0];
     if (m_clip && next)
       m_seamPlaylistStep = static_cast<int64_t>(next->in_time) - static_cast<int64_t>(m_clip->out_time);
-    if (!ClipFormatsMatch(m_clip, next))
+    // gate hook seamformat_differs: every held boundary takes the full reopen
+    if (!ClipFormatsMatch(m_clip, next) || aml_test_hook("seamformat_differs"))
     {
       CLog::Log(LOGDEBUG,
                 "CDVDInputStreamBluray - seam stream-attribute "
@@ -1932,6 +1935,13 @@ bool CDVDInputStreamBluray::GetLastReadAnchor(int64_t& bytePos, uint32_t& gen)
   return true;
 }
 
+bool CDVDInputStreamBluray::BdjReadRestarts(uint32_t& gen) const
+{
+  gen = m_titleByteGen;
+  return m_bd && BdjTimingActive() && m_lastDataReadEnd >= 0 &&
+         (m_titleByteJump || static_cast<int64_t>(bd_tell(m_bd)) != m_lastDataReadEnd);
+}
+
 // Title bytes restart with every playlist (and jump at a loop or a seek), so
 // a position alone can't tell two playlists apart: a read that doesn't start
 // where the last one ended opens a new generation. It is known before the
@@ -2006,11 +2016,36 @@ bool CDVDInputStreamBluray::HoldForEvent()
   return false;
 }
 
+void CDVDInputStreamBluray::DropHeldBlock()
+{
+  m_heldBlock.clear();
+  m_heldBlockOfNext = false;
+  m_heldBlockReplay = false;
+}
+
+int CDVDInputStreamBluray::ReplayHeldBlock(uint8_t* buf, int size)
+{
+  const std::vector<uint8_t> block = std::move(m_heldBlock);
+  DropHeldBlock();
+  // not if the reader was moved meanwhile, and only whole: the read anchors are this block's
+  if (m_titleByteJump || static_cast<int>(block.size()) > size ||
+      static_cast<int64_t>(bd_tell(m_bd)) != m_lastDataReadEnd)
+    return 0;
+  std::copy(block.begin(), block.end(), buf);
+  CLog::Log(LOGDEBUG,
+            "CDVDInputStreamBluray - the clip's first {} bytes again, for its own demuxer",
+            block.size());
+  return static_cast<int>(block.size());
+}
+
 void CDVDInputStreamBluray::SetBdjDemuxerOpen(bool open)
 {
   m_bdjDemuxerOpen = open;
   if (!open)
+  {
     LeaveBdjEnd();
+    m_heldBlockReplay = m_heldBlockOfNext;
+  }
 }
 
 void CDVDInputStreamBluray::LeaveBdjEnd()
@@ -2131,13 +2166,31 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
 
       const uint64_t readStart = bd_tell(m_bd);
       BeginDataRead(readStart);
-      result = bd_read_ext (m_bd, buf, buf_size, &m_event);
+      // a block to give again goes behind what is queued and what the disc's menu program
+      // does first (a read of nothing runs it): that can leave the clip
+      const bool replay = m_heldBlockReplay;
+      result = bd_read_ext(m_bd, buf, replay ? 0 : buf_size, &m_event);
       EndDataRead(readStart, result);
 
       if(result < 0)
       {
         m_hold = HOLD_ERROR;
         return result;
+      }
+
+      if (replay && m_event.event == BD_EVENT_NONE)
+      {
+        // the hold state stays as it is without the block: the next read ends it
+        if (const int replayed = ReplayHeldBlock(buf, buf_size))
+          return replayed;
+        continue;
+      }
+
+      if (result > 0)
+      {
+        DropHeldBlock();
+        if (m_event.event != BD_EVENT_NONE && aml_presentation_validated())
+          m_heldBlock.assign(buf, buf + result);
       }
 
       // Before the holding events, as a read crossing a clip boundary returns data with one
@@ -2147,7 +2200,11 @@ int CDVDInputStreamBluray::ReadNav(uint8_t* buf, int buf_size)
       StampBdjPending();
 
       if (HoldForEvent())
+      {
+        m_heldBlockOfNext =
+            m_event.event == BD_EVENT_PLAYITEM && IsHoldingBoundary() && !m_heldBlock.empty();
         return result;
+      }
 
       // bd_read_ext can return data AND an event from one call (bluray.c
       // _read_ext reads, then takes the next event). The carry guard in

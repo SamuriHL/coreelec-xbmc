@@ -1563,6 +1563,10 @@ bool CVideoPlayer::OpenDemuxStream()
     else if(!m_pDemuxer && m_pInputStream->NextStream() != CDVDInputStream::NEXTSTREAM_NONE)
     {
       CLog::Log(LOGDEBUG, "{} - New stream available from input, retry open", __FUNCTION__);
+#if defined(HAVE_LIBBLURAY)
+      if (m_pInputBluray)
+        m_pInputBluray->SetBdjDemuxerOpen(false);
+#endif
       continue;
     }
     break;
@@ -2358,10 +2362,13 @@ void CVideoPlayer::HandleDynamicBufferLevel()
 // flushAll: a seek/jump/flush invalidates the stamps' timeline - snap the
 // presented state to the latest demux truth instead of waiting on a clock
 // position that may never arrive.
-void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
+void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd, bool keepNext)
 {
 #if defined(HAVE_LIBBLURAY)
-  if (flushAll && m_pInputBluray)
+  // what was read behind the first kept item is held in libbluray until its own stamp
+  keepNext =
+      keepNext && std::ranges::any_of(m_discTimelineEvents, &SDiscTimelineEvent::nextSegment);
+  if (flushAll && !keepNext && m_pInputBluray)
     m_pInputBluray->ReleaseAllBdjEvents(true);
 #endif
   // every pass, the queue empty or not, so the bound runs from the first entry
@@ -2391,6 +2398,8 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
   while (!m_discTimelineEvents.empty())
   {
     SDiscTimelineEvent& ev = m_discTimelineEvents.front();
+    if (keepNext && ev.nextSegment)
+      break;
     if (ev.bdjReleaseSeq != 0 && startPending &&
         static_cast<int32_t>(ev.bdjReleaseSeq - startSeq) >= 0)
     {
@@ -2403,25 +2412,28 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
         ev.presentPts = DVD_NOPTS_VALUE;
         ev.markPending = false;
         ev.awaitSegment = false;
+        ev.awaitPicture = false;
         keptForStart.push_back(ev);
         m_discTimelineEvents.pop_front();
         continue;
       }
       int64_t startNs = 0;
-      if (ev.awaitSegment || !BdjStartInstant(ev.stampPts, clock, startNs))
+      const bool waits = ev.awaitSegment || ev.awaitPicture;
+      if (waits || !BdjStartInstant(ev.stampPts, clock, startNs))
       {
         // bounded like any held start (BdjStartInstant's own 15 s limit)
-        if (ev.awaitSegment && m_bdjStartWaitSince &&
+        if (waits && m_bdjStartWaitSince &&
             std::chrono::steady_clock::now() - *m_bdjStartWaitSince > 15s)
         {
           CLog::Log(LOGERROR, "RPTIMEOUT bdjsegment: BD-J start (seq {}) waited 15 s for its "
                               "segment", ev.bdjReleaseSeq);
           ev.awaitSegment = false;
+          ev.awaitPicture = false;
           // bluray #15 B7 (validated SoCs): the start's own 15 s counts from here, not the wait's
           if (aml_presentation_validated())
             m_bdjStartWaitSince.reset();
         }
-        else if (ev.awaitSegment && !m_bdjStartWaitSince)
+        else if (waits && !m_bdjStartWaitSince)
           m_bdjStartWaitSince = std::chrono::steady_clock::now();
         break;
       }
@@ -2559,7 +2571,8 @@ void CVideoPlayer::ApplyDiscTimelineEvents(bool flushAll, bool readerAtEnd)
   // a flush also covers what was held but not stamped yet
   if (flushAll)
   {
-    bluray->ReleaseAllBdjEvents(true);
+    if (!keepNext)
+      bluray->ReleaseAllBdjEvents(true);
     m_discTimelineEvents.insert(m_discTimelineEvents.begin(), keptForStart.begin(),
                                 keptForStart.end());
   }
@@ -3118,7 +3131,16 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   ++m_segmentGen;
   // the segment a held BD-J start was waiting for: its first picture now
   // comes with this segment's own start
-  ArmBdjStartForSegment();
+  const auto startWaits = [](const SDiscTimelineEvent& ev)
+  { return ev.awaitSegment || ev.awaitPicture; };
+  const auto held = std::find_if(m_discTimelineEvents.begin(), m_discTimelineEvents.end(),
+                                 startWaits);
+  const bool startHeld = held != m_discTimelineEvents.end();
+  const size_t heldIndex = std::distance(m_discTimelineEvents.begin(), held);
+  // a glide is inside the pass whose first picture is still to come
+  ArmBdjStartForSegment(glided);
+  if (!glided)
+    m_seamPictureOwed = false;
   EBdTransition transition = ClassifyBdTransition(glided);
   if (m_pInputBluray)
     m_pInputBluray->NoteSeamlessHoldTaken();
@@ -3169,6 +3191,19 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
       if (std::shared_ptr<CDVDInputStreamBluray> bluray =
               std::dynamic_pointer_cast<CDVDInputStreamBluray>(m_pInputStream))
         bluray->SetSeamlessCarry(true);
+    }
+#endif
+
+#if defined(HAVE_LIBBLURAY)
+    // a BD-J playlist started again at its own end: nothing restarts here, so its
+    // start (read before or after this) is timed by the first picture of the new pass
+    if (!glided && aml_presentation_validated() && m_pInputBluray &&
+        m_pInputBluray->BdjReadRestarts(m_seamPictureGen))
+    {
+      m_seamPictureOwed = true;
+      m_seamPicturePts = DVD_NOPTS_VALUE;
+      if (startHeld)
+        m_discTimelineEvents[heldIndex].awaitPicture = true;
     }
 #endif
 
@@ -3312,9 +3347,30 @@ void CVideoPlayer::BdSegmentTransition(bool glided)
   {
     // a mark's own picture may be in the tail the drain loses (the last PES):
     // past the drain the clock runs on the new timeline, so it goes at its
-    // stamp, the last picture delivered
+    // stamp, the last picture delivered. From the first item of the clip behind
+    // this boundary on, all wait for that clip's first picture instead
+    const int64_t clipStart = m_pInputBluray->GetHeldClipStart();
+    uint32_t readGen = 0;
+    int64_t readPos = -1;
+    const bool keepNext = clipStart > 0 && m_pInputBluray->GetLastReadAnchor(readPos, readGen) &&
+                          !aml_test_hook("discnext_off");
+    bool next = false;
     for (SDiscTimelineEvent& ev : m_discTimelineEvents)
     {
+      const bool ofNextClip =
+          keepNext && ev.markClipEnd > 0 && ev.markGen == readGen && ev.markClipStart >= clipStart;
+      next = next || ofNextClip;
+      ev.nextSegment = next;
+      if (next)
+      {
+        ev.stampPts = DVD_NOPTS_VALUE;
+        ev.presentPts = DVD_NOPTS_VALUE;
+        // a stray packet of that clip may have converted it on the old timeline
+        ev.markPending = ofNextClip;
+        ev.markPendingClock = DVD_NOPTS_VALUE;
+        m_bdjMarksPending |= ofNextClip;
+        continue;
+      }
       ev.presentPts = DVD_NOPTS_VALUE;
       ev.markPending = false;
     }
@@ -3372,7 +3428,7 @@ void CVideoPlayer::BdSegmentCloseTail(bool drain)
   // 8.3 s behind its picture). Apply it, as for a discard; a held start keeps
   // its own items for the new segment's first picture.
   if (drain && m_pInputBluray)
-    ApplyDiscTimelineEvents(true);
+    ApplyDiscTimelineEvents(true, false, true);
 #endif
 
   m_CurrentAudio.Clear();
@@ -3646,21 +3702,46 @@ void CVideoPlayer::ReleaseAudioSessionHold()
     ae->SetSessionHold(false);
 }
 
-void CVideoPlayer::ArmBdjStartForSegment()
+void CVideoPlayer::ArmBdjStartForSegment(bool glided)
 {
   // A held BD-J start stamped behind the picture waits for the next segment:
   // a segment transition after the stamp shows it. Not a held start: that
   // can be the segment before it, still to be shown.
   for (SDiscTimelineEvent& ev : m_discTimelineEvents)
-    if (ev.awaitSegment)
+    if (ev.awaitSegment || (ev.awaitPicture && !glided))
     {
       ev.awaitSegment = false;
+      ev.awaitPicture = false;
       ev.stampPts = DVD_NOPTS_VALUE;
       ev.presentPts = DVD_NOPTS_VALUE;
       ev.markPending = false;
       // bluray #15 B7 (validated SoCs): the segment wait ended; the start's 15 s starts anew
       if (aml_presentation_validated())
         m_bdjStartWaitSince.reset();
+    }
+}
+
+// ProcessVideoData: a packet behind a seamless join. Its timestamps are on the player's
+// timeline; while the jump is unconfirmed they are kept for the earliest picture only.
+void CVideoPlayer::StampBdjStartAtPicture(const DemuxPacket& packet)
+{
+  if (packet.pts == DVD_NOPTS_VALUE || packet.streamPos < 0 ||
+      static_cast<int32_t>(packet.streamGen - m_seamPictureGen) <= 0)
+    return;
+  if (m_seamPicturePts == DVD_NOPTS_VALUE || packet.pts < m_seamPicturePts)
+    m_seamPicturePts = packet.pts;
+  if (m_videoKeptUnconfirmed)
+    return;
+  m_seamPictureOwed = false;
+  for (SDiscTimelineEvent& ev : m_discTimelineEvents)
+    if (ev.awaitPicture)
+    {
+      ev.awaitPicture = false;
+      ev.stampPts = m_seamPicturePts;
+      m_bdjStartWaitSince.reset();
+      CLog::Log(LOGDEBUG,
+                "CVideoPlayer: BD-J start (seq {}) at the new pass's first picture {:.3f}",
+                ev.bdjReleaseSeq, ev.stampPts / DVD_TIME_BASE);
     }
 }
 
@@ -8707,6 +8788,7 @@ void CVideoPlayer::Prepare(bool nextFile)
   m_CurrentAudio.dispTime = 0;
   m_CurrentVideo.dispTime = 0;
   m_discTimelineEvents.clear();
+  m_seamPictureOwed = false;
   ResetDiscClockHold();
   m_menuDomainClampSeconds = static_cast<double>(
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoMenuDomainQueueTimeSize);
@@ -9999,6 +10081,8 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream,
       if (m_segmentVideoPtsEnd == DVD_NOPTS_VALUE || end > m_segmentVideoPtsEnd)
         m_segmentVideoPtsEnd = end;
     }
+    if (m_seamPictureOwed)
+      StampBdjStartAtPicture(*pPacket);
     // the packet a BD-J mark read now converts with: its correction is final
     // here (CheckContinuity ran), unless it is an unconfirmed jump's keyframe
     if (pPacket->dts != DVD_NOPTS_VALUE && pPacket->streamPos >= 0 &&
@@ -15636,6 +15720,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
 {
   // rp-review 12-12 player_core #6 step 3: the segment's tails go with the flush
   SegDrainEnd("flush");
+  m_seamPictureOwed = false;
   m_starveResumeArmed = false;
   m_heldStallResume = false;
   // nothing given before the flush is left in the queues
@@ -15949,11 +16034,13 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
         return startPending && static_cast<int32_t>(startSeq - from) > 0 &&
                static_cast<int32_t>(upto - startSeq) >= 0;
       };
+      // the segment is already joined and its first picture still to come
+      const bool startAtPicture = startPending && m_seamPictureOwed;
       const auto holdsStart = [&](uint32_t from, uint32_t upto) {
         return awaitSegment && holdsMarker(from, upto);
       };
       uint32_t pushed = m_pInputBluray ? m_pInputBluray->StampAfterSeq() : 0;
-      if (holdsStart(pushed, seq))
+      if (!startAtPicture && holdsStart(pushed, seq))
         CLog::Log(LOGDEBUG, "CVideoPlayer: BD-J start read at the end of what was presented "
                             "(stamp {:.3f}): waits for the next segment", stamp / DVD_TIME_BASE);
       // A release frees everything up to its sequence, so a batch holding
@@ -15962,7 +16049,7 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       // behind it). An entry at the stamp never merges into or past a mark.
       const bool endBatch = m_pInputBluray && m_pInputBluray->IsBdjEndBatch(seq);
       const auto push = [&](uint32_t upto, double presentPts) {
-        const bool voided = voidStartStamp && holdsMarker(pushed, upto);
+        const bool voided = (voidStartStamp || startAtPicture) && holdsMarker(pushed, upto);
         if (presentPts == DVD_NOPTS_VALUE && !endBatch && !voided && !m_discTimelineEvents.empty() &&
             m_discTimelineEvents.back().bdjReleaseSeq != 0 &&
             m_discTimelineEvents.back().presentPts == DVD_NOPTS_VALUE &&
@@ -15978,7 +16065,8 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
           return;
         }
         SDiscTimelineEvent ev{voided ? DVD_NOPTS_VALUE : stamp, 0, nullptr, upto};
-        ev.awaitSegment = holdsStart(pushed, upto);
+        ev.awaitPicture = startAtPicture && holdsMarker(pushed, upto);
+        ev.awaitSegment = !ev.awaitPicture && holdsStart(pushed, upto);
         ev.presentPts = presentPts;
         ev.endOfPlaylist = endBatch && upto == seq;
         ev.segmentGen = m_segmentGen;
