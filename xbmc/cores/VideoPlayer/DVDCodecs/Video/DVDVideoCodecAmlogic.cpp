@@ -170,6 +170,7 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
   m_streamMeta = {};
   m_stripHdr10Plus = false;
   m_metadataSequencer.Reset();
+  m_decodeOrderPts = {};
 
   CLog::Log(LOGDEBUG, "CDVDVideoCodecAmlogic::Opening: codec {:d} profile:{:d} extra_size:{:d}", m_hints.codec, hints.profile, hints.extradata.GetSize());
 
@@ -1444,7 +1445,11 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
                                 m_hints.ptsinvalid ? DVD_NOPTS_VALUE : mergedPts);
 
   if (data_added)
+  {
     PRESENTATION::StallDiag().decoderInPts.store(mergedPts, std::memory_order_relaxed);
+    if (!m_hints.ptsinvalid)
+      m_decodeOrderPts.Put(mergedPts);
+  }
   if (data_added && packet.pData)
   {
     if (m_mvcOffsets)
@@ -1583,6 +1588,7 @@ void CDVDVideoCodecAmlogic::Reset(void)
   if (m_mvRewriter)
     m_mvRewriter->ResetState();
   m_metadataSequencer.Reset();
+  m_decodeOrderPts.Flush();
   m_pendingMeta = m_streamMeta;
   m_seedPending = true;
   m_dropRanges.clear();
@@ -1666,6 +1672,7 @@ void CDVDVideoCodecAmlogic::Reopen(void)
   if (m_frameNumRewriter)
     m_frameNumRewriter->ResetState();
   m_metadataSequencer.Reset();
+  m_decodeOrderPts.Flush();
   m_pendingMeta = m_streamMeta;
   m_seedPending = true;
   m_dropRanges.clear();
@@ -1791,6 +1798,11 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
       pVideoPicture->videoBuffer->Release();
     pVideoPicture->videoBuffer = nullptr;
     pVideoPicture->SetParams(m_videobuffer);
+    const bool repairing = m_decodeOrderPts.Repairing();
+    pVideoPicture->pts = m_decodeOrderPts.Take(pVideoPicture->pts);
+    if (!repairing && m_decodeOrderPts.Repairing())
+      CLog::Log(LOGINFO, "CDVDVideoCodecAmlogic::{}: pts are in decode order, sorting them",
+                __FUNCTION__);
     pVideoPicture->m_3dSubtitleDepth =
         m_mvcOffsets ? m_mvcOffsets->GetDepth(static_cast<double>(m_Codec->GetOMXPts()),
                                               m_subtitlePlane)

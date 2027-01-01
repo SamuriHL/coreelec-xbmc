@@ -11,6 +11,7 @@
 #include "AMLFrameMetadata.h"
 #include "DVDVideoCodec.h"
 #include "DVDStreamInfo.h"
+#include "DecodeOrderPts.h"
 #include "threads/CriticalSection.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/BitstreamConverter.h"
@@ -204,6 +205,7 @@ private:
   AMLFrameMetadata m_pendingMeta;
   AMLFrameMetadataPtr m_lastMeta;
   CAMLFrameMetadataSequencer m_metadataSequencer;
+  CDecodeOrderPts m_decodeOrderPts;
   struct DropRange
   {
     double startDts{DVD_NOPTS_VALUE};
