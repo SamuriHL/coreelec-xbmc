@@ -236,7 +236,8 @@ bool aml_gui_fallback_playing(bool playing, const char* why, int skipIndex)
 {
   static const bool g12b = aml_get_cpufamily_id() == AML_G12B;
   const auto settings = CServiceBroker::GetSettingsComponent();
-  if (!g12b || !settings)
+  // a GUI kept at 1920x1080 for lack of memory has no 4K rows to go back to
+  if (!g12b || !settings || !Gui4kFits())
     return false;
   const bool armed =
       playing &&
