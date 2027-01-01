@@ -28,7 +28,9 @@ extern "C" {
 #include "libavutil/opt.h"
 };
 
-#define MVC_SEEK_TIME_WINDOW 75000 // experimental value depends on seeking accurate
+// 3 s in 90 kHz units. The base view starts at the access point before the target, and those can be
+// over 2 s apart. What is read too early is dropped when the views are paired.
+#define MVC_SEEK_TIME_WINDOW 270000
 
 static int mvc_file_read(void *h, uint8_t* buf, int size)
 {
