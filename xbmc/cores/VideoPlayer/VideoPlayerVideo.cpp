@@ -670,6 +670,14 @@ void CVideoPlayerVideo::Process()
       if (m_worker && !m_workerTimedOut)
         continue;
 
+      // a start whose first data is still on its way: a drain now would end it without a picture,
+      // and the sound would start over a frozen one
+      if (m_syncState == IDVDStreamPlayer::SYNC_STARTING && PlainReadBlocked(timeout))
+      {
+        m_idleSince = std::chrono::steady_clock::now();
+        continue;
+      }
+
       // issue 27: a plain input's read blocked for longer than this timeout, with a stall judged
       // and the freeze on here, is a starvation, not a still: the last picture holds, as on a
       // real player (the repeats' invented pts, 4 frames on, put the resume ahead of the real
@@ -1911,6 +1919,19 @@ void CVideoPlayerVideo::SetStillHeld(bool held)
 {
   m_stillHeld = held;
   PRESENTATION::PlayerReads().pictureHeldNow.store(held, std::memory_order_release);
+}
+
+bool CVideoPlayerVideo::PlainReadBlocked(std::chrono::milliseconds timeout) const
+{
+  const PRESENTATION::SPlayerReads& reads = PRESENTATION::PlayerReads();
+  // validated hardware only, as the starvation freeze
+  if (!reads.freezeOn.load(std::memory_order_relaxed) ||
+      !reads.plainInput.load(std::memory_order_relaxed))
+    return false;
+  const int64_t readStart = reads.readStartNs.load(std::memory_order_acquire);
+  return readStart && std::chrono::steady_clock::now().time_since_epoch() -
+                              std::chrono::nanoseconds(readStart) >=
+                          timeout;
 }
 
 bool CVideoPlayerVideo::StarveHoldsPicture(std::chrono::milliseconds timeout)

@@ -187,6 +187,7 @@ protected:
   std::atomic_bool m_stalled = false;
   //! issue 27: a starvation's last picture held, no still repeats (until a packet or a flush)
   std::atomic_bool m_stillHeld = false;
+  bool PlainReadBlocked(std::chrono::milliseconds timeout) const;
   bool StarveHoldsPicture(std::chrono::milliseconds timeout);
   void SetStillHeld(bool held);
   void LogStillEntry(std::chrono::milliseconds timeout);
