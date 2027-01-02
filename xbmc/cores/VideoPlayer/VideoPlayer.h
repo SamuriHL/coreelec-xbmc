@@ -23,6 +23,7 @@
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "guilib/DispResource.h"
+#include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 #include "utils/LanguageTag.h"
@@ -777,6 +778,10 @@ protected:
     int m_subtitleIndex{-1};
   } m_content;
 
+  void PauseDuringRead(); //!< main: a pause asked for while P's read is blocked
+  CCriticalSection m_readSection; //!< held to enter or leave P's read, and by PauseDuringRead
+  std::atomic<bool> m_pauseAsked{false}; //!< not applied yet
+  std::atomic<bool> m_pausedDuringRead{false}; //!< applied, its message still waits for P
   int m_playSpeed;
   int m_streamPlayerSpeed;
   int m_demuxerSpeed = DVD_PLAYSPEED_NORMAL;

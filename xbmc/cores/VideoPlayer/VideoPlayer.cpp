@@ -2088,7 +2088,10 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
     const int64_t readStart = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                   std::chrono::steady_clock::now().time_since_epoch())
                                   .count();
-    reads.readStartNs.store(readStart, std::memory_order_release);
+    {
+      std::unique_lock lock(m_readSection);
+      reads.readStartNs.store(readStart, std::memory_order_release);
+    }
     TestReadStall(readStart);
     PRESENTATION::PlayerReadDepth() = 1; // ISS27-D2: the disc I/O inside is P's
     packet = m_pDemuxer->Read();
@@ -2104,7 +2107,10 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
                                .count() -
                            readStart;
     // seq_cst: the coordinator sets a freeze, then re-reads this stamp (issue 27)
-    reads.readStartNs.store(0);
+    {
+      std::unique_lock lock(m_readSection); // PauseDuringRead
+      reads.readStartNs.store(0);
+    }
     // ISS27-D2 (log only): the stall window's lines run 3 s past a long read
     if (readNs >= 300000000)
       PRESENTATION::StallDiag().untilNs.store(readStart + readNs + 3000000000LL,
@@ -8747,6 +8753,8 @@ void CVideoPlayer::Prepare(bool nextFile)
   // gate E29B-1 item 5b: a dropped FF/RW/tempo speed was already notified at its request; the
   // NORMAL posted above notifies the return to 1x, as transaction_off's applied speed does
   m_txDroppedSpeed = INT_MIN;
+  m_pauseAsked = false;
+  m_pausedDuringRead = false;
   if (m_txPendingSpeed != INT_MIN && m_txPendingSpeed != DVD_PLAYSPEED_PAUSE &&
       m_txPendingSpeed != DVD_PLAYSPEED_NORMAL && nextFile && IsPlaying())
   {
@@ -13324,6 +13332,10 @@ void CVideoPlayer::HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg)
 {
   const auto msg = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(pMsg);
   const int speed = msg->GetSpeed();
+  const bool pausedDuringRead =
+      m_pausedDuringRead.exchange(false) && speed == DVD_PLAYSPEED_PAUSE;
+  if (speed == DVD_PLAYSPEED_PAUSE)
+    m_pauseAsked = false;
   // 5.E2-11 D1.7: a speed change taken in a row-9 span stands over its 15 s conversion
   if (m_txInSpan && speed != UserSpeed())
   {
@@ -13434,6 +13446,12 @@ void CVideoPlayer::HandleSetSpeed(const std::shared_ptr<CDVDMsg>& pMsg)
 
   m_caching = CACHESTATE_DONE;
   m_cachingStall = false;
+  // the clock, the players and the audio kept are as this pause left them
+  if (pausedDuringRead && !m_txInboxTaking)
+  {
+    m_streamPlayerSpeed = speed;
+    return;
+  }
   // design §16.22: a user pause keeps the audio not yet heard, for the
   // scheduled resume
   double holdFrom = 0.0;
@@ -13642,6 +13660,7 @@ void CVideoPlayer::SetPlaySpeed(int speed)
   if (IsPlaying())
   {
     CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, false };
+    m_pauseAsked = speed == DVD_PLAYSPEED_PAUSE;
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
   }
   else
@@ -13649,6 +13668,50 @@ void CVideoPlayer::SetPlaySpeed(int speed)
     m_playSpeed = speed;
     m_streamPlayerSpeed = speed;
   }
+}
+
+void CVideoPlayer::PauseDuringRead()
+{
+  // P handles the pause after its read, which a slow source can block for seconds while the
+  // buffers play on. Only a plain running playback; HandleSetSpeed does the rest
+  if (!m_pauseAsked)
+    return;
+  std::unique_lock lock(m_readSection, std::try_to_lock); // main does not wait for P
+  if (!lock.owns_lock())
+    return;
+  PRESENTATION::SPlayerReads& reads = PRESENTATION::PlayerReads();
+  const int64_t readStart = reads.readStartNs.load(std::memory_order_acquire);
+  if (!readStart || std::chrono::steady_clock::now().time_since_epoch() -
+                            std::chrono::nanoseconds(readStart) <
+                        100ms)
+    return;
+  m_pauseAsked = false;
+
+  int64_t startNs = 0;
+  double startClock = 0.0;
+  // stallEligible: P was playing at 1x, with nothing held, before this read
+  if (!reads.freezeOn || !reads.plainInput || !reads.stallEligible || reads.pictureHeldNow ||
+      m_displayLost || !m_scheduledStart || m_streamPlayerSpeed != DVD_PLAYSPEED_NORMAL ||
+      TxOpen() || m_clock.GetPendingStart(startNs, startClock))
+    return;
+  // what was asked for before the pause comes first
+  for (const auto type : {CDVDMsg::PLAYER_SEEK, CDVDMsg::PLAYER_SEEK_CHAPTER,
+                          CDVDMsg::PLAYER_OPENFILE, CDVDMsg::PLAYER_SET_STATE})
+    if (m_messenger.GetPacketCount(type) > 0)
+      return;
+  double holdFrom = 0.0;
+  double holdStep = 0.0;
+  if (!m_renderManager.GetResumePts(holdFrom, holdStep))
+    return;
+
+  m_clock.SetHoldFrom(holdFrom + m_clock.GetAudioOffset());
+  m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
+  m_VideoPlayerAudio->SetSpeed(DVD_PLAYSPEED_PAUSE);
+  m_VideoPlayerVideo->SetSpeed(DVD_PLAYSPEED_PAUSE);
+  reads.stallEligible = false;
+  m_pausedDuringRead = true;
+  CLog::Log(LOGINFO, "VideoPlayer: paused at {:.3f} during a blocked read",
+            m_clock.GetClock() / DVD_TIME_BASE);
 }
 
 void CVideoPlayer::ApplySpeed(int speed, bool atCommit)
@@ -17408,6 +17471,7 @@ void CVideoPlayer::FrameMove()
 {
   if (m_renderLoopDead)
     CLog::Log(LOGERROR, "RENDERLOOP FrameMove on a dead player");
+  PauseDuringRead();
   m_renderManager.FrameMove();
 }
 
